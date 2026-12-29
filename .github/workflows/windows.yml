@@ -1,0 +1,68 @@
+# Builds the Windows game on every push to main and puts it on the Releases page.
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-build
+  cancel-in-progress: true
+
+env:
+  GODOT: "4.3"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get Godot
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT}-stable"
+          mkdir -p "$RUNNER_TEMP/godot" && cd "$RUNNER_TEMP/godot"
+          for f in "Godot_v${GODOT}-stable_linux.x86_64.zip" "Godot_v${GODOT}-stable_export_templates.tpz" SHA512-SUMS.txt; do
+            curl -fsSL --retry 3 -O "$base/$f"
+          done
+          sha512sum --check --ignore-missing SHA512-SUMS.txt
+          unzip -q "Godot_v${GODOT}-stable_linux.x86_64.zip"
+          sudo install "Godot_v${GODOT}-stable_linux.x86_64" /usr/local/bin/godot
+          dest="$HOME/.local/share/godot/export_templates/${GODOT}.stable"
+          mkdir -p "$dest"
+          unzip -qj "Godot_v${GODOT}-stable_export_templates.tpz" "templates/windows_*_x86_64.exe" templates/version.txt -d "$dest"
+
+      - name: Import and start the game
+        run: |
+          mkdir -p build && touch build/.gdignore
+          timeout 300 godot --headless --path . --import > build/log.txt 2>&1 || echo "import ended with $?" >> build/log.txt
+          code=0
+          timeout 180 godot --headless --path . --quit-after 900 >> build/log.txt 2>&1 || code=$?
+          cat build/log.txt
+          # Every script error becomes a note on the run, with the file and line under it.
+          if grep -q "SCRIPT ERROR\|Parse Error" build/log.txt; then
+            grep -A2 "SCRIPT ERROR\|Parse Error" build/log.txt | grep -v '^--' | paste -sd' ' | sed 's/SCRIPT ERROR/\n&/g' | awk 'NF && !seen[$0]++' | head -9 | sed 's/^/::error::/'
+            exit 1
+          fi
+          if [ "$code" != 0 ]; then echo "::error::The game stopped with code $code: $(tail -3 build/log.txt | paste -sd' ')"; exit 1; fi
+
+      - name: Export
+        run: |
+          godot --headless --path . --export-release "Windows Desktop" build/The-Sky-Is-Fishing.exe 2>&1 | tee build/export.txt
+          size=$(stat -c %s build/The-Sky-Is-Fishing.exe)
+          if [ "$size" -lt 60000000 ] || [ "$(head -c 2 build/The-Sky-Is-Fishing.exe)" != "MZ" ]; then
+            echo "::error::Export failed: $(tail -4 build/export.txt | paste -sd' ')"; exit 1
+          fi
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf 'Windows 10 or 11, 64-bit. Download The-Sky-Is-Fishing.exe and run it, no install needed.\n\nBuilt from %s: %s\n' "${GITHUB_SHA::7}" "$(git log -1 --format=%s)" > build/notes.md
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest build/The-Sky-Is-Fishing.exe --target "$GITHUB_SHA" --title "The Sky Is Fishing for Windows" --notes-file build/notes.md
