@@ -9,6 +9,7 @@ const Hud := preload("res://scripts/hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Intro := preload("res://scripts/intro.gd")
 const Pack := preload("res://scripts/pack.gd")
+const Looks := preload("res://scripts/looks.gd")
 const Tools := preload("res://scripts/tools.gd")
 const Dream := preload("res://scripts/dream.gd")
 const Voyage := preload("res://scripts/voyage.gd")
@@ -71,7 +72,7 @@ var boats: Array[Dictionary] = []  # seats, pos, yaw, speed, view, view_yaw
 var loot: Dictionary = {}  # id -> [0 crate / 1 berries, position]
 var map_choice: int = 0
 var difficulty: int = 1  # chosen on the menu; the host's choice counts
-var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true, "scenes": true, "intro": true}
+var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true, "scenes": true, "intro": true, "look": []}
 var journal: Dictionary = {}  # fish name -> [times caught, heaviest kg]
 
 var _my_name: String = "Angler"
@@ -329,7 +330,7 @@ func continue_run(player_name: String) -> void:
 	crew.ready = 0
 	_known = save.people.duplicate(true)
 	_scrap_day = int(save.get("scrap_day", 0))
-	_srv_add(1, _my_name)
+	_srv_add(1, _my_name, prefs.look)
 	# The host gets their own things back even under a new name.
 	_restore(1, str(save.host))
 	_flush()
@@ -342,7 +343,7 @@ func _open_lobby(alone: bool) -> void:
 	solo = alone
 	_known.clear()
 	phase = "lobby"
-	_srv_add(1, _my_name)
+	_srv_add(1, _my_name, prefs.look)
 	_reset_crew()
 	_flush()
 	_srv_launch()
@@ -415,7 +416,7 @@ func _find_ip() -> String:
 
 
 func _on_connected() -> void:
-	_register.rpc_id(1, _my_name)
+	_register.rpc_id(1, _my_name, prefs.look)
 
 
 func _on_failed(message: String) -> void:
@@ -783,6 +784,22 @@ func near_fallen(pid: int) -> int:
 
 func color_at(index: int) -> Color:
 	return COLORS[index % COLORS.size()]
+
+
+## The colour that stands for a player on the map and in lists: whatever their coat is.
+func tint_of(row: Array) -> Color:
+	if row.size() < 15:
+		return color_at(0)
+	var tint: Color = Looks.coat_of(row[14], color_at(int(row[1])))
+	# Dark coats would vanish against the dark panels.
+	return tint.lerp(Color.WHITE, clampf(0.55 - tint.get_luminance(), 0.0, 0.4))
+
+
+## Saves a new look on this computer, and shows it to the crew if there is one.
+func set_look(look: Array) -> void:
+	set_pref("look", Looks.clean(look))
+	if phase != "menu":
+		_ask_look.rpc_id(1, prefs.look)
 
 
 func level(key: String) -> int:
@@ -1416,7 +1433,7 @@ func _physics_process(delta: float) -> void:
 
 # ------------------------------------------------------------------ host: the run
 
-func _srv_add(pid: int, player_name: String) -> void:
+func _srv_add(pid: int, player_name: String, look: Array) -> void:
 	var used: Array = []
 	for other: int in _srv:
 		used.append(_srv[other].color)
@@ -1424,7 +1441,7 @@ func _srv_add(pid: int, player_name: String) -> void:
 	while color in used:
 		color += 1
 	_srv[pid] = {
-		"name": player_name, "color": color, "score": 0, "bag": 0, "bag_n": 0, "rescues": 0, "caught": 0, "items": [], "loose": 0, "stuff": pack.fresh_stuff(), "fresh": true,
+		"name": player_name, "color": color, "look": Looks.clean(look), "score": 0, "bag": 0, "bag_n": 0, "rescues": 0, "caught": 0, "items": [], "loose": 0, "stuff": pack.fresh_stuff(), "fresh": true,
 		"fs": "idle", "fish": 0, "big": 1.0, "at": 0.0, "rare": 0.0, "spot": Vector3.ZERO,
 		"tether": 0, "target": 0, "line_off": 0.0, "throw_at": 0.0, "fuse": 0.0, "ready": false, "gull": false, "bubbly": false,
 		"rod": 0, "lure": 0, "wanted": 0, "hat": 0, "pet": 0, "tool": 0, "pots": 0,
@@ -2691,7 +2708,7 @@ func _flush() -> void:
 	var data: Dictionary = {}
 	for pid: int in _srv:
 		var p: Dictionary = _srv[pid]
-		data[pid] = [p.name, p.color, p.score, p.bag, p.bag_n, p.rescues, p.caught, p.rod, p.lure, p.wanted, p.hat, p.pet, p.pots, p.tool]
+		data[pid] = [p.name, p.color, p.score, p.bag, p.bag_n, p.rescues, p.caught, p.rod, p.lure, p.wanted, p.hat, p.pet, p.pots, p.tool, p.look]
 	_set_crew.rpc(crew)
 	_set_roster.rpc(data)
 	pack.srv_send()
@@ -3237,7 +3254,7 @@ func _srv_held(bid: int, b: Dictionary, delta: float) -> void:
 	elif b.pos.y >= EATEN_Y:
 		var eaten: int = b.holder
 		var p: Dictionary = _srv[eaten]
-		var lost: int = pack.srv_empty(pid)
+		var lost: int = pack.srv_empty(eaten)
 		p.fuse = 0.0
 		_tell(eaten, "fuse", 0)
 		_srv_hurt(eaten, 30.0)
@@ -3341,7 +3358,7 @@ func _from() -> int:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _register(player_name: String) -> void:
+func _register(player_name: String, look: Array) -> void:
 	var pid: int = _from()
 	if not hosting() or _srv.has(pid):
 		return
@@ -3351,7 +3368,7 @@ func _register(player_name: String) -> void:
 	var clean: String = player_name.strip_edges().left(14)
 	if clean.is_empty():
 		clean = "Angler"
-	_srv_add(pid, clean)
+	_srv_add(pid, clean, look)
 	_flush()
 	_set_phase.rpc_id(pid, phase, time_left)
 	if _spot_on:
@@ -3365,6 +3382,14 @@ func _register(player_name: String) -> void:
 	tools.srv_welcome(pid)
 	_launch.rpc_id(pid, _fleet_now())
 	_toast.rpc("%s joined the crew" % clean, 0)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _ask_look(look: Array) -> void:
+	var pid: int = _from()
+	if hosting() and _srv.has(pid):
+		_srv[pid].look = Looks.clean(look)
+		_dirty = true
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -3468,6 +3493,7 @@ func _set_roster(data: Dictionary) -> void:
 		var node: CharacterBody3D = Player.new()
 		add_child(node)
 		node.setup(self, pid, row[0], color_at(int(row[1])), pid == me)
+		node.dress(row[14], color_at(int(row[1])))
 		node.teleport(_home_spot(pid))
 		players[pid] = node
 	_check_my_trophies()
@@ -3622,7 +3648,7 @@ func _ping(at: Vector3) -> void:
 	if row.size() < 2 or not at.is_finite() or at.length() > 400.0:
 		return
 	sfx.play("bite", 0.7)
-	world.ping(at, color_at(int(row[1])), str(row[0]))
+	world.ping(at, tint_of(row), str(row[0]))
 
 
 @rpc("authority", "call_local", "reliable")

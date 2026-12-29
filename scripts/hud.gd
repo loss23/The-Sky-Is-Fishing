@@ -4,6 +4,7 @@ extends CanvasLayer
 const Kit := preload("res://scripts/kit.gd")
 const Player := preload("res://scripts/player.gd")
 const Backpack := preload("res://scripts/backpack.gd")
+const Mirror := preload("res://scripts/mirror.gd")
 
 const INK: Color = Color(0.05, 0.09, 0.16, 0.86)
 const DEEP: Color = Color(0.09, 0.15, 0.25, 0.95)
@@ -32,6 +33,7 @@ var _end: Control
 var _log: Control
 var _log_title: Label
 var _backpack: Node
+var _mirror: Node  # the "Your look" screen
 var _log_tip: Label
 var _log_story: GridContainer
 var _log_page: int = 0  # 0 lake fish, 1 deep-sea fish, 2 the story
@@ -88,6 +90,11 @@ func _ready() -> void:
 	_backpack.main = main
 	add_child(_backpack)
 	_backpack.build()
+	_mirror = Mirror.new()
+	_mirror.hud = self
+	_mirror.main = main
+	add_child(_mirror)
+	_mirror.build()
 	show_menu("")
 
 
@@ -196,10 +203,13 @@ func open_bag() -> void:
 
 
 func close_bag() -> void:
+	if _mirror != null:
+		_mirror.put_away()
 	_backpack.close()
 
 
 func show_pause(on: bool) -> void:
+	_mirror.put_away()
 	_pause.visible = on
 	_settings.visible = false
 	_cabinet.visible = false
@@ -349,7 +359,9 @@ func _build_menu() -> void:
 		_logo = _picture(col, "logo", Vector2(0, 96), false)
 	else:
 		_label(col, "The Sky Is Fishing", 42, CREAM)
-	_name_edit = _edit(col, "Angler", "Your name", 14)
+	var who_row: HBoxContainer = _row(col)
+	_name_edit = _edit(who_row, "Angler", "Your name", 14)
+	_button(who_row, "Your look", Color(0.72, 0.6, 0.92), func() -> void: _mirror.open()).custom_minimum_size.y = 42
 	var view: TextureRect = _picture(col, "map_0", Vector2(0, 92), true)
 	var picks: HBoxContainer = _row(col)
 	_map_button(picks, view)
@@ -570,7 +582,9 @@ func _build_pause() -> void:
 	_label(col, "Paused", 34, CREAM)
 	_label(col, HOW_TO, 15, SOFT)
 	_button(col, "Back to the lake", GOLD, func() -> void: main.set_paused(false))
-	_extra_buttons(_row(col))
+	var more: HBoxContainer = _row(col)
+	_button(more, "Your look", Color(0.72, 0.6, 0.92), func() -> void: _mirror.open()).custom_minimum_size.y = 36
+	_extra_buttons(more)
 	_button(col, "Leave the run", CORAL, func() -> void: main.leave())
 	_pause.visible = false
 
@@ -707,7 +721,7 @@ func _for_pad(text: String) -> String:
 
 ## Lets a controller into whichever panel is open. Returns true if it just picked a button.
 func pad_focus() -> bool:
-	for panel: Control in [_backpack.panel(), _cabinet, _settings, _help, _end, _pause, _menu]:
+	for panel: Control in [_backpack.panel(), _mirror.panel(), _cabinet, _settings, _help, _end, _pause, _menu]:
 		if not panel.visible:
 			continue
 		var now: Control = get_viewport().gui_get_focus_owner()
@@ -896,7 +910,7 @@ func _draw_crew() -> void:
 	var y: float = 24.0
 	for row: Array in main.roster.values():
 		_plate(Rect2(16, y, 214, 32))
-		_paint.draw_circle(Vector2(34, y + 16), 7.0, main.color_at(int(row[1])))
+		_paint.draw_circle(Vector2(34, y + 16), 7.0, main.tint_of(row))
 		_text(Vector2(50, y + 22), "%s   %d" % [row[0], row[2]], 17, CREAM)
 		y += 38.0
 
@@ -1174,7 +1188,7 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 		_blip(mid, size, here, turn, b.pos, 3.5, CREAM, "")
 	for pid: int in main.players:
 		if pid != me.id:
-			_blip(mid, size, here, turn, main.players[pid].global_position, 4.0, main.color_at(int(main.stats_of(pid)[1])), "")
+			_blip(mid, size, here, turn, main.players[pid].global_position, 4.0, main.tint_of(main.stats_of(pid)), "")
 	_paint.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -7), mid + Vector2(5, 6), mid + Vector2(-5, 6)]), CREAM)
 
 

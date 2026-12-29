@@ -2,6 +2,7 @@ extends CharacterBody3D
 ## One angler. The owner moves it; everyone else sees a smoothed copy.
 
 const Kit := preload("res://scripts/kit.gd")
+const Looks := preload("res://scripts/looks.gd")
 
 const WALK: float = 5.4
 const SPRINT: float = 8.0
@@ -72,6 +73,11 @@ var _leg_r: Node3D
 var _rod: Node3D
 var _tip: Node3D
 var _coat: Color = Color.WHITE
+var _crew_color: Color = Color.WHITE
+var _look: Array = []
+var _worn: Array[Node3D] = []  # everything dress() can take off again
+var _crown: Node3D  # hair that a hat would flatten
+var _frame: Vector3 = Vector3.ONE
 var _hat: Node3D
 var _hat_id: int = -1
 var _pet: Node3D
@@ -137,7 +143,9 @@ func setup(owner_game: Node3D, player_id: int, player_name: String, color: Color
 	cs.shape = cap
 	add_child(cs)
 	cs.position.y = 0.8
+	_crew_color = color
 	_build_look(color)
+	dress(Looks.plain(), color)
 	if is_local:
 		_build_camera()
 
@@ -256,30 +264,14 @@ func yank(v: Vector3) -> void:
 func _build_look(color: Color) -> void:
 	_body = Node3D.new()
 	add_child(_body)
-	var skin: Color = Color(1.0, 0.8, 0.64)
-	# Raincoat, collar, buttons and belt.
-	Kit.add(_body, Kit.lathe([Vector2(0.47, 0.38), Vector2(0.45, 0.5), Vector2(0.38, 0.8), Vector2(0.33, 1.08), Vector2(0.24, 1.24), Vector2(0.02, 1.28)]), color, Vector3.ZERO)
-	Kit.add(_body, Kit.ring(0.4, 0.5), color.darkened(0.25), Vector3(0, 0.42, 0))
-	Kit.add(_body, Kit.ring(0.15, 0.29), color.lightened(0.2), Vector3(0, 1.22, 0))
-	for i in 3:
-		Kit.add(_body, Kit.ball(0.035), Color(1.0, 0.9, 0.6), Vector3(0, 0.62 + i * 0.2, -0.43 + i * 0.045))
-	# Face, on a neck that turns.
+	# Clothes, face and hair hang on these, and get swapped in dress().
 	_head = Node3D.new()
 	_body.add_child(_head)
 	_head.position.y = 1.3
-	Kit.add(_head, Kit.ball(0.3), skin, Vector3(0, 0.2, 0))
-	Kit.add(_head, Kit.ball(0.06), skin.darkened(0.12), Vector3(0, 0.17, -0.3))
-	for side: float in [-1.0, 1.0]:
-		var eye: Node3D = Node3D.new()
-		_head.add_child(eye)
-		eye.position = Vector3(0.115 * side, 0.25, -0.265)
-		Kit.add(eye, Kit.ball(0.05), Color(0.06, 0.05, 0.09), Vector3.ZERO)
-		Kit.add(eye, Kit.ball(0.016), Color.WHITE, Vector3(0.015, 0.02, -0.043), 0.5)
-		_eyes.append(eye)
-		var cheek: MeshInstance3D = Kit.add(_head, Kit.ball(0.05), Color(1.0, 0.55, 0.5), Vector3(0.19 * side, 0.16, -0.22))
-		cheek.scale = Vector3(1, 0.7, 0.4)
-	_coat = color
-	_wear(0)
+	_arm_l = _joint(Vector3(-0.38, 1.12, 0))
+	_arm_r = _joint(Vector3(0.38, 1.12, 0))
+	_leg_l = _joint(Vector3(-0.17, 0.45, 0))
+	_leg_r = _joint(Vector3(0.17, 0.45, 0))
 	# Creel on the back. Tails poke out as it fills.
 	Kit.add(_body, Kit.lathe([Vector2(0.18, 0), Vector2(0.25, 0.12), Vector2(0.24, 0.42), Vector2(0.2, 0.44)], 14), Color(0.62, 0.43, 0.26), Vector3(0, 0.62, 0.42))
 	for i in 5:
@@ -290,10 +282,6 @@ func _build_look(color: Color) -> void:
 		tail.rotation = Vector3(PI * 0.5, 0.4 * i, 0.2 * (i - 2))
 		tail.visible = false
 		_tails.append(tail)
-	_arm_l = _make_limb(Vector3(-0.38, 1.12, 0), color.darkened(0.08), 0.5, skin, false)
-	_arm_r = _make_limb(Vector3(0.38, 1.12, 0), color.darkened(0.08), 0.5, skin, false)
-	_leg_l = _make_limb(Vector3(-0.17, 0.45, 0), Color(0.22, 0.26, 0.36), 0.36, Color(0.95, 0.78, 0.25), true)
-	_leg_r = _make_limb(Vector3(0.17, 0.45, 0), Color(0.22, 0.26, 0.36), 0.36, Color(0.95, 0.78, 0.25), true)
 	_rod = Node3D.new()
 	_body.add_child(_rod)
 	_rod.position = Vector3(0.4, 0.92, -0.42)
@@ -367,7 +355,8 @@ func _wear(id_hat: int) -> void:
 	_hat_id = id_hat
 	if _hat != null:
 		_hat.queue_free()
-	_hat = Kit.make_hat(id_hat, _coat)
+	_hat = Kit.make_hat(id_hat, _coat) if id_hat > 0 else Looks.make_cap(_look, _coat)
+	_crown.visible = id_hat == 0 and int(_look[Looks.CAP]) == 1
 	_head.add_child(_hat)
 	_hat.position = Vector3(0, 0.36, 0.02)
 
@@ -413,21 +402,70 @@ func _animate_pet(delta: float) -> void:
 	_pet.rotation.z = sin(_pet_t) * 0.12 if going else 0.0
 
 
-func _make_limb(at: Vector3, sleeve: Color, length: float, end_color: Color, boot: bool) -> Node3D:
+func _joint(at: Vector3) -> Node3D:
 	var limb: Node3D = Node3D.new()
 	_body.add_child(limb)
 	limb.position = at
-	var cloth: CapsuleMesh = CapsuleMesh.new()
-	cloth.radius = 0.1
-	cloth.height = length
-	Kit.add(limb, cloth, sleeve, Vector3(0, -length * 0.42, 0))
-	if boot:
-		var foot: MeshInstance3D = Kit.add(limb, Kit.ball(0.13), end_color, Vector3(0, -length - 0.0, -0.05))
-		foot.scale = Vector3(0.9, 0.7, 1.35)
-		Kit.add(limb, Kit.tube(0.125, 0.12, 0.2), end_color, Vector3(0, -length + 0.1, 0))
-	else:
-		Kit.add(limb, Kit.ball(0.095), end_color, Vector3(0, -length * 0.98, 0))
 	return limb
+
+
+## Changes clothes, face and hair. Does nothing if they're already on.
+func dress(look: Array, crew_color: Color) -> void:
+	if look == _look and _worn.size() > 0:
+		return
+	_look = look.duplicate()
+	for part in _worn:
+		part.queue_free()
+	_worn.clear()
+	_coat = Looks.coat_of(_look, crew_color)
+	_frame = Looks.FRAMES[int(_look[Looks.BUILD])]
+	Looks.add_outfit(_layer(_body), _look, _coat)
+	_eyes = Looks.add_face(_layer(_head), _look)
+	var low: Node3D = _layer(_head)
+	_crown = _layer(_head)
+	Looks.add_hair(low, _crown, _look)
+	for limb: Node3D in [_arm_l, _arm_r]:
+		Looks.add_arm(_layer(limb), _look, _coat)
+	for limb: Node3D in [_leg_l, _leg_r]:
+		Looks.add_leg(_layer(limb), _look, _coat)
+	if _name_tag != null:
+		_name_tag.modulate = _coat.lightened(0.45)
+	# The hat may match the coat, so it goes back on too.
+	var hat_now: int = maxi(_hat_id, 0)
+	_hat_id = -1
+	_wear(hat_now)
+
+
+func _layer(parent: Node3D) -> Node3D:
+	var part: Node3D = Node3D.new()
+	parent.add_child(part)
+	_worn.append(part)
+	return part
+
+
+## For the mirror, which has no game going on round it.
+func stand_still() -> void:
+	set_physics_process(false)
+	collision_layer = 0
+	_rod.visible = false
+	_name_tag.visible = false
+
+
+func frame_height() -> float:
+	return _frame.y
+
+
+## Breathing, blinking and looking about. A spin of 1 is a full turn with both arms up.
+func pose_for_mirror(time: float, spin: float) -> void:
+	_body.rotation.y = smoothstep(0.0, 1.0, spin) * TAU
+	_body.position.y = sin(spin * PI) * 0.16
+	_body.scale = Vector3(1.0, 1.0 + sin(time * 2.2) * 0.012, 1.0) * _frame
+	var cheer: float = sin(spin * PI)
+	_arm_l.rotation = Vector3(sin(time * 1.3) * 0.05 + cheer * 2.6, 0, -0.14 - cheer * 0.3)
+	_arm_r.rotation = Vector3(-sin(time * 1.3) * 0.05 + cheer * 2.6, 0, 0.14 + cheer * 0.3)
+	_head.rotation = Vector3(sin(time * 0.9) * 0.04, sin(time * 0.55) * 0.16, 0)
+	for eye in _eyes:
+		eye.scale.y = 0.1 if fmod(time, 3.7) < 0.12 else 1.0
 
 
 func _build_camera() -> void:
@@ -966,7 +1004,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	_was_down = down
 	_squash = lerpf(_squash, 0.0, clampf(delta * 9.0, 0.0, 1.0))
 	var breathe: float = sin(time * 2.2 + id) * 0.012
-	_body.scale = Vector3(1.0 + _squash * 0.6, 1.0 - _squash + breathe, 1.0 + _squash * 0.6)
+	_body.scale = Vector3(1.0 + _squash * 0.6, 1.0 - _squash + breathe, 1.0 + _squash * 0.6) * _frame
 	_body.position.y = absf(cos(_walk_t)) * 0.09 * stride
 	var fighting: bool = line_mode == LINE_FIGHT or line_mode == LINE_BOSS or line_mode == LINE_FRIEND
 	# Where everything wants to be. The rest of this function changes its mind a few times.
@@ -1229,6 +1267,8 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 			_adopt(int(stats[11]))
 		if stats.size() > 13:
 			_carry(int(stats[13]))
+		if stats.size() > 14:
+			dress(stats[14], _crew_color)
 		_name_tag.text = title if bag == 0 else "%s\n%d in bag" % [title, bag]
 		if fainted:
 			_name_tag.text = "%s\nPASSED OUT" % title

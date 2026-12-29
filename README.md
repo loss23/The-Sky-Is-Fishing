@@ -28,6 +28,16 @@ Sound, mouse speed, fullscreen, screen shake and graphics quality are under Sett
 - Fusefish are valuable, but bank or sell them within 30 seconds.
 - Sky prizes grow while you hold on. Yellow line: let go. Red line: you're hooked.
 
+## Your look
+Press **Your look** beside your name on the start screen, or in the pause menu during a run. Drag the model to turn it around.
+
+- **Clothes:** six outfits, with 12 main colours, 10 trims and eight boot colours. The first main colour, marked **?**, is the crew colour: a different one for each player.
+- **Face:** eight skin tones, 10 hairstyles in 10 colours, five beards, six kinds of eyes, and extras such as glasses, freckles, an eyepatch or a pipe.
+- **Hat and build:** six ways to start your head off, and five builds. Builds don't change how you move.
+- **Surprise me** picks everything at random. **Start over** goes back to the plain raincoat.
+
+Your look is saved on your computer and goes with you into every run. In co-op everyone sees it, and your coat's colour marks you on the map. A hat from the Hats & Pets store goes on over your own, and tall hair tucks in under any hat.
+
 ## Saving
 The game saves by itself at every market between days, and again whenever you buy something there. **Continue** on the start screen picks up the most recent run. If you quit in the middle of a day, that day starts over from its market.
 
@@ -245,6 +255,7 @@ Type **Nell** as your name on the start screen and the Deep Sea Adventure button
 - Boat handling: `drive` in `scripts/game.gd`
 - Survival: `CHILL` in `scripts/kit.gd`, `HUNGER` and friends at the top of `scripts/game.gd`
 - Bounties and difficulty: `JOBS` and `LEVELS` in `scripts/kit.gd`
+- Looks: every choice and colour is in `FIELDS` in `scripts/looks.gd`, with the models below it. The screen is `scripts/mirror.gd`
 - Tools: names and prices are in `TOOLS` in `scripts/kit.gd`. Reload times, reach and what they do are in `scripts/tools.gd`
 - Fish, upgrades, quotas, rods, lures, boats and stores: tables at the top of `scripts/kit.gd`
 - Day length, lanterns, crew size: top of `scripts/game.gd`

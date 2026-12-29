@@ -237,7 +237,7 @@ const TOOLS: Array = [
 ]
 ## name, about, price, main colour. The first is the hat that comes with the raincoat.
 const HATS: Array = [
-	["Sou'wester", "Keeps the rain off", 0, Color(1, 1, 1)],
+	["Your own hat", "The one you came in", 0, Color(1, 1, 1)],
 	["Straw Hat", "Smells of summer", 40, Color(0.93, 0.78, 0.42)],
 	["Captain's Cap", "Everyone salutes, mostly", 75, Color(0.97, 0.97, 1.0)],
 	["Top Hat", "The Mayor approves", 120, Color(0.1, 0.1, 0.14)],

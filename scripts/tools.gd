@@ -535,7 +535,7 @@ func _flared(pid: int, fled: String) -> void:
 	if main.is_me(pid):
 		main.hud.toast("You scared off %s" % fled if fled != "" else "Your flare lights up the water", 2 if fled != "" else 0)
 	else:
-		main.world.ping(from - Vector3(0, 2.0, 0), main.color_at(int(main.stats_of(pid)[1])), main.who(pid))
+		main.world.ping(from - Vector3(0, 2.0, 0), main.tint_of(main.stats_of(pid)), main.who(pid))
 		main.hud.toast("%s fired a flare" % main.who(pid), 0)
 
 
@@ -587,4 +587,4 @@ func _process(delta: float) -> void:
 			rope.visible = false
 			continue
 		rope.visible = true
-		rope.global_transform = Transform3D(Basis(Quaternion(Vector3.BACK, along / far)).scaled_local(Vector3(1.0, 1.0, far)), from + along * 0.5)
+		rope.global_transform = Transform3D(Basis(Quaternion(Vector3.BACK, along / far)) * Basis.from_scale(Vector3(1.0, 1.0, far)), from + along * 0.5)
