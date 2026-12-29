@@ -219,9 +219,22 @@ const STORES: Array = [
 	["ROD SHOP", "up_rod", 5.12, Color(0.85, 0.36, 0.32), [["rod", 1], ["rod", 2], ["rod", 3], ["rod", 4], ["up", "line"], ["up", "reel"]]],
 	["BOATYARD", "store_boat", 5.88, Color(0.42, 0.45, 0.8), [["boat", 1], ["boat", 2], ["boat", 3], ["boat", 4], ["boat", 5], ["up", "motor"]]],
 	["HATS & PETS", "hat_1", 3.6, Color(0.68, 0.42, 0.72), [["hat", 1], ["hat", 2], ["hat", 3], ["hat", 4], ["hat", 5], ["pet", 1], ["pet", 2], ["pet", 3]]],
+	["TOOL SHED", "tool_2", 4.35, Color(0.86, 0.52, 0.26), [["tool", 1], ["tool", 2], ["tool", 3], ["tool", 4], ["tool", 5], ["tool", 6], ["tool", 7], ["tool", 8]]],
 ]
 ## Only in the deep sea, out on its own pier past the campfire. The last number is how far out.
 const DIVE_SHOP: Array = ["DIVE SHOP", "up_tank", 3.93, Color(0.2, 0.5, 0.72), [["up", "tank"], ["up", "suit"], ["up", "fins"], ["up", "spear"]], 17.5]
+## name, about, price, what Q does. The first is empty hands.
+const TOOLS: Array = [
+	["Empty hands", "", 0, ""],
+	["Spyglass", "See far across the water, and what's out there", 25, "Hold Q to look"],
+	["Shovel", "Dig up coins, worms, wood and worse", 45, "Q digs"],
+	["Hand Lantern", "Light, warmth, and a way through fog", 40, "Q lights it"],
+	["Storm Umbrella", "Stops lightning, hooks and gulls. Good for gliding", 70, "Hold Q to open it"],
+	["Casting Net", "Catches a few small fish at once", 85, "Q throws it"],
+	["Fish Finder", "Shows what's likely to bite where you look", 60, "Hold Q to scan"],
+	["Flare Gun", "Scares off sharks, gulls and herons", 75, "Q fires"],
+	["Grappling Hook", "Pulls you to land, docks and boats", 120, "Q fires"],
+]
 ## name, about, price, main colour. The first is the hat that comes with the raincoat.
 const HATS: Array = [
 	["Sou'wester", "Keeps the rain off", 0, Color(1, 1, 1)],
@@ -265,6 +278,7 @@ const TROPHIES: Dictionary = {
 	"abyss": ["Pressure Test", "Dive below 40 metres", false],
 	"wonders": ["Marine Biologist", "Catch every kind of deep-sea fish", false],
 	"beacon": ["Beacon Keeper", "Finish every quest in the deep sea", false],
+	"handy": ["Handy", "Own all eight tools", false],
 	"woken": ["Unspeakable", "Put something back to sleep", true],
 	"nightmare": ["Wide Awake", "Beat any boss on Nightmare", false],
 	"pig": ["Bringing Home the Bacon", "Break Captain Oinkbeard", true],
@@ -830,3 +844,63 @@ static func make_pet(id: int) -> Node3D:
 				add(pet, ball(0.05), tone.darkened(0.15), Vector3(0.12 * side, 0.04, -0.12)).scale = Vector3(1, 0.6, 1.4)
 				add(pet, ball(0.05), tone.darkened(0.15), Vector3(0.12 * side, 0.04, 0.2)).scale = Vector3(1, 0.6, 1.4)
 	return pet
+
+
+## Something for the left hand. It points down the arm, so everything is built along -Y.
+static func make_tool(id: int) -> Node3D:
+	var t: Node3D = Node3D.new()
+	var wood: Color = Color(0.55, 0.36, 0.22)
+	var brass: Color = Color(0.92, 0.7, 0.32)
+	var steel: Color = Color(0.72, 0.76, 0.84)
+	match id:
+		1:
+			for i in 3:
+				add(t, tube(0.05 + i * 0.012, 0.06 + i * 0.012, 0.2), brass if i % 2 == 0 else wood, Vector3(0, -0.05 - i * 0.18, 0))
+			add(t, tube(0.07, 0.07, 0.02), Color(0.6, 0.9, 1.0), Vector3(0, -0.52, 0), 0.5)
+		2:
+			add(t, tube(0.028, 0.028, 0.95), wood, Vector3(0, -0.2, 0))
+			add(t, box(Vector3(0.2, 0.04, 0.05)), wood.darkened(0.2), Vector3(0, 0.28, 0))
+			add(t, lathe([Vector2(0.01, -0.98), Vector2(0.12, -0.86), Vector2(0.14, -0.62), Vector2(0.03, -0.56)], 16), steel, Vector3.ZERO).scale = Vector3(1.0, 1.0, 0.3)
+		3:
+			add(t, ring(0.09, 0.11), brass, Vector3(0, -0.06, 0)).rotation.x = PI * 0.5
+			add(t, tube(0.03, 0.13, 0.08), Color(0.8, 0.27, 0.22), Vector3(0, -0.19, 0))
+			no_shadow(add(t, tube(0.09, 0.11, 0.2), Color(1.0, 0.82, 0.45), Vector3(0, -0.33, 0), 4.0))
+			add(t, tube(0.13, 0.13, 0.05), Color(0.8, 0.27, 0.22), Vector3(0, -0.46, 0))
+			var glow: OmniLight3D = OmniLight3D.new()
+			glow.light_color = Color(1.0, 0.78, 0.45)
+			glow.light_energy = 3.2
+			glow.omni_range = 17.0
+			t.add_child(glow)
+			glow.position.y = -0.33
+		4:
+			add(t, tube(0.022, 0.022, 1.25), wood, Vector3(0, -0.45, 0))
+			add(t, ball(0.05), brass, Vector3(0, 0.18, 0))
+			# Eight panels in two colours, highest in the middle.
+			for i in 8:
+				var a: float = TAU * i / 8.0
+				var b: float = TAU * (i + 1) / 8.0
+				fin(t, [Vector3(0, -1.12, 0), Vector3(sin(a) * 0.6, -1.0, cos(a) * 0.6), Vector3(sin(a) * 1.0, -0.72, cos(a) * 1.0), Vector3(sin((a + b) * 0.5) * 0.9, -0.77, cos((a + b) * 0.5) * 0.9), Vector3(sin(b) * 1.0, -0.72, cos(b) * 1.0), Vector3(sin(b) * 0.6, -1.0, cos(b) * 0.6)], Color(0.93, 0.36, 0.3) if i % 2 == 0 else Color(1.0, 0.95, 0.84))
+			add(t, tube(0.0, 0.03, 0.12), brass, Vector3(0, -1.16, 0)).rotation.x = PI
+		5:
+			for i in 4:
+				add(t, ring(0.07 + i * 0.035, 0.09 + i * 0.035), Color(0.93, 0.86, 0.68), Vector3(0, -0.06 - i * 0.09, 0))
+			for i in 6:
+				add(t, ball(0.035), Color(0.4, 0.45, 0.55), Vector3(sin(TAU * i / 6.0) * 0.19, -0.42, cos(TAU * i / 6.0) * 0.19))
+		6:
+			add(t, box(Vector3(0.24, 0.34, 0.09)), Color(0.95, 0.68, 0.22), Vector3(0, -0.2, 0))
+			add(t, box(Vector3(0.18, 0.2, 0.02)), Color(0.35, 1.0, 0.75), Vector3(0, -0.16, 0.05), 1.6)
+			add(t, tube(0.01, 0.01, 0.24), Color(0.2, 0.22, 0.28), Vector3(0.09, -0.46, 0))
+		7:
+			add(t, tube(0.06, 0.05, 0.34), Color(1.0, 0.42, 0.2), Vector3(0, -0.24, 0))
+			add(t, tube(0.072, 0.072, 0.05), Color(0.2, 0.2, 0.26), Vector3(0, -0.41, 0))
+			add(t, box(Vector3(0.05, 0.1, 0.2)), Color(0.2, 0.2, 0.26), Vector3(0, -0.06, 0.1))
+		8:
+			add(t, tube(0.05, 0.05, 0.36), steel.darkened(0.45), Vector3(0, -0.2, 0))
+			add(t, tube(0.1, 0.1, 0.09), Color(0.85, 0.74, 0.52), Vector3(0, -0.08, 0.1)).rotation.z = PI * 0.5
+			for i in 3:
+				var claw: Node3D = Node3D.new()
+				t.add_child(claw)
+				claw.position.y = -0.44
+				claw.rotation.y = TAU * i / 3.0
+				add(claw, tube(0.02, 0.012, 0.2), steel, Vector3(0, -0.04, 0.07)).rotation.x = -0.9
+	return t

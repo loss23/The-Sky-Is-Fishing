@@ -13,7 +13,7 @@ const CORAL: Color = Color(1.0, 0.46, 0.36)
 const TEAL: Color = Color(0.34, 0.86, 0.76)
 const GOLD: Color = Color(1.0, 0.79, 0.32)
 
-const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   T points something out   1 to 4 emote   P photo   B boss lure\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot."
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   Q uses your tool, Z or the wheel swaps it\nT points something out   1 to 4 emote   P photo   B boss lure\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot,\nand clicking the right stick uses your tool."
 
 var main: Node3D
 var _paint: Control
@@ -947,9 +947,66 @@ func _draw_bag(me: Node3D, view: Vector2) -> void:
 	_text(Vector2(34, view.y - 54), "Bag  %d" % bag, 28 + int(sin(_bag_pop * PI) * 9.0), GOLD if bag > 0 else CREAM)
 	_text(Vector2(190, view.y - 56), "%d of %d" % [int(row[4]), main.pack.room()], 17, CORAL if int(row[4]) >= main.pack.room() else SOFT)
 	_draw_supplies(view)
+	_draw_tool(me, view)
 	_text(Vector2(34, view.y - 29), "I  opens your backpack" if bag > 0 else "Go catch something", 15, SOFT)
 	if me.fuse > 0.0:
 		_text(Vector2(364, view.y - 40), "FUSE %d" % ceili(me.fuse), 34, CORAL if fmod(me.fuse, 0.5) > 0.25 else GOLD)
+
+
+## What's in your free hand, and how long until it's ready again.
+func _draw_tool(me: Node3D, view: Vector2) -> void:
+	var kind: int = main.tools.held_by(me.id)
+	if kind < 1 or not (main.playing() or main.phase == "shop"):
+		return
+	var row: Array = Kit.TOOLS[kind]
+	var at: Vector2 = Vector2(16, view.y - 332)
+	var up: bool = bool(main.tools.raised.get(me.id, false))
+	_plate(Rect2(at, Vector2(330, 56)), DEEP if up else INK)
+	var pic: Texture2D = _art("tool_%d" % kind)
+	if pic != null:
+		_paint.draw_texture_rect(pic, Rect2(at + Vector2(10, 5), Vector2(46, 46)), false)
+	_text(at + Vector2(68, 24), row[0], 18, GOLD if up else CREAM)
+	var wait: float = main.tools.left(kind)
+	if wait > 0.0:
+		_paint.draw_rect(Rect2(at + Vector2(68, 36), Vector2(200, 8)), Color(0.16, 0.22, 0.32))
+		_paint.draw_rect(Rect2(at + Vector2(68, 36), Vector2(200.0 * (1.0 - wait / maxf(main.tools.REST[kind], 0.1)), 8)), TEAL)
+		_text(at + Vector2(280, 46), "%d s" % ceili(wait), 15, SOFT)
+	else:
+		var how: String = str(row[3])
+		if main.using_pad:
+			how = how.replace("Q", "Right stick click")
+		_text(at + Vector2(68, 45), how + ("      Z swaps" if main.crew.tools.size() > 1 and not main.using_pad else ""), 14, SOFT)
+
+
+## What a raised spyglass, fish finder or grappling hook shows you.
+func _draw_tool_view(me: Node3D, view: Vector2, mid: Vector2) -> void:
+	if main.tools.zooming():
+		var round_edge: float = view.y * 0.44
+		var thick: float = view.length()
+		_paint.draw_arc(mid, round_edge + thick * 0.5, 0.0, TAU, 96, Color(0.02, 0.03, 0.05), thick, true)
+		_paint.draw_arc(mid, round_edge, 0.0, TAU, 96, Color(0.72, 0.52, 0.24), 8.0, true)
+		var seen: Array = main.tools.sighted(me)
+		if not seen.is_empty():
+			_text(mid + Vector2(0, round_edge * 0.6), seen[0], 26, GOLD, true)
+			_text(mid + Vector2(0, round_edge * 0.6 + 28), "%d metres" % int(seen[1]), 18, CREAM, true)
+	elif main.tools.up(me.id, main.tools.FINDER):
+		var at: Vector2 = mid + Vector2(130, -140)
+		var list: Array = main.tools.bites(me)
+		_plate(Rect2(at, Vector2(290, 62 + 44 * maxi(list.size(), 1))), DEEP)
+		_text(at + Vector2(18, 32), "Likely to bite here", 18, TEAL)
+		if list.is_empty():
+			_text(at + Vector2(18, 72), "Point it at open water", 16, SOFT)
+		for i in list.size():
+			var y: float = at.y + 50.0 + i * 44.0
+			var pic: Texture2D = _art("fish_%d" % int(list[i][0]))
+			if pic != null:
+				var fit: Vector2 = pic.get_size() * minf(52.0 / pic.get_width(), 36.0 / pic.get_height())
+				_paint.draw_texture_rect(pic, Rect2(Vector2(at.x + 16, y) + (Vector2(52, 36) - fit) * 0.5, fit), false)
+			_text(Vector2(at.x + 80, y + 24), Kit.FISH[int(list[i][0])][0], 16, CREAM)
+			_text(Vector2(at.x + 234, y + 24), "%d%%" % int(list[i][1]), 16, GOLD)
+	elif main.tools.aim.is_finite() and main.tools.left(main.tools.GRAPPLE) <= 0.0 and me.lock_id == 0 and not me.aiming_boss:
+		_paint.draw_arc(mid, 20.0, 0.0, TAU, 40, TEAL, 3.0, true)
+		_text(mid + Vector2(0, 48), "%d m" % int(main.tools.aim.distance_to(me.global_position)), 16, TEAL, true)
 
 
 ## Food and first aid within easy reach, when you have any.
@@ -1191,6 +1248,7 @@ func _draw_action(me: Node3D, view: Vector2, mid: Vector2) -> void:
 		var left: int = ceili(main.vital(me.id, 3))
 		_text(mid + Vector2(0, 40), "Nobody is coming" if main.players.size() < 2 else "A friend can wake you: %d" % left, 22, CORAL, true)
 		return
+	_draw_tool_view(me, view, mid)
 	_draw_danger(me, mid)
 	var low: Vector2 = Vector2(mid.x, view.y - 130.0)
 	var bait: Dictionary = main.bait_held_by(me.id)

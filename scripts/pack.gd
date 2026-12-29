@@ -282,7 +282,7 @@ func near_friend(pid: int) -> int:
 
 
 func _srv_wear(pid: int, kind: String, id: int) -> void:
-	if not ["rod", "lure", "hat", "pet"].has(kind) or not main.owns(kind, id):
+	if not ["rod", "lure", "hat", "pet", "tool"].has(kind) or not main.owns(kind, id):
 		return
 	if main._srv[pid].fs != "idle":
 		main._note.rpc_id(pid, "Reel in first", "tick")

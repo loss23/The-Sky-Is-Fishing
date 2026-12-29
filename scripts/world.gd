@@ -41,6 +41,7 @@ var piggy: Node3D
 var sleeper: Node3D  # best left alone
 var reef: Node3D  # everything under the deep sea, or null on the lakes
 var deep: bool = false  # the deep sea has a floor worth visiting
+var clear: float = 1.0  # how much of the fog a lantern leaves
 var brink: float = 124.0  # how far out anyone can go
 var trench: Vector3 = Vector3.ZERO
 var chest_pos: Vector3 = Vector3(0, -99, 0)
@@ -386,8 +387,8 @@ func _apply_look() -> void:
 	_sun.light_color = _look.orb
 	_sun.light_energy = _look.sun
 	_env.ambient_light_energy = _look.ambient
-	_env.fog_density = _look.fog
-	_env.volumetric_fog_density = _look.mist
+	_env.fog_density = float(_look.fog) * clear
+	_env.volumetric_fog_density = float(_look.mist) * clear
 	var haze: Color = _look.horizon
 	_env.fog_light_color = haze.lerp(_look.top, 0.3)
 	_env.volumetric_fog_albedo = haze.lerp(Color.WHITE, 0.4)
@@ -850,6 +851,11 @@ func _move_thieves(delta: float) -> void:
 		bird.get_child(1).rotation.z = -flap
 
 
+## Where the bubbles are, or nowhere.
+func bubbling() -> Vector3:
+	return _hotspot.position if _hotspot.visible else Vector3.INF
+
+
 func set_hotspot(at: Vector3, on: bool) -> void:
 	_hotspot.visible = on
 	_hotspot.position = Vector3(at.x, 0.12, at.z)
@@ -1154,7 +1160,7 @@ func _build_plants() -> void:
 		lm.set_shader_parameter("color", c)
 		_leaf_mats.append(lm)
 	# Pines and round trees near the shore, clear of docks and landmarks.
-	var spots: Array = [0.18, 0.68, 2.32, 4.06, 4.24, 4.42, 5.46]
+	var spots: Array = [0.18, 0.68, 2.32, 5.46]
 	for i in spots.size():
 		var at: Vector3 = _polar(spots[i], _rng.randf_range(11.0, 11.5))
 		if deep and _in_store(at):
@@ -1999,7 +2005,7 @@ func _picture(parent: Node3D, key: String, at: Vector3, size: float) -> Sprite3D
 
 ## Each store has its own animal behind the counter.
 func _make_keeper(store: Node3D, index: int, apron: Color) -> void:
-	var furs: Array = [Color(0.95, 0.95, 0.97), Color(0.45, 0.68, 0.35), Color(0.5, 0.35, 0.24), Color(0.92, 0.55, 0.25), Color(0.55, 0.58, 0.66), Color(0.86, 0.8, 0.76)]
+	var furs: Array = [Color(0.95, 0.95, 0.97), Color(0.45, 0.68, 0.35), Color(0.5, 0.35, 0.24), Color(0.92, 0.55, 0.25), Color(0.55, 0.58, 0.66), Color(0.86, 0.8, 0.76), Color(0.55, 0.58, 0.66)]
 	var fur: Color = furs[index % furs.size()]
 	var k: Node3D = Node3D.new()
 	store.add_child(k)
@@ -2030,6 +2036,9 @@ func _make_keeper(store: Node3D, index: int, apron: Color) -> void:
 				Kit.add(k, Kit.ball(0.12), fur, Vector3(0.26 * side, 1.78, 0))
 			3:  # fox
 				Kit.add(k, Kit.tube(0.0, 0.13, 0.34), fur, Vector3(0.2 * side, 1.86, 0))
+			6:  # raccoon
+				Kit.add(k, Kit.ball(0.11), fur, Vector3(0.24 * side, 1.79, 0))
+				Kit.add(k, Kit.ball(0.1), Color(0.16, 0.16, 0.2), Vector3(0.14 * side, 1.55, 0.25)).scale = Vector3(1.3, 0.8, 0.8)
 			5:  # rabbit
 				var ear: MeshInstance3D = Kit.add(k, Kit.ball(0.1), fur, Vector3(0.16 * side, 2.0, 0.02))
 				ear.scale = Vector3(0.8, 3.0, 0.6)
@@ -2070,6 +2079,22 @@ func _put_ware(store: Node3D, kind: String, id: Variant, x: float) -> void:
 			Kit.add(show_piece, Kit.tube(0.2, 0.22, 0.08), Color(0.3, 0.2, 0.16), Vector3(0, 0.04, 0))
 			_picture(show_piece, "call_%d" % int(id), Vector3(0, 0.34, 0.02), 0.0034)
 			Kit.no_shadow(Kit.add(show_piece, Kit.lathe([Vector2(0.2, 0), Vector2(0.21, 0.34), Vector2(0.15, 0.5), Vector2(0.02, 0.56)], 20), Color(0.8, 0.92, 1.0, 0.18), Vector3(0, 0.08, 0)))
+		"tool":
+			# Hung upside down on a little stand, the way a shop would.
+			Kit.add(show_piece, Kit.box(Vector3(0.34, 0.05, 0.3)), Color(0.35, 0.24, 0.17), Vector3(0, 0.02, 0))
+			var thing: Node3D = Kit.make_tool(int(id))
+			show_piece.add_child(thing)
+			for part in thing.get_children():
+				if part is OmniLight3D:
+					part.omni_range = 3.0
+			var small: float = {2: 0.62, 4: 0.42}.get(int(id), 1.0)
+			thing.scale = Vector3.ONE * small
+			thing.position.y = 0.68 if int(id) != 4 else 0.1
+			if int(id) == 4:
+				thing.rotation.x = PI
+			else:
+				Kit.add(show_piece, Kit.tube(0.012, 0.012, 0.78), Color(0.35, 0.24, 0.17), Vector3(0, 0.4, -0.13))
+				Kit.add(show_piece, Kit.box(Vector3(0.03, 0.03, 0.16)), Color(0.35, 0.24, 0.17), Vector3(0, 0.78, -0.06))
 		"boat":
 			var model: Node3D = make_boat(int(id), false)
 			show_piece.add_child(model)

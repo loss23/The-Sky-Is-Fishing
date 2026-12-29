@@ -43,6 +43,22 @@ Press **I** or **Tab** (left stick click on a controller) to open it. The day ca
 - **Supplies:** carry up to five each of Hot Chowder (**5**), Grilled Fish (**6**) and First Aid Kits (**7**). The keys work without opening the backpack. The Outfitter sells chowder and first aid. Grill fish yourself by any fire.
 - In co-op, stand near a friend to give them a fish.
 
+## Tools
+The **Tool Shed** stands between the campfire and the west dock. The crew shares what it buys, and everyone carries one tool at a time. Press **Q** to use it, and **Z** or the mouse wheel to swap. You can also swap in the backpack under Gear.
+
+| Tool | Price | Q | Does |
+|---|---|---|---|
+| Spyglass | 25 | Hold | Zooms in, sees farther through fog, and names what you're looking at |
+| Hand Lantern | 40 | On and off | Lights your way, thins the fog and keeps out a third of the cold |
+| Shovel | 45 | Press | Digs up coins, worms, driftwood or a crab. Other islands hide better things. Each hole needs fresh ground |
+| Fish Finder | 60 | Hold | Shows the four likeliest bites where you're looking |
+| Storm Umbrella | 70 | Hold | Blocks one lightning strike, sky hook or falling feather, then needs 12 seconds. Also stops gulls and lets you glide |
+| Flare Gun | 75 | Press | Scares off the shark, gulls and the Night Heron, and shows friends where you are. 40 seconds to reload |
+| Casting Net | 85 | Press | Catches two to four small fish at once. 45 seconds to dry |
+| Grappling Hook | 120 | Press | Pulls you to land, a dock or a boat up to 26 metres away, even out of the water |
+
+Worms from the shovel make your next three casts bite twice as fast. Tools don't work in the secret levels, or while the sky has hold of you.
+
 ## Crab pots
 Buy pots at the Outfitter, up to four each. Press **G** near water to drop one, and **E** beside it to take the crabs. They fill slowly, up to five crabs, and faster in deep water. The round map shows them in orange, and they come back to you at the end of the day.
 
@@ -62,15 +78,17 @@ Press **Space**, click, or press any controller button to skip. In co-op a scene
 ## Extra controls
 | Key | Does |
 |---|---|
+| Q | Uses the tool in your other hand |
+| Z or mouse wheel | Swaps to the next tool |
 | T | Points something out to your crew |
 | 1 to 4 | Wave, dance, cheer, sit |
 | B | Throws a boss lure, in free play |
 | P | Saves a photo without the display, in your Pictures folder |
 
-**Controller:** left stick moves, right stick looks, right trigger casts and reels, left trigger runs, A jumps, X uses, Y throws a line, B cancels, LB cooks, RB drops a pot, Start pauses, Back opens the journal. D-pad: up is Enter, left points something out, right waves, down dances.
+**Controller:** left stick moves, right stick looks, right trigger casts and reels, left trigger runs, A jumps, X uses, Y throws a line, B cancels, LB cooks, RB drops a pot, clicking the right stick uses your tool, Start pauses, Back opens the journal. D-pad: up is Enter, left points something out, right waves, down dances.
 
 ## Trophies, hats and pets
-- 26 trophies, three of them secret. They belong to your computer and stay between runs.
+- 27 trophies, three of them secret. They belong to your computer and stay between runs.
 - The Hats & Pets store by the campfire sells five hats and three pets. Everyone can wear any hat the crew owns.
 - **Duckling:** longer to hook a bite. **Hermit Crab:** finds coins. **Otter:** sometimes brings a second fish.
 
@@ -144,7 +162,7 @@ There are 12 quests. The last one opens when Jo, Moss and Dr. Fathom have nothin
 When the day ends, whatever is still in your bag can be sold during the market, but it spoils when the next day starts.
 
 ## Stores
-Six stores with shopkeepers stand around the home island. Walk up to something on a counter and press **E**. They're open all day, and between days there's an untimed market. Press **Enter** when you're done.
+Seven stores with shopkeepers stand around the home island. Walk up to something on a counter and press **E**. They're open all day, and between days there's an untimed market. Press **Enter** when you're done.
 
 | Store | Sells |
 |---|---|
@@ -153,6 +171,7 @@ Six stores with shopkeepers stand around the home island. Walk up to something o
 | Rod Shop | Four rods, plus line and reel upgrades |
 | Boatyard | Five boats and a motor upgrade |
 | Hats & Pets | Five hats and three pets |
+| Tool Shed | Eight hand tools |
 | Outfitter | Coat, boots, knife, lunch box, fire pit, bigger basket, hot chowder, first aid, firewood and crab pots |
 
 ## Boats
@@ -226,6 +245,7 @@ Type **Nell** as your name on the start screen and the Deep Sea Adventure button
 - Boat handling: `drive` in `scripts/game.gd`
 - Survival: `CHILL` in `scripts/kit.gd`, `HUNGER` and friends at the top of `scripts/game.gd`
 - Bounties and difficulty: `JOBS` and `LEVELS` in `scripts/kit.gd`
+- Tools: names and prices are in `TOOLS` in `scripts/kit.gd`. Reload times, reach and what they do are in `scripts/tools.gd`
 - Fish, upgrades, quotas, rods, lures, boats and stores: tables at the top of `scripts/kit.gd`
 - Day length, lanterns, crew size: top of `scripts/game.gd`
 - The story: `STORY` in `scripts/kit.gd` for the journal, and `scripts/cast.gd` for Nell and the props

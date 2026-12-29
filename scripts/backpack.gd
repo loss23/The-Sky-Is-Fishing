@@ -152,23 +152,25 @@ func _fish() -> Array[Dictionary]:
 func _gear() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var row: Array = main.stats_of(main.my_player().id)
-	if row.size() < 12:
+	if row.size() < 14:
 		return out
-	var kinds: Array = [["rod", Kit.RODS, main.crew.rods, 7], ["lure", Kit.LURES, main.crew.lures, 8], ["hat", Kit.HATS, main.crew.hats, 10], ["pet", Kit.PETS, main.crew.pets, 11]]
+	var kinds: Array = [["rod", Kit.RODS, main.crew.rods, 7], ["lure", Kit.LURES, main.crew.lures, 8], ["hat", Kit.HATS, main.crew.hats, 10], ["pet", Kit.PETS, main.crew.pets, 11], ["tool", Kit.TOOLS, main.crew.tools, 13]]
 	for group: Array in kinds:
 		var kind: String = group[0]
 		for id: int in group[2]:
 			if id == 0 and kind == "pet":
 				continue
 			var on: bool = int(row[group[3]]) == id
-			var verb: String = {"rod": "Use this rod", "lure": "Use this lure", "hat": "Wear it", "pet": "Bring it along"}[kind]
+			var verb: String = {"rod": "Use this rod", "lure": "Use this lure", "hat": "Wear it", "pet": "Bring it along", "tool": "Carry it"}[kind]
 			var acts: Array = [[verb if not on else "In use", "wear_" + kind, id, not on, GOLD]]
 			if kind == "pet" and on:
 				acts = [["Leave it at home", "wear_pet", 0, true, GRAY]]
+			if kind == "tool" and on:
+				acts = [["Put it away", "wear_tool", 0, true, GRAY]]
 			var pic: String = "%s_%d" % [kind, id]
 			if id == 0:
 				pic = {"rod": "up_rod", "lure": "up_lure", "hat": "up_coat"}[kind]
-			out.append({"key": "%s%d" % [kind, id], "pic": pic, "name": group[1][id][0], "words": str(group[1][id][1]), "count": "", "mark": "ON" if on else "", "acts": acts})
+			out.append({"key": "%s%d" % [kind, id], "pic": pic, "name": group[1][id][0], "words": str(group[1][id][1]) if kind != "tool" else "%s\n%s. Z or the mouse wheel swaps tools" % [group[1][id][1], group[1][id][3]], "count": "", "mark": "ON" if on else "", "acts": acts})
 	for key: String in Kit.UPGRADES:
 		var have: int = main.level(key)
 		if have < 1:

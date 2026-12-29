@@ -23,7 +23,7 @@ const LINE_BITE: int = 3
 const LINE_FIGHT: int = 4
 const LINE_BOSS: int = 5
 ## Seconds each one-off move takes
-const CLIPS: Dictionary = {"cast": 0.5, "hook": 0.45, "reach": 0.5, "eat": 1.5, "hurt": 0.45, "buy": 0.8, "shot": 0.35, "wake": 0.9}
+const CLIPS: Dictionary = {"cast": 0.5, "hook": 0.45, "reach": 0.5, "eat": 1.5, "hurt": 0.45, "buy": 0.8, "shot": 0.35, "wake": 0.9, "dig": 1.0, "flare": 0.7}
 
 var main: Node3D
 var id: int = 0
@@ -101,6 +101,12 @@ var _was_down: bool = true
 var _head: Node3D  # everything above the collar, so it can look around
 var _crank: Node3D  # the handle on the reel
 var _gun: Node3D
+var _tool: Node3D
+var _tool_id: int = 0
+var _tool_t: float = 0.0  # shows the tool a moment longer than its button is held
+var _zip_to: Vector3 = Vector3.ZERO
+var _zip_t: float = 0.0
+var _zip_age: float = 0.0
 var _bang: Label3D
 var _bang_t: float = 0.0
 var _clip: String = ""  # a short one-off move: see CLIPS
@@ -142,6 +148,7 @@ func teleport(p: Vector3) -> void:
 	_last_pos = p
 	velocity = Vector3.ZERO
 	diving = false
+	_zip_t = 0.0
 
 
 func look_along(yaw: float) -> void:
@@ -189,7 +196,57 @@ func show_prize(index: int, big: float) -> void:
 		main.world.splash(_line_pos, 1.4)
 
 
+## Puts something else in the left hand.
+func _carry(id_tool: int) -> void:
+	if id_tool == _tool_id:
+		return
+	_tool_id = id_tool
+	_tool_t = 0.0
+	if _tool != null:
+		_tool.queue_free()
+		_tool = null
+	if id_tool > 0:
+		_tool = Kit.make_tool(id_tool)
+		_arm_l.add_child(_tool)
+		_tool.position = Vector3(0, -0.48, 0)
+		_tool.visible = false
+
+
+func show_tool(seconds: float) -> void:
+	_tool_t = seconds
+
+
+## Which way the body is turned.
+func facing() -> float:
+	return _body.rotation.y
+
+
+## Off along the rope.
+func zip_along(at: Vector3) -> void:
+	_zip_to = at + Vector3(0, 0.25, 0)
+	_zip_t = global_position.distance_to(at) / 19.0 + 0.5
+	_zip_age = 0.0
+
+
+## Reels you in until you arrive or bump into something. Returns false once it's over.
+func _zip(delta: float) -> bool:
+	_zip_t -= delta
+	_zip_age += delta
+	var way: Vector3 = _zip_to - global_position
+	var stuck: bool = _zip_age > 0.3 and get_real_velocity().length() < 3.5
+	if _zip_t <= 0.0 or way.length() < 1.6 or stuck or fainted:
+		_zip_t = 0.0
+		# A little hop at the end, to clear the edge.
+		velocity = Vector3(velocity.x * 0.3, 5.5 if not under() else 0.0, velocity.z * 0.3)
+		return false
+	velocity = velocity.lerp(way.normalized() * 19.0, clampf(delta * 10.0, 0.0, 1.0))
+	move_and_slide()
+	_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-way.x, -way.z), clampf(delta * 12.0, 0.0, 1.0))
+	return true
+
+
 func yank(v: Vector3) -> void:
+	_zip_t = 0.0
 	velocity = v
 	shake = 0.5
 
@@ -450,7 +507,7 @@ func _watch_gull(delta: float, held: bool) -> void:
 		return
 	gull -= delta
 	var ducked: bool = seated and Input.is_action_pressed("jump")
-	if gull < 0.3 and (held or swimming() or ducked or (not seated and not is_on_floor())):
+	if gull < 0.3 and (main.tools.up(id, main.tools.UMBRELLA) or held or swimming() or ducked or (not seated and not is_on_floor())):
 		_dodged = true
 	if gull <= 0.0:
 		main.ask("gull", 1 if _dodged else 0)
@@ -521,6 +578,10 @@ func _ride(delta: float, seat: Array) -> void:
 
 
 func _move_local(delta: float) -> void:
+	if _zip_t > 0.0 and _zip(delta):
+		diving = global_position.y < -2.2
+		return
+	var gliding: bool = main.tools.up(id, main.tools.UMBRELLA)
 	var stick: Vector2 = Vector2.ZERO
 	var jump: bool = false
 	var speed: float = WALK
@@ -532,6 +593,8 @@ func _move_local(delta: float) -> void:
 	speed *= 1.0 + 0.1 * main.level("boots")
 	if act != "idle":
 		speed *= 0.38
+	elif gliding:
+		speed *= 0.8
 	var wish: Vector3 = Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, _yaw)
 	var wet: bool = swimming()
 	var grounded: bool = is_on_floor()
@@ -550,6 +613,8 @@ func _move_local(delta: float) -> void:
 		velocity.y = lerpf(velocity.y, (-0.95 - global_position.y) * 4.0, clampf(delta * 6.0, 0.0, 1.0))
 	elif not grounded:
 		velocity.y -= GRAVITY * delta
+		if gliding:
+			velocity.y = maxf(velocity.y, -2.2)
 	if jump and (wet or grounded):
 		velocity.y = JUMP
 	var grip: float = 12.0 if (grounded or wet) else 2.5
@@ -657,7 +722,7 @@ func _pad_look(delta: float) -> void:
 	var turn: Vector2 = Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 	if turn.length() < 0.18:
 		return
-	var speed: float = 2.7 * float(main.prefs.mouse) * delta * turn.length()
+	var speed: float = 2.7 * float(main.prefs.mouse) * delta * turn.length() * (0.25 if main.tools.zooming() else 1.0)
 	_yaw = wrapf(_yaw - turn.x * speed, -PI, PI)
 	_pitch = clampf(_pitch - turn.y * speed * 0.75, -1.2, 1.2)
 	_pivot.rotation = Vector3(_pitch, _yaw, 0)
@@ -668,8 +733,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion: InputEventMouseMotion = event
-		_yaw = wrapf(_yaw - motion.relative.x * SENS * float(main.prefs.mouse), -PI, PI)
-		_pitch = clampf(_pitch - motion.relative.y * SENS * float(main.prefs.mouse), -1.2, 1.2)
+		var sens: float = SENS * float(main.prefs.mouse) * (0.25 if main.tools.zooming() else 1.0)
+		_yaw = wrapf(_yaw - motion.relative.x * sens, -PI, PI)
+		_pitch = clampf(_pitch - motion.relative.y * sens, -1.2, 1.2)
 		_pivot.rotation = Vector3(_pitch, _yaw, 0)
 
 
@@ -1033,6 +1099,21 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		lean = 0.08
 		if not seated:
 			_body.position.y += absf(sin(_prize_t * 7.0)) * 0.12 * clampf(_prize_t - 0.9, 0.0, 1.0)
+	var lifted: bool = _tool != null and bool(main.tools.raised.get(id, false)) and not held and not fainted
+	_tool_t = maxf(_tool_t - delta, 0.0)
+	if lifted and _prize_t <= 0.0:
+		match _tool_id:
+			1:
+				left = Vector2(1.72, -0.42)
+				nod.y = 0.0
+			3:
+				# Held out in front, swinging a little.
+				left = Vector2(1.25 + sin(time * 2.1) * 0.05 + swing * 0.1, 0.2)
+			4:
+				left = Vector2(PI - 0.08 + sin(time * 1.9) * 0.03, -0.12)
+			6:
+				left = Vector2(1.35, -0.35)
+				nod = Vector2(-0.3, 0.3)
 	if _clip != "":
 		_clip_k += delta / float(CLIPS[_clip])
 		if _clip_k >= 1.0 or held or fainted:
@@ -1070,7 +1151,22 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 					_body.position.y += absf(sin(k * TAU)) * 0.25
 				"shot":
 					right = Vector2(2.75 + 0.55 * (1.0 - k), 0.05)
+					if _tool_t > 0.0:
+						# That was the grappling hook, not the harpoon.
+						right = Vector2(1.1, 0.0)
+						left = Vector2(1.75 + 0.4 * (1.0 - k), -0.1)
 					lean += 0.22 * (1.0 - k)
+				"dig":
+					# Down, and up over the shoulder, twice.
+					var heave: float = sin(k * TAU * 2.0 - PI * 0.5) * 0.5 + 0.5
+					left = Vector2(lerpf(0.45, 1.7, heave), -0.25)
+					right = Vector2(lerpf(0.6, 1.5, heave), -0.35)
+					lean = lerpf(-0.75, 0.05, heave)
+					legs = Vector2(0.35, -0.3)
+				"flare":
+					left = Vector2(PI - 0.1, 0.05 + 0.3 * smoothstep(0.25, 0.4, k) * (1.0 - k))
+					lean = 0.1 * hump
+					nod = Vector2(0.45, 0.0)
 				"wake":
 					nod.y = sin(k * 34.0) * 0.5 * (1.0 - k)
 					left = Vector2(2.4, -0.3)
@@ -1091,7 +1187,11 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	_body.rotation.x = lerpf(_body.rotation.x, lean, maxf(ease_in, snap if _clip != "" else 0.0))
 	_head.rotation.x = lerpf(_head.rotation.x, nod.x, clampf(delta * 9.0, 0.0, 1.0))
 	_head.rotation.y = lerpf(_head.rotation.y, nod.y, clampf(delta * 9.0, 0.0, 1.0))
-	_rod.visible = not held and not fainted and _emote_t <= 0.0 and not deep_down and not (wet and pace > 0.6) and _prize_t <= 0.0
+	_rod.visible = not held and not fainted and _emote_t <= 0.0 and not deep_down and not (wet and pace > 0.6) and _prize_t <= 0.0 and not (_tool_t > 0.0 and _tool_id == 2)
+	if _tool != null:
+		# Lanterns hang and screens face you, whatever the arm is doing.
+		_tool.rotation.x = -_arm_l.rotation.x - _body.rotation.x if _tool_id == 3 or _tool_id == 6 else 0.0
+		_tool.visible = (lifted or _tool_t > 0.0) and _prize_t <= 0.0
 	_gun.visible = deep_down and not fainted
 	_blink -= delta
 	if _blink < -0.12:
@@ -1127,6 +1227,8 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		if stats.size() > 11:
 			_wear(int(stats[10]))
 			_adopt(int(stats[11]))
+		if stats.size() > 13:
+			_carry(int(stats[13]))
 		_name_tag.text = title if bag == 0 else "%s\n%d in bag" % [title, bag]
 		if fainted:
 			_name_tag.text = "%s\nPASSED OUT" % title
@@ -1137,8 +1239,12 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		var rattle: float = shake * 0.25 if main.prefs.shake else 0.0
 		cam.h_offset = randf_range(-1.0, 1.0) * rattle
 		cam.v_offset = randf_range(-1.0, 1.0) * rattle
-		var wide: float = 78.0 if pace > 7.5 else 72.0
-		cam.fov = lerpf(cam.fov, 64.0 if act == "fight" else wide, clampf(delta * 4.0, 0.0, 1.0))
+		var glass: bool = main.tools.zooming()
+		# Your own head would only be in the way.
+		_body.visible = not glass or cam.fov > 50.0
+		var wide: float = 15.0 if glass else (78.0 if pace > 7.5 else 72.0)
+		cam.fov = lerpf(cam.fov, 64.0 if act == "fight" else wide, clampf(delta * (9.0 if glass or cam.fov < 60.0 else 4.0), 0.0, 1.0))
+		main.world.clear = lerpf(main.world.clear, 0.45 if main.tools.up(id, main.tools.LANTERN) else (0.7 if glass else 1.0), clampf(delta * 3.0, 0.0, 1.0))
 	_draw_line(time)
 
 

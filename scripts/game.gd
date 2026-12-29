@@ -9,6 +9,7 @@ const Hud := preload("res://scripts/hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Intro := preload("res://scripts/intro.gd")
 const Pack := preload("res://scripts/pack.gd")
+const Tools := preload("res://scripts/tools.gd")
 const Dream := preload("res://scripts/dream.gd")
 const Voyage := preload("res://scripts/voyage.gd")
 const Cutscene := preload("res://scripts/cutscene.gd")
@@ -32,7 +33,7 @@ const SAVE_CREW: String = "user://save_crew.dat"
 const SAVE_DEEP_SOLO: String = "user://save_deep_solo.dat"
 const SAVE_DEEP_CREW: String = "user://save_deep_crew.dat"
 ## What is remembered about each angler between sessions
-const KEPT: Array[String] = ["score", "rescues", "caught", "rod", "lure", "hat", "pet", "food", "hp", "bag", "bag_n", "wanted", "pots", "items", "stuff"]
+const KEPT: Array[String] = ["score", "rescues", "caught", "rod", "lure", "hat", "pet", "tool", "food", "hp", "bag", "bag_n", "wanted", "pots", "items", "stuff"]
 const MAX_POTS: int = 4
 const GULL_TIME: float = 3.8
 const MAX_WOOD: int = 3
@@ -112,6 +113,7 @@ var cut: String = ""  # the scene playing now
 var director: Node3D
 var pack: Node  # what everyone is carrying
 var dream: Node  # nothing to see here
+var tools: Node  # what everyone holds in the other hand
 var voyage: Node  # diving and quests on the deep sea map
 var sky_home: bool = false  # beaten, but back above the clouds
 var deep_show: bool = false  # a scene wants the Undertow above water
@@ -155,6 +157,10 @@ func _ready() -> void:
 	dream.name = "Dream"
 	dream.main = self
 	add_child(dream)
+	tools = Tools.new()
+	tools.name = "Tools"
+	tools.main = self
+	add_child(tools)
 	pack = Pack.new()
 	pack.name = "Pack"
 	pack.main = self
@@ -235,7 +241,7 @@ func choose_deep(yes: bool) -> void:
 func _make_inputs() -> void:
 	var keys: Dictionary = {
 		"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
-		"jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "grab": [KEY_E], "throw": [KEY_F], "cook": [KEY_R], "dive": [KEY_C, KEY_CTRL],
+		"jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "grab": [KEY_E], "throw": [KEY_F], "cook": [KEY_R], "dive": [KEY_C, KEY_CTRL], "tool": [KEY_Q],
 	}
 	for action: String in keys:
 		InputMap.add_action(action)
@@ -249,7 +255,7 @@ func _make_inputs() -> void:
 		var mb: InputEventMouseButton = InputEventMouseButton.new()
 		mb.button_index = buttons[action]
 		InputMap.action_add_event(action, mb)
-	var pad: Dictionary = {"jump": JOY_BUTTON_A, "cancel": JOY_BUTTON_B, "grab": JOY_BUTTON_X, "throw": JOY_BUTTON_Y, "cook": JOY_BUTTON_LEFT_SHOULDER, "dive": JOY_BUTTON_LEFT_SHOULDER}
+	var pad: Dictionary = {"jump": JOY_BUTTON_A, "cancel": JOY_BUTTON_B, "grab": JOY_BUTTON_X, "throw": JOY_BUTTON_Y, "cook": JOY_BUTTON_LEFT_SHOULDER, "dive": JOY_BUTTON_LEFT_SHOULDER, "tool": JOY_BUTTON_RIGHT_STICK}
 	for action: String in pad:
 		var jb: InputEventJoypadButton = InputEventJoypadButton.new()
 		jb.device = -1
@@ -550,6 +556,8 @@ func ware_price(kind: String, id: Variant) -> int:
 			return int(Kit.HATS[id][2])
 		"pet":
 			return int(Kit.PETS[id][2])
+		"tool":
+			return int(Kit.TOOLS[id][2])
 		"up":
 			return price(str(id))
 		"meal":
@@ -577,6 +585,8 @@ func owns(kind: String, id: Variant) -> bool:
 			return crew.hats.has(id)
 		"pet":
 			return crew.pets.has(id)
+		"tool":
+			return int(id) == 0 or crew.tools.has(id)
 		"up":
 			return maxed(str(id))
 	return false
@@ -608,6 +618,13 @@ func ware_info(index: int, pid: int) -> Array:
 			if owns(kind, id):
 				return [it[0], it[1], "E  put it on" if kind == "hat" else "E  bring it along", "%s_%d" % [kind, id], true]
 			return [it[0], it[1], act, "%s_%d" % [kind, id], rich]
+		"tool":
+			var gadget: Array = Kit.TOOLS[id]
+			if tools.held_by(pid) == int(id):
+				return [gadget[0], gadget[1], "%s   (E puts it away)" % gadget[3], "tool_%d" % id, true]
+			if owns(kind, id):
+				return [gadget[0], gadget[1], "E  carry it", "tool_%d" % id, true]
+			return [gadget[0], gadget[1], act, "tool_%d" % id, rich]
 		"boat":
 			var boat: Array = Kit.BOATS[id]
 			if owns(kind, id):
@@ -983,8 +1000,26 @@ func _command(what: String, value: int = 0) -> void:
 		"emote":
 			if controls_on():
 				_emote.rpc(value)
+		"next_tool":
+			if controls_on():
+				_next_tool(value)
 		"photo":
 			take_photo()
+
+
+## Swaps what's in your free hand for the next thing the crew owns.
+func _next_tool(way: int) -> void:
+	if crew.is_empty() or not (playing() or phase == "shop"):
+		return
+	var mine: Array = crew.tools.duplicate()
+	if mine.is_empty():
+		hud.toast("No tools yet. The Tool Shed sells them", 0)
+		return
+	mine.sort()
+	var at: int = mine.find(tools.held_by(multiplayer.get_unique_id()))
+	if at < 0:
+		at = -1 if way > 0 else 0
+	ask("wear_tool", int(mine[posmod(at + way, mine.size())]))
 
 
 ## The lake carries on while you rummage, so the mouse is all that changes hands.
@@ -1051,6 +1086,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_command("supply", int(event.keycode) - KEY_5)
 			KEY_T:
 				_command("ping")
+			KEY_Z:
+				_command("next_tool", 1)
 			KEY_P:
 				_command("photo")
 			KEY_1, KEY_2, KEY_3, KEY_4:
@@ -1074,6 +1111,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_DPAD_DOWN:
 				_command("emote", 2)
 	elif event is InputEventMouseButton and event.pressed and not paused and not hud.bag_open():
+		if controls_on() and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+			# Without any tools the wheel keeps quiet.
+			if not crew.tools.is_empty():
+				_command("next_tool", 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
+			return
 		if (playing() or phase == "lobby" or phase == "shop" or phase == "vault" or phase == "dream") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -1385,7 +1427,7 @@ func _srv_add(pid: int, player_name: String) -> void:
 		"name": player_name, "color": color, "score": 0, "bag": 0, "bag_n": 0, "rescues": 0, "caught": 0, "items": [], "loose": 0, "stuff": pack.fresh_stuff(), "fresh": true,
 		"fs": "idle", "fish": 0, "big": 1.0, "at": 0.0, "rare": 0.0, "spot": Vector3.ZERO,
 		"tether": 0, "target": 0, "line_off": 0.0, "throw_at": 0.0, "fuse": 0.0, "ready": false, "gull": false, "bubbly": false,
-		"rod": 0, "lure": 0, "wanted": 0, "hat": 0, "pet": 0, "pots": 0,
+		"rod": 0, "lure": 0, "wanted": 0, "hat": 0, "pet": 0, "tool": 0, "pots": 0,
 		"food": 100.0, "warm": 100.0, "hp": 100.0, "down": 0.0, "wood": 0, "help": 0, "air": 100.0,
 	}
 	_dirty = true
@@ -1474,7 +1516,7 @@ func _forget_save() -> void:
 func _reset_crew() -> void:
 	crew = {
 		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0, "foe": -1, "call": 0, "quests": {}, "finished": [], "kinds": [], "stones": [false, false, false], "slept": false,
-		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
+		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "tools": [], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
 	}
 	if map_choice == Kit.DEEP_MAP:
 		# Nell lends the crew her trawler and a little spending money.
@@ -1491,6 +1533,7 @@ func srv_start_run() -> void:
 	_reset_crew()
 	_known.clear()
 	_scrap_day = 0
+	tools.srv_new_run()
 	for pid: int in _srv:
 		_srv[pid].score = 0
 		_srv[pid].rescues = 0
@@ -1499,6 +1542,7 @@ func srv_start_run() -> void:
 		_srv[pid].lure = 0
 		_srv[pid].hat = 0
 		_srv[pid].pet = 0
+		_srv[pid].tool = 0
 		_srv[pid].pots = 0
 		_srv[pid].stuff = pack.fresh_stuff()
 		_srv[pid].fresh = true
@@ -1528,6 +1572,7 @@ func _srv_begin_day() -> void:
 	_srv_launch()
 	_srv_make_camp()
 	_visited.clear()
+	tools.srv_new_day()
 	_event_t = randf_range(50.0, 100.0)
 	_luck_until = 0.0
 	_offerings = 0
@@ -1633,6 +1678,7 @@ func _srv_roll_day() -> void:
 	_kinds.clear()
 	_srv_pick_jobs()
 	_visited.clear()
+	tools.srv_new_day()
 	_offerings = 0
 	_srv_stock_isles()
 	time_left = DAY_TIME
@@ -1875,7 +1921,7 @@ func _srv_shop(pid: int, index: int) -> void:
 	if kind == "sell":
 		_srv_sell(pid)
 		return
-	if ["rod", "lure", "hat", "pet"].has(kind) and owns(kind, id):
+	if ["rod", "lure", "hat", "pet", "tool"].has(kind) and owns(kind, id):
 		# E again goes back to the plain one.
 		p[kind] = 0 if int(p[kind]) == int(id) else int(id)
 		_dirty = true
@@ -1913,6 +1959,10 @@ func _srv_shop(pid: int, index: int) -> void:
 			crew.pets.append(int(id))
 			p.pet = int(id)
 			title = Kit.PETS[id][0]
+		"tool":
+			crew.tools.append(int(id))
+			p.tool = int(id)
+			title = Kit.TOOLS[id][0]
 		"boat":
 			crew.fleet.append(int(id))
 			var data: Array = _fleet_now()
@@ -2441,6 +2491,7 @@ func _srv_survive(delta: float) -> bool:
 			var chill: float = maxf(float(Kit.CHILL[day - 1]) + float(land.chill), 0.1)
 			if at.y < -0.35:
 				chill += 1.1 if deep_sea() else 3.0
+			chill *= tools.srv_chill(pid)
 			p.warm = maxf(p.warm - chill * CALM * harsh * pow(0.75, level("coat")) * delta, 0.0)
 		var change: float = voyage.srv_breathe(pid, p, at, delta)
 		if p.food <= 0.0:
@@ -2640,7 +2691,7 @@ func _flush() -> void:
 	var data: Dictionary = {}
 	for pid: int in _srv:
 		var p: Dictionary = _srv[pid]
-		data[pid] = [p.name, p.color, p.score, p.bag, p.bag_n, p.rescues, p.caught, p.rod, p.lure, p.wanted, p.hat, p.pet, p.pots]
+		data[pid] = [p.name, p.color, p.score, p.bag, p.bag_n, p.rescues, p.caught, p.rod, p.lure, p.wanted, p.hat, p.pet, p.pots, p.tool]
 	_set_crew.rpc(crew)
 	_set_roster.rpc(data)
 	pack.srv_send()
@@ -2706,8 +2757,8 @@ func _srv_bank(pid: int) -> void:
 		_quota_met.rpc()
 
 
-func _pick_fish(rare: float, area: int) -> int:
-	var total: float = 0.0
+## How likely each kind is to bite, as shares of the total.
+func odds(rare: float, area: int) -> Array[float]:
 	var weights: Array[float] = []
 	for row: Array in Kit.FISH:
 		var w: float = maxf(lerpf(row[6], row[7], rare), 0.0)
@@ -2718,6 +2769,13 @@ func _pick_fish(rare: float, area: int) -> int:
 		if int(row[12]) != 0 and int(row[12]) != area:
 			w = 0.0
 		weights.append(w)
+	return weights
+
+
+func _pick_fish(rare: float, area: int) -> int:
+	var weights: Array[float] = odds(rare, area)
+	var total: float = 0.0
+	for w: float in weights:
 		total += w
 	var roll: float = randf() * total
 	for i in weights.size():
@@ -2725,6 +2783,20 @@ func _pick_fish(rare: float, area: int) -> int:
 		if roll <= 0.0 and weights[i] > 0.0:
 			return i
 	return 1
+
+
+## 0 for the everyday fish near shore, up to 1.35 for the best water with the best gear.
+func rare_at(pid: int, spot: Vector3) -> float:
+	var rare: float = clampf((Vector2(spot.x, spot.z).length() - 18.0) / 24.0, 0.0, 1.0) * 0.6 + float(lure_of(pid)[4])
+	if hosting() and _clock < _luck_until:
+		rare += 0.3
+	if _aboard(pid) == 3 or _aboard(pid) == 5:
+		rare += 0.15
+	if world.bubbling().is_finite() and Vector2(spot.x - world.bubbling().x, spot.z - world.bubbling().z).length() < 4.0:
+		rare += 0.35
+	if world.area_kind(spot) == 3:
+		rare += 0.35
+	return minf(rare, 1.35)
 
 
 func _srv_cast(pid: int, spot: Vector3) -> void:
@@ -2738,18 +2810,10 @@ func _srv_cast(pid: int, spot: Vector3) -> void:
 		_tell(pid, "idle")
 		return
 	var wait: float = randf_range(3.0, 7.0)
-	var rare: float = clampf((Vector2(spot.x, spot.z).length() - 18.0) / 24.0, 0.0, 1.0) * 0.6 + float(lure_of(pid)[4])
-	wait *= float(lure_of(pid)[3])
-	if _clock < _luck_until:
-		rare += 0.3
-	if _aboard(pid) == 3 or _aboard(pid) == 5:
-		rare += 0.15
-	p.bubbly = _spot_on and spot.distance_to(_spot) < 4.0
+	wait *= float(lure_of(pid)[3]) * tools.srv_bait(pid)
+	p.bubbly = _spot_on and Vector2(spot.x - _spot.x, spot.z - _spot.z).length() < 4.0
 	if p.bubbly:
-		rare += 0.35
 		wait *= 0.45
-	if world.area_kind(spot) == 3:
-		rare += 0.35
 	if kind_of_day() == 3:
 		wait *= 0.6
 	if _event_kind == "frenzy":
@@ -2758,7 +2822,7 @@ func _srv_cast(pid: int, spot: Vector3) -> void:
 	p.line_off = 0.0
 	p.spot = spot
 	p.at = _clock + wait
-	p.rare = minf(rare, 1.35)
+	p.rare = rare_at(pid, spot)
 	_set_line.rpc(pid, Player.LINE_WAIT, spot, 0)
 	_tell(pid, "waiting")
 
@@ -3067,6 +3131,9 @@ func _srv_land_mark(m: Dictionary) -> void:
 			if playing() and them.distance_to(at) < 5.0:
 				_srv_job("strikes", 1)
 			continue
+		if tools.srv_shield(pid, int(m.type)):
+			_srv_job("strikes", 1)
+			continue
 		if int(m.type) == 1:
 			_srv_snatch(pid)
 		else:
@@ -3295,6 +3362,7 @@ func _register(player_name: String) -> void:
 	if _event_kind != "":
 		_event.rpc_id(pid, _event_kind, _event_left, _event_value)
 	voyage.srv_welcome(pid)
+	tools.srv_welcome(pid)
 	_launch.rpc_id(pid, _fleet_now())
 	_toast.rpc("%s joined the crew" % clean, 0)
 
@@ -3381,6 +3449,8 @@ func _set_crew(data: Dictionary) -> void:
 		trophy("fleet")
 	if crew.fleet.has(5):
 		trophy("hog")
+	if crew.tools.size() >= Kit.TOOLS.size() - 1:
+		trophy("handy")
 
 
 @rpc("authority", "call_local", "reliable")
