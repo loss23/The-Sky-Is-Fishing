@@ -1,9 +1,11 @@
 extends Node3D
 ## Plays short scenes with a camera of its own. Every screen plays its own copy, and the host says when to stop.
 ## A shot moves the camera from a to b while it looks from la to lb.
+## "cast" puts out people and props, and "beast" sends the Big One somewhere.
 ## If "on" is a node, a and b follow it. If "near" is a node, they turn with it too.
 
 const Kit := preload("res://scripts/kit.gd")
+const Cast := preload("res://scripts/cast.gd")
 
 var main: Node3D
 var total: float = 0.0
@@ -11,6 +13,9 @@ var words: String = ""
 var title: String = ""
 var fade: float = 0.0  # how visible the words are right now
 var playing: bool = false
+var steers: bool = false  # this scene has taken hold of the Big One
+var beast_goal: Vector3 = Vector3.ZERO
+var troupe: Node3D  # the story's people and props
 
 var _shots: Array[Dictionary] = []
 var _index: int = -1
@@ -23,10 +28,13 @@ func _ready() -> void:
 	_cam = Camera3D.new()
 	_cam.far = 420.0
 	add_child(_cam)
+	troupe = Cast.new()
+	add_child(troupe)
 
 
 func start(scene: String) -> void:
 	_shots = _write(scene)
+	steers = false
 	total = 0.0
 	for shot in _shots:
 		total += float(shot.t)
@@ -40,7 +48,9 @@ func start(scene: String) -> void:
 
 func stop() -> void:
 	playing = false
+	steers = false
 	_cues.clear()
+	troupe.strike(main.nell_is_back())
 	words = ""
 	title = ""
 
@@ -53,6 +63,12 @@ func _next_shot() -> void:
 	title = shot.get("title", "")
 	for cue: Array in shot.get("cues", []):
 		_cues.append(cue.duplicate())
+	troupe.dress(shot.get("cast", []), main.nell_is_back())
+	if shot.has("beast_from"):
+		main.world.angler.position = shot.beast_from
+	steers = shot.has("beast")
+	if steers:
+		beast_goal = shot.beast
 	_aim(shot, 0.0)
 
 
@@ -79,6 +95,7 @@ func _process(delta: float) -> void:
 
 func _aim(shot: Dictionary, k: float) -> void:
 	k = smoothstep(0.0, 1.0, k)
+	troupe.move(shot.get("cast", []), k)
 	var a: Vector3 = _place(shot, "a")
 	var b: Vector3 = _place(shot, "b")
 	var at: Vector3 = a.lerp(b, k)
@@ -134,6 +151,21 @@ func _cue(what: String) -> void:
 		"crash":
 			main.sfx.play("boom", 0.6)
 			world.splash(Vector3(world.angler.position.x, 0, world.angler.position.z), 6.0)
+		"lamp":
+			main.sfx.play("bank")
+			world.set_lamp(true)
+		"lamp_out":
+			world.set_lamp(false)
+		"surge":
+			main.sfx.play("boom", 0.8)
+			world.splash(Vector3(0, 0, 44), 5.0)
+			main.sky_home = true
+		"tug":
+			main.sfx.play("hooked", 0.6)
+			world.splash(Vector3(6, 0, 40), 1.4)
+		"drip":
+			main.sfx.play("plop", 0.8)
+			world.splash(Vector3(0.2, 0, 26.0), 1.2)
 		"plop":
 			main.sfx.play("plop", 0.7)
 			world.ripple(Vector3(0, 0, 43), 4.0)
@@ -150,76 +182,179 @@ func _write(scene: String) -> Array[Dictionary]:
 	var beast: Node3D = world.angler
 	var deep: Node3D = world.undertow
 	var week: int = main.lap() + 1
+	var paged: bool = main.crew.get("pig_done", false)  # already has the other half of the letter
 	var shots: Array[Dictionary] = []
+	# Places Nell stands, and where a camera looks to see her face.
+	var dock: Vector3 = Vector3(0.2, 0.65, 21.5)
+	var tower: Vector3 = Vector3(Cast.NELL_HOME.x, world.height(Cast.NELL_HOME.x, Cast.NELL_HOME.z), Cast.NELL_HOME.z)
+	var fireside: Vector3 = Vector3(-7.0, world.height(-7.0, -5.1), -5.1)
+	var by_dock: Dictionary = {"t": 5.0, "a": Vector3(0.7, 2.3, 17.4), "b": Vector3(0.4, 2.1, 18.4), "la": dock + Vector3(0, 1.3, 0), "fov": 48.0, "cast": [["nell", dock, dock, Vector3(0.4, 0, 18)]]}
+	var by_tower: Dictionary = {"t": 5.0, "a": Vector3(-0.4, 2.3, 6.0), "b": Vector3(0.3, 2.0, 6.5), "la": tower + Vector3(0, 1.3, 0), "fov": 48.0, "cast": [["nell", tower, tower, Vector3(0, 0, 6.3)]]}
+	var by_fire: Dictionary = {"t": 5.0, "a": Vector3(-3.2, 2.4, -2.2), "b": Vector3(-3.6, 2.2, -2.5), "la": fireside + Vector3(0, 1.2, 0), "fov": 48.0, "cast": [["nell", fireside, fireside, Vector3(-3.4, 0, -2.4)]]}
+	# A bottle and its letter, close up at the end of the dock.
+	var note: Vector3 = Vector3(0.1, 0.7, 22.0)
+	var letter: Dictionary = {"t": 5.4, "a": Vector3(0.5, 1.75, 19.9), "b": Vector3(0.35, 1.6, 20.3), "la": note + Vector3(0.1, 0.45, 0), "fov": 42.0, "cast": [["bottle", note + Vector3(0.62, 0, 0), note + Vector3(0.62, 0, 0)], ["page", note + Vector3(-0.1, 0.55, 0), note + Vector3(-0.1, 0.6, 0), Vector3(0.4, 0, 20)]]}
+	var glide: Dictionary = {"t": 3.6, "a": Vector3(4.5, 6.5, -3), "la": Vector3(0, 1.5, 6), "home": true}
 	match scene:
 		"intro":
 			var land: Dictionary = Kit.MAPS[world.map_index]
 			shots = [
-				{"t": 5.0, "a": Vector3(62, 17, 72), "b": Vector3(38, 9, 47), "la": Vector3(0, 4, 0), "fov": 55.0, "title": land.name, "words": land.about},
-				{"t": 4.5, "a": Vector3(-10, 2.4, 29), "b": Vector3(-5, 1.9, 26), "la": Vector3(0, 1.4, 21), "lb": Vector3(0, 1.8, 15), "words": "You came for the fishing."},
-				{"t": 5.5, "a": Vector3(0, 2.5, 11), "b": Vector3(0, 2.9, 8.5), "la": Vector3(0, 5, 30), "lb": [beast, Vector3(0, -1, 0)], "words": "So did something else.", "cues": [[2.4, "roar"]]},
-				{"t": 4.0, "a": Vector3(5, 6.5, -3), "la": Vector3(0, 1, 0), "home": true, "words": "Fill the cooler. Mind the fire. Don't trust gifts."},
+				{"t": 5.0, "a": Vector3(62, 17, 72), "b": Vector3(38, 9, 47), "la": Vector3(0, 4, 0), "fov": 55.0, "title": land.name, "words": "The letter said, “The light is out. Bring a rod.”"},
+				{"t": 5.0, "a": Vector3(-1.5, 5.5, 2.5), "b": Vector3(-1.0, 4.6, 3.5), "la": Vector3(4.6, 3.0, 9.6), "lb": Vector3(4.6, 7.0, 9.6), "words": "It was signed by Nell Marrow, the last lighthouse keeper."},
+				{"t": 4.5, "a": Vector3(-10, 2.4, 29), "b": Vector3(-5, 1.9, 26), "la": Vector3(0, 1.4, 21), "lb": Vector3(0, 1.8, 15), "words": "Nell Marrow vanished thirty years ago."},
+				{"t": 5.5, "a": Vector3(0, 2.5, 11), "b": Vector3(0, 2.9, 8.5), "la": Vector3(0, 5, 30), "lb": [beast, Vector3(0, -1, 0)], "words": "Nobody mentioned what's above the clouds.", "cues": [[2.4, "roar"]]},
+				{"t": 4.4, "a": Vector3(5, 6.5, -3), "la": Vector3(0, 1, 0), "home": true, "words": "Fish oil feeds the lanterns. Fill the cooler, and keep them lit."},
+			]
+		"tale_2":
+			var over: Vector3 = Vector3(0.3, 0, 22.6)
+			shots = [
+				{"t": 5.4, "a": Vector3(3.6, 2.4, 15.0), "b": Vector3(2.6, 2.2, 16.0), "la": over + Vector3(0, 7, 0), "lb": over + Vector3(0, 2.0, 0), "title": Kit.STORY[1][0], "words": "The second morning, a line comes down through the fog.", "cast": [["line", over + Vector3(0, 12, 0), over + Vector3(0, 2.1, 0)], ["bottle", over + Vector3(0.1, 11.2, 0), over + Vector3(0.1, 1.3, 0)]]},
+				_with(letter, {"words": "“It took me the night I let the lamp go dark.  Nell”"}),
+				_with(glide, {"words": "Thirty years. And she's still writing."}),
+			]
+		"tale_3":
+			shots = [
+				{"t": 4.6, "a": Vector3(-0.6, 3.4, 15.0), "b": Vector3(-0.3, 2.7, 17.0), "la": Vector3(0, 4, 30), "lb": note + Vector3(0.6, 0.6, 0), "title": Kit.STORY[2][0], "words": "The next bottle comes with the storm.", "cues": [[0.6, "bolt"]], "cast": [["bottle", note + Vector3(0.62, 0, 0), note + Vector3(0.62, 0, 0)]]},
+				_with(letter, {"words": "“It isn't hungry. Everything it catches, it throws back.”"}),
+				{"t": 5.0, "a": Vector3(0, 2.5, 11), "b": Vector3(0, 2.9, 9), "la": Vector3(0, 14, 30), "lb": [beast, Vector3.ZERO], "beast_from": Vector3(0, 33, 30), "beast": Vector3(0, 25, 32), "words": "“I've watched for thirty years. It has never kept a thing.”", "cues": [[2.0, "bolt"]]},
+				_with(glide, {"words": "Then what is it fishing for?"}),
+			]
+		"tale_4":
+			var hole: Vector3 = Vector3(6, 0, 40)
+			shots = [
+				{"t": 5.0, "a": Vector3(1.5, 3.4, 27.5), "b": Vector3(2.5, 2.6, 29.5), "la": hole + Vector3(0, 7, 0), "lb": hole + Vector3(0, 1, 0), "title": Kit.STORY[3][0], "words": "On the fourth day, its line goes past the bottom of the lake.", "cues": [[3.3, "tug"]], "cast": [["line", hole + Vector3(0, 13, 0), hole + Vector3(0, -3, 0)]]},
+				{"t": 4.4, "a": Vector3(2.8, 1.4, 32), "b": Vector3(3.4, 1.2, 33.5), "la": hole + Vector3(0, 0.6, 0), "words": "Something down there pulls back.", "cues": [[0.8, "tug"], [1.7, "tug"], [2.2, "deep_roar"]], "cast": [["line", hole + Vector3(-0.6, -3, 0), hole + Vector3(1.4, -8, 1)]]},
+				_with(letter, {"words": "“It's coming down tomorrow. When it does, you must not”"}),
+				_with(glide, {"words": "You already have the other half of that page." if paged else "The rest of the page is torn off."}),
 			]
 		"sky_comes":
 			# The same sum the game uses to steer it, since it hasn't set off yet.
 			var turn: float = main.time_left * 0.11
 			var out: Vector3 = Vector3(sin(turn), 0, cos(turn))
 			var side: Vector3 = Vector3(out.z, 0, -out.x)
+			var first: String = "On the fifth night, the clouds open."
+			var second: String = "“When it comes down, you must not...” Must not what?"
+			if paged:
+				second = "Nell's page said not to hurt it. It isn't slowing down."
+			if week > 2:
+				first = "The clouds open. This time, it's wagging its tail."
+				second = "“It just likes a good fight,” says Nell. “Go on.”"
 			shots = [
-				{"t": 4.0, "a": out * 3.0 + Vector3(0, 2.6, 0), "b": out * 1.8 + Vector3(0, 2.3, 0), "la": out * 17.0 + Vector3(0, 34, 0), "lb": [beast, Vector3.ZERO], "words": "On the fifth night, the clouds open.", "cues": [[0.8, "bolt"]]},
-				{"t": 4.5, "a": side * 25.0 + Vector3(0, 6, 0), "b": side * 20.0 + Vector3(0, 5, 0), "la": [beast, Vector3.ZERO], "words": "It wants to know who keeps stealing its bait."},
+				{"t": 4.0, "a": out * 3.0 + Vector3(0, 2.6, 0), "b": out * 1.8 + Vector3(0, 2.3, 0), "la": out * 17.0 + Vector3(0, 34, 0), "lb": [beast, Vector3.ZERO], "words": first, "cues": [[0.8, "bolt"]]},
+				{"t": 4.8, "a": side * 25.0 + Vector3(0, 6, 0), "b": side * 20.0 + Vector3(0, 5, 0), "la": [beast, Vector3.ZERO], "words": second},
 				{"t": 3.6, "on": beast, "a": out * -17.0 + Vector3(0, -5, 0), "b": out * -13.0 + Vector3(0, -3.5, 0), "la": [beast, Vector3(0, 0.5, 0)], "title": "The Big One", "words": "Aim at it and cast", "cues": [[0.4, "roar"]]},
 				{"t": 2.5, "a": out * 4.0 + Vector3(0, 6, 0), "la": [beast, Vector3.ZERO], "home": true},
 			]
 		"sky_falls":
 			var down: Vector3 = _flat(beast.position)
 			var beside: Vector3 = Vector3(down.z, 0, -down.x)
-			shots = [
-				{"t": 3.6, "a": down * 20.0 + beside * 17.0 + Vector3(0, 5, 0), "b": down * 22.0 + beside * 14.0 + Vector3(0, 4.2, 0), "la": [beast, Vector3.ZERO], "words": "Down it comes.", "cues": [[0.8, "crash"]]},
-				{"t": 5.0, "a": Vector3(10, 1.7, 25), "b": Vector3(6, 1.4, 28), "la": Vector3(0, 0.3, 43), "lb": Vector3(0, 0.8, 43), "fov": 50.0, "words": "The lake goes still. Almost.", "cues": [[0.6, "plop"], [1.6, "peek"]]},
-				{"t": 4.2, "a": Vector3(-42, 12, -40), "b": Vector3(-34, 15, -46), "la": Vector3(0, 5, 0), "title": "Week %d complete" % week, "cues": [[0.2, "win"]]},
-			]
+			var crash: Dictionary = {"t": 3.6, "a": down * 20.0 + beside * 17.0 + Vector3(0, 5, 0), "b": down * 22.0 + beside * 14.0 + Vector3(0, 4.2, 0), "la": [beast, Vector3.ZERO], "words": "Down it comes.", "cues": [[0.8, "crash"]]}
+			var climb: Dictionary = {"t": 5.4, "a": Vector3(7.5, 2.2, 14), "b": Vector3(6.5, 2.6, 15), "la": Vector3(0, 2, 44), "lb": [beast, Vector3.ZERO], "beast_from": Vector3(0, -12, 44), "beast": Vector3(0, 30, 36), "cues": [[0.1, "surge"]]}
+			var stir: Dictionary = {"t": 5.0, "a": Vector3(10, 1.7, 25), "b": Vector3(6, 1.4, 28), "la": Vector3(0, 0.3, 43), "lb": Vector3(0, 0.8, 43), "fov": 50.0, "cues": [[0.6, "plop"], [1.4, "peek"]]}
+			if week == 1:
+				var ladder: Vector3 = Vector3(0.2, 0.65, 24.3)
+				shots = [
+					crash,
+					_with(by_dock, {"t": 4.6, "words": "Somebody climbs out of the lake. It was carrying her.", "cast": [["nell", ladder, dock, Vector3(0.4, 0, 18)]], "cues": [[0.1, "drip"]]}),
+					_with(by_dock, {"a": Vector3(0.5, 2.15, 18.6), "b": Vector3(0.4, 2.1, 18.9), "fov": 40.0, "words": "“Nell Marrow,” she says. “You were not supposed to hurt it.”"}),
+					_with(climb, {"words": "“It saw your lanterns. It was bringing me home.”"}),
+					_with(stir, {"words": "“And it was the only thing keeping that one down.”"}),
+				]
+			else:
+				shots = [
+					crash,
+					_with(climb, {"words": "Good match. You throw it back."}),
+					_with(stir, {"words": "Something else felt that splash."}),
+				]
+			shots.append({"t": 4.2, "a": Vector3(-42, 12, -40), "b": Vector3(-34, 15, -46), "la": Vector3(0, 5, 0), "title": "Week %d complete" % week, "cues": [[0.2, "win"]]})
 		"wakes":
 			var spot: Vector3 = main.undertow_spot()
 			var away: Vector3 = _flat(spot)
 			# A step to one side, clear of the dock lantern.
 			var step: Vector3 = Vector3(away.z, 0, -away.x) * 3.2
 			shots = [
-				{"t": 4.5, "a": away * 19.0 + step + Vector3(0, 6, 0), "b": away * 24.0 + step + Vector3(0, 3, 0), "la": spot, "words": "The sky has gone quiet."},
-				{"t": 5.0, "a": away * 26.0 + step + Vector3(0, 2.4, 0), "b": away * 23.0 + step + Vector3(0, 3.4, 0), "la": spot, "lb": spot + Vector3(0, 6, 0), "words": "But that splash woke something older.", "cues": [[0.2, "deep_up"]]},
+				_with(by_fire, {"title": Kit.STORY[5][0], "words": "“There was a village here once,” says Nell. “Before the lake.”"}),
+				_with(by_fire, {"t": 5.0, "a": Vector3(-4.4, 1.9, -3.0), "b": Vector3(-4.7, 1.85, -3.3), "fov": 42.0, "words": "“The Undertow took it in one night. The Big One has fished for it ever since.”"}),
+				{"t": 5.0, "a": away * 26.0 + step + Vector3(0, 2.4, 0), "b": away * 23.0 + step + Vector3(0, 3.4, 0), "la": spot, "lb": spot + Vector3(0, 6, 0), "words": "“Now it's hurt. And there's nobody holding the line.”", "cues": [[0.2, "deep_up"]]},
 				{"t": 3.8, "on": deep, "a": away * -17.0 + Vector3(0, 6, 0), "b": away * -14.0 + Vector3(0, 6.5, 0), "la": [deep, Vector3(0, 5, 0)], "title": "The Undertow", "words": "Week 2 begins", "cues": [[0.3, "deep_roar"]]},
 				{"t": 3.0, "a": away * 14.0 + Vector3(0, 7, 0), "la": spot, "home": true},
+			]
+		"tale_7":
+			var post: Vector3 = Vector3(0.4, 0.65, 23.0)
+			shots = [
+				{"t": 5.2, "a": Vector3(0.8, 2.3, 18.4), "b": Vector3(0.6, 2.2, 19.2), "la": Vector3(-0.4, 2.5, 24), "fov": 50.0, "title": Kit.STORY[6][0], "words": "“It hates the light,” says Nell. “That's what the lanterns are for.”", "cast": [["nell", post, post, Vector3(0.6, 0, 19)]]},
+				{"t": 5.0, "a": Vector3(5, 1.8, 27), "b": Vector3(4, 1.5, 29), "la": Vector3(0, 0.3, 43), "fov": 50.0, "words": "“The night mine went out, it came for me.”", "cues": [[0.5, "plop"], [1.0, "peek"]]},
+				_with(glide, {"words": "“The Big One got there first.”"}),
+			]
+		"tale_8":
+			shots = [
+				{"t": 5.2, "a": Vector3(-7, 2.4, 20), "b": Vector3(-6, 2.2, 22), "la": Vector3(1, 8, 36), "lb": Vector3(1, 1.5, 36), "title": Kit.STORY[7][0], "words": "“Those hooks were never meant for us,” says Nell.", "cues": [[0.5, "bolt"], [4.2, "tug"]], "cast": [["line", Vector3(6, 13, 40), Vector3(6, -1, 40)], ["line2", Vector3(-3, 17, 36), Vector3(-3, 0.6, 36)], ["line3", Vector3(1, 20, 33), Vector3(1, 1.6, 33)]]},
+				{"t": 5.4, "a": Vector3(0, 2.5, 11), "b": Vector3(0, 2.9, 9), "la": Vector3(0, 14, 30), "lb": [beast, Vector3.ZERO], "beast_from": Vector3(0, 33, 30), "beast": Vector3(0, 25, 32), "words": "“It held me up there, out of reach, and looked for a light to land by.”"},
+				_with(by_dock, {"t": 4.4, "words": "“For thirty years. Then you lit one.”"}),
+				_with(glide, {"t": 3.0}),
+			]
+		"tale_9":
+			shots = [
+				{"t": 5.0, "a": Vector3(0, 2.5, 11), "b": Vector3(0, 2.9, 9), "la": Vector3(0, 14, 30), "lb": [beast, Vector3.ZERO], "beast_from": Vector3(0, 33, 30), "beast": Vector3(0, 25, 32), "title": Kit.STORY[8][0], "words": "It's still up there. Still fishing. Its line is shaking.", "cues": [[1.6, "roar"]]},
+				_with(by_fire, {"words": "“It can't lift the Undertow alone,” says Nell. “Not anymore.”"}),
+				_with(by_fire, {"t": 4.4, "a": Vector3(-4.4, 1.9, -3.0), "b": Vector3(-4.7, 1.85, -3.3), "fov": 42.0, "words": "“But I asked for somebody with a rod, didn't I?”"}),
+				_with(glide, {"words": "Tomorrow, hook it and don't let go."}),
 			]
 		"deep_comes":
 			var here: Vector3 = main.undertow_spot()
 			var toward: Vector3 = _flat(here)
 			var across: Vector3 = Vector3(toward.z, 0, -toward.x)
-			shots = [
-				{"t": 4.6, "a": toward * 20.0 + across * 9.0 + Vector3(0, 3, 0), "b": toward * 23.0 + across * 5.0 + Vector3(0, 2.2, 0), "la": here, "lb": here + Vector3(0, 6, 0), "words": "It's done hiding.", "cues": [[0.1, "deep_up"], [0.4, "bolt"]]},
-				{"t": 4.0, "on": deep, "a": toward * -20.0 + across * 8.0 + Vector3(0, 9, 0), "b": toward * -15.0 + across * 3.0 + Vector3(0, 7, 0), "la": [deep, Vector3(0, 5, 0)], "title": "The Undertow", "words": "It comes up somewhere new each time", "cues": [[0.3, "deep_roar"]]},
-				{"t": 2.8, "a": toward * 12.0 + Vector3(0, 7, 0), "la": here, "home": true},
-			]
+			if week == 2:
+				shots = [
+					_with(by_tower, {"t": 4.8, "words": "“I'll light the lamp,” says Nell. “You bring it up.”", "cues": [[0.0, "lamp_out"]]}),
+					{"t": 4.0, "a": Vector3(-1.5, 5.0, 2.5), "b": Vector3(-2.5, 7.5, 1.0), "la": Vector3(4.6, 4.0, 9.6), "lb": Vector3(4.6, 8.8, 9.6), "words": "For the first time in thirty years, the lighthouse is lit.", "cues": [[1.7, "lamp"]]},
+				]
+			shots.append({"t": 4.6, "a": toward * 20.0 + across * 9.0 + Vector3(0, 3, 0), "b": toward * 23.0 + across * 5.0 + Vector3(0, 2.2, 0), "la": here, "lb": here + Vector3(0, 6, 0), "words": "It's done hiding." if week == 2 else "It found another way up.", "cues": [[0.1, "deep_up"], [0.4, "bolt"]]})
+			shots.append({"t": 4.0, "on": deep, "a": toward * -20.0 + across * 8.0 + Vector3(0, 9, 0), "b": toward * -15.0 + across * 3.0 + Vector3(0, 7, 0), "la": [deep, Vector3(0, 5, 0)], "title": "The Undertow", "words": "It comes up somewhere new each time", "cues": [[0.3, "deep_roar"]]})
+			shots.append({"t": 2.8, "a": toward * 12.0 + Vector3(0, 7, 0), "la": here, "home": true})
 		"deep_falls":
 			var grave: Vector3 = deep.position
 			var way: Vector3 = _flat(grave)
 			shots = [
-				{"t": 4.6, "a": way * 23.0 + Vector3(0, 5, 0), "b": way * 19.0 + Vector3(0, 6.5, 0), "la": Vector3(grave.x, 5, grave.z), "lb": Vector3(grave.x, 0, grave.z), "words": "The whirlpool closes over it.", "cues": [[0.2, "deep_roar"]]},
-				{"t": 4.6, "a": Vector3(20, 3, -20), "b": Vector3(23, 4, -23), "la": Vector3(0, 12, 0), "lb": [beast, Vector3.ZERO], "words": "Up above, the clouds begin to move.", "cues": [[2.6, "roar"]]},
-				{"t": 4.0, "a": Vector3(-42, 12, -40), "b": Vector3(-34, 15, -46), "la": Vector3(0, 5, 0), "title": "Week %d complete" % week, "cues": [[0.2, "win"]]},
+				{"t": 4.6, "a": way * 23.0 + Vector3(0, 5, 0), "b": way * 19.0 + Vector3(0, 6.5, 0), "la": Vector3(grave.x, 5, grave.z), "lb": Vector3(grave.x, 0, grave.z), "words": "The Undertow goes down, and the whirlpool closes over it.", "cues": [[0.2, "deep_roar"]]},
 			]
+			if week == 2:
+				var gift: Vector3 = Vector3(0.1, 0, 23.4)
+				var watcher: Array = ["nell", dock, dock, Vector3(0.1, 0, 30)]
+				shots.append({"t": 5.4, "a": Vector3(5, 2.4, 12), "b": Vector3(4.4, 2.4, 13.5), "la": Vector3(0, 14, 36), "lb": [beast, Vector3(0, -3, 0)], "beast_from": Vector3(0, 40, 42), "beast": Vector3(0, 21, 42), "words": "The clouds open. Nobody reaches for a rod.", "cues": [[2.6, "roar"]], "cast": [watcher]})
+				shots.append({"t": 5.6, "a": Vector3(5.2, 2.2, 17.5), "b": Vector3(4.4, 2.1, 18.5), "la": gift + Vector3(0, 6, 0), "lb": gift + Vector3(0, 2.2, 0), "beast": Vector3(0, 21, 42), "words": "A line comes down to the dock. There's no hook on it, only a note.", "cast": [watcher, ["page", gift + Vector3(0, 13, 0), gift + Vector3(0, 2.0, 0), Vector3(4, 0, 16)], ["thread", gift + Vector3(0, 13.3, 0), gift + Vector3(0, 2.3, 0)]]})
+				shots.append(_with(by_dock, {"beast": Vector3(0, 21, 42), "words": "“A drawing of a small fish,” says Nell. “It wants us to throw it back.”"}))
+				shots.append({"t": 6.0, "a": Vector3(-42, 12, -40), "b": Vector3(-34, 15, -46), "la": Vector3(0, 5, 0), "beast": Vector3(0, 26, 20), "title": "The End", "words": "The light stays on. The sky keeps fishing. Stay as long as you like.", "cues": [[0.2, "win"]]})
+			else:
+				shots.append({"t": 4.6, "a": Vector3(20, 3, -20), "b": Vector3(23, 4, -23), "la": Vector3(0, 12, 0), "lb": [beast, Vector3.ZERO], "words": "“That's the lake sorted,” says Nell. “Somebody up there wants a rematch.”", "cues": [[2.6, "roar"]]})
+				shots.append({"t": 4.0, "a": Vector3(-42, 12, -40), "b": Vector3(-34, 15, -46), "la": Vector3(0, 5, 0), "title": "Week %d complete" % week, "cues": [[0.2, "win"]]})
 		"lost":
 			shots = [
 				{"t": 4.6, "a": Vector3(2.6, 3.2, 29), "b": Vector3(3.4, 3.4, 31), "la": Vector3(-1.2, 3.6, 24.8), "lb": Vector3(0, 3, 12), "words": "The last lantern goes out."},
-				{"t": 5.0, "a": Vector3(14, 2.4, 16), "b": Vector3(17, 3.2, 19), "la": Vector3(0, 6, 0), "lb": [beast, Vector3.ZERO], "words": "Something below rolls over and goes back to sleep." if main.undertow_week() else "High above, a line is reeled back in."},
+				{"t": 5.0, "a": Vector3(14, 2.4, 16), "b": Vector3(17, 3.2, 19), "la": Vector3(0, 6, 0), "lb": [beast, Vector3.ZERO], "words": "Something reaches for you in the dark. The sky gets there first."},
+				{"t": 4.6, "a": Vector3(10, 1.7, 25), "b": Vector3(6, 1.4, 28), "la": Vector3(0, 0.4, 36), "words": "Thirty years from now, somebody gets a letter.", "cues": [[0.3, "drip"]], "cast": [["bottle", Vector3(1.5, -0.2, 33), Vector3(3.0, -0.12, 31.6)]]},
 			]
 		"vault":
 			var pig: Node3D = world.piggy.figure()
 			shots = [
-				{"t": 4.4, "a": Vector3(3, 151.2, 15), "b": Vector3(2, 152.4, 12.5), "la": Vector3(0, 150.2, 8), "lb": Vector3(0, 154.5, 0), "words": "The map led here."},
+				{"t": 4.6, "a": Vector3(3, 151.2, 15), "b": Vector3(2, 152.4, 12.5), "la": Vector3(0, 150.2, 8), "lb": Vector3(0, 154.5, 0), "words": "The drowned village had a bank. This was it."},
 				{"t": 4.0, "near": pig, "a": Vector3(-6, 3.5, -15), "b": Vector3(-3, 4.5, -13), "la": [pig, Vector3(0, 5, 0)], "title": "Captain Oinkbeard", "words": "Undefeated. Unopened.", "cues": [[0.4, "oink"]]},
 				{"t": 2.6, "a": Vector3(0, 158, 12), "la": Vector3(0, 154, 0), "home": true, "words": "Hook the coin slot on his back."},
 			]
+		"page":
+			shots = [
+				_with(letter, {"title": "The Torn Page", "words": "At the bottom of his hoard was half a page, in Nell's writing."}),
+				_with(letter, {"t": 4.6, "a": Vector3(0.1, 1.55, 20.4), "b": Vector3(0.05, 1.45, 20.7), "la": note + Vector3(-0.1, 0.6, 0), "words": "“...hurt it. It's the only thing holding the other one down.”"}),
+				_with(glide, {"words": "“That's where that went,” says Nell." if week > 1 else "The other one?"}),
+			]
 	return shots
+
+
+## A copy of a shot with some things changed.
+func _with(shot: Dictionary, changes: Dictionary) -> Dictionary:
+	var made: Dictionary = shot.duplicate()
+	made.merge(changes, true)
+	return made
 
 
 func _flat(v: Vector3) -> Vector3:

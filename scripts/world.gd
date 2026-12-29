@@ -64,6 +64,7 @@ var _sparks: GPUParticles3D
 var _fuel: float = 1.0
 var _logs: Dictionary = {}
 var _beam: Node3D
+var _lamp_glass: MeshInstance3D
 var shark: Node3D
 var _shark_goal: Vector3 = Vector3(33, 0, 0)
 var _thieves: Array[Dictionary] = []
@@ -291,6 +292,14 @@ func _tinted(base: Dictionary) -> Dictionary:
 
 func set_progress(k: float) -> void:
 	_progress = clampf(k, 0.0, 1.0)
+
+
+## The lighthouse stays dark until the story lights it.
+func set_lamp(lit: bool) -> void:
+	_beam.visible = lit
+	var glass: StandardMaterial3D = _lamp_glass.material_override
+	glass.emission_energy_multiplier = 3.0 if lit else 0.0
+	glass.albedo_color = Color(1.0, 0.85, 0.5) if lit else Color(0.2, 0.24, 0.3)
 
 
 func set_quality(high: bool) -> void:
@@ -799,7 +808,8 @@ func _build_landmarks() -> void:
 		var r0: float = 1.5 - i * 0.13
 		Kit.add(tower, Kit.tube(r0 - 0.13, r0, 1.3), Color(0.96, 0.93, 0.88) if i % 2 == 0 else Color(0.83, 0.2, 0.18), Vector3(0, 0.55 + i * 1.3, 0))
 	Kit.add(tower, Kit.tube(1.15, 1.0, 0.18), Color(0.2, 0.22, 0.28), Vector3(0, 7.8, 0))
-	Kit.no_shadow(Kit.add(tower, Kit.tube(0.6, 0.6, 1.0), Color(1.0, 0.85, 0.5), Vector3(0, 8.4, 0), 3.0))
+	_lamp_glass = Kit.add(tower, Kit.tube(0.6, 0.6, 1.0), Color(1.0, 0.85, 0.5), Vector3(0, 8.4, 0), 3.0)
+	Kit.no_shadow(_lamp_glass)
 	Kit.add(tower, Kit.lathe([Vector2(1.0, 0), Vector2(0.7, 0.35), Vector2(0.12, 0.8), Vector2(0.05, 1.2)]), Color(0.83, 0.2, 0.18), Vector3(0, 8.9, 0))
 	Kit.add(tower, Kit.box(Vector3(0.8, 1.5, 0.2)), Color(0.35, 0.22, 0.15), Vector3(-0.98, 0.7, -0.98)).rotation.y = PI * 0.25
 	_solid(_drum(1.5, 8.0), lh + Vector3(0, 4, 0))

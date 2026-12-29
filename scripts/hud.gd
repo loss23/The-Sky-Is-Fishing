@@ -21,6 +21,9 @@ var _menu: Control
 var _pause: Control
 var _end: Control
 var _log: Control
+var _log_title: Label
+var _log_tip: Label
+var _log_story: VBoxContainer
 var _note: Label
 var _name_edit: LineEdit
 var _addr_edit: LineEdit
@@ -485,6 +488,10 @@ func _fill_end(won: bool) -> void:
 	var text: String = ("Week %d done. The lake goes still, and the clouds start to move.\n\n" if deep else "Week %d done. It hits the lake like a falling hill, and wakes something below.\n\n") % week if won else "You made it to day %d on %s. Your best is day %d.\n\n" % [int(main.crew.day), main.level_row()[0], main.best_day(int(main.crew.diff))]
 	for row: Array in main.roster.values():
 		text += "%s     banked %d     %d fish     %d rescues\n" % [row[0], row[2], row[6], row[5]]
+	if won and main.lap() == 1:
+		text = text.replace("The lake goes still, and the clouds start to move.", "Nell keeps the light, and the sky keeps fishing. Stay as long as you like.")
+	elif won and main.lap() == 0:
+		text = text.replace("It hits the lake like a falling hill, and wakes something below.", "Nell Marrow is home. Whatever the Big One was holding down is awake.")
 	_end_text.text = text.strip_edges()
 	_again.visible = main.hosting()
 	_endless.visible = won and main.hosting()
@@ -494,13 +501,16 @@ func _build_log() -> void:
 	var made: Array = _panel(960.0)
 	_log = made[0]
 	var col: VBoxContainer = made[1]
-	_label(col, "Fish journal", 34, CREAM)
+	_log_title = _label(col, "Fish journal", 34, CREAM)
 	_log_grid = GridContainer.new()
 	_log_grid.columns = 6
 	_log_grid.add_theme_constant_override("h_separation", 14)
 	_log_grid.add_theme_constant_override("v_separation", 10)
 	col.add_child(_log_grid)
-	_label(col, "J closes this", 15, SOFT)
+	_log_story = VBoxContainer.new()
+	_log_story.add_theme_constant_override("separation", 1)
+	col.add_child(_log_story)
+	_log_tip = _label(col, "", 15, SOFT)
 	_log.visible = false
 
 
@@ -508,11 +518,25 @@ func journal_open() -> bool:
 	return _log.visible
 
 
+func close_journal() -> void:
+	_log.visible = false
+
+
+## J opens the fish, then turns to the story, then closes.
 func toggle_journal() -> void:
 	if _pause.visible or _end.visible:
 		return
-	_log.visible = not _log.visible
-	if not _log.visible:
+	if _log.visible and _log_story.visible:
+		_log.visible = false
+		return
+	var story: bool = _log.visible
+	_log.visible = true
+	_log_story.visible = story
+	_log_grid.visible = not story
+	_log_title.text = "The story so far" if story else "Fish journal"
+	_log_tip.text = "J closes this" if story else "J turns to the story"
+	if story:
+		_fill_story()
 		return
 	for old in _log_grid.get_children():
 		old.queue_free()
@@ -533,6 +557,17 @@ func toggle_journal() -> void:
 			pic.modulate = Color(0.0, 0.0, 0.0, 0.45)
 		var words: Label = _label(cell, text, 13, CREAM if known else Color(0.45, 0.53, 0.63))
 		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func _fill_story() -> void:
+	for old in _log_story.get_children():
+		old.queue_free()
+	var seen: int = main.chapters()
+	for i in Kit.STORY.size():
+		var known: bool = i < seen
+		_label(_log_story, Kit.STORY[i][0] if known else "? ? ?", 19, GOLD if known else Color(0.45, 0.53, 0.63))
+		if known:
+			_label(_log_story, Kit.STORY[i][1], 15, CREAM)
 
 
 # ------------------------------------------------------------------ in-game display
@@ -584,7 +619,10 @@ func _draw_cut(view: Vector2) -> void:
 	if main.director.title != "":
 		_text(Vector2(view.x * 0.5, low - 92.0), main.director.title, 62, Color(GOLD.r, GOLD.g, GOLD.b, show_me), true)
 	if main.director.words != "":
-		_text(Vector2(view.x * 0.5, low - 38.0), main.director.words, 27, Color(CREAM.r, CREAM.g, CREAM.b, show_me), true)
+		# Long lines shrink to fit narrow windows.
+		var wide: float = _font.get_string_size(main.director.words, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x
+		var size: int = int(27.0 * minf(1.0, view.x * 0.92 / maxf(wide, 1.0)))
+		_text(Vector2(view.x * 0.5, low - 38.0), main.director.words, size, Color(CREAM.r, CREAM.g, CREAM.b, show_me), true)
 	var tip: String = "Space skips"
 	if main.skip_asked() and main.players.size() > 1:
 		tip = "Waiting for the others to skip"

@@ -97,6 +97,7 @@ var surprise: Dictionary = {}  # what this screen shows: kind, left, value
 var using_pad: bool = false
 var cut: String = ""  # the scene playing now
 var director: Node3D
+var sky_home: bool = false  # beaten, but back above the clouds
 var deep_show: bool = false  # a scene wants the Undertow above water
 var _cut_age: float = 0.0
 var _cut_votes: Dictionary = {}
@@ -333,6 +334,8 @@ func leave(message: String = "") -> void:
 	world.angler.diving = false
 	world.set_vault(false)
 	sfx.set_mood("calm")
+	director.troupe.strike(false)
+	world.set_lamp(true)
 	_menu_cam.make_current()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.show_menu(message)
@@ -804,7 +807,7 @@ func _command(what: String, value: int = 0) -> void:
 	match what:
 		"pause":
 			if hud.journal_open():
-				hud.toggle_journal()
+				hud.close_journal()
 			else:
 				set_paused(not paused)
 			return
@@ -902,17 +905,23 @@ func _unhandled_input(event: InputEvent) -> void:
 # ------------------------------------------------------------------ scenes
 
 ## Which scene belongs to this moment, or an empty string. A second try at a day goes straight in.
-func _scene_for(new_phase: String, seconds: float) -> String:
+func _scene_for(from: String, new_phase: String, seconds: float) -> String:
 	if crew.is_empty():
 		return ""
 	var fresh: bool = int(crew.tries) == 0
 	match new_phase:
 		"day":
-			if fresh and seconds > DAY_TIME - 1.0 and kind_of_day() == 1:
-				if lap() == 0:
+			if from == "vault":
+				return "page" if crew.pig_done else ""
+			var day: int = crew.day
+			if fresh and seconds > DAY_TIME - 1.0:
+				if day == 1:
 					return "intro"
-				if lap() == 1:
+				if day == LAST_DAY + 1:
 					return "wakes"
+				# The story is told once. Later weeks go straight to the fishing.
+				if day < LAST_DAY * 2:
+					return "tale_%d" % day
 		"boss":
 			if fresh and seconds > BOSS_TIME - 1.0:
 				return "deep_comes" if undertow_week() else "sky_comes"
@@ -924,6 +933,30 @@ func _scene_for(new_phase: String, seconds: float) -> String:
 			if seconds > VAULT_TIME - 1.0:
 				return "vault"
 	return ""
+
+
+## Nell lives by the lighthouse once the first week is won.
+func nell_is_back() -> bool:
+	return not crew.is_empty() and phase != "menu" and phase != "lobby" and phase != "vault" and lap() > 0
+
+
+## Dark from the start of a run until Nell lights it on day 10.
+func lamp_lit() -> bool:
+	if crew.is_empty() or phase == "menu" or phase == "lobby":
+		return true
+	var last: int = LAST_DAY * 2
+	return int(crew.day) > last or (int(crew.day) == last and (phase == "boss" or phase == "won"))
+
+
+## How many chapters of the story this crew has seen.
+func chapters() -> int:
+	if crew.is_empty() or phase == "lobby":
+		return 0
+	var day: int = crew.day
+	if day > LAST_DAY * 2 or (day == LAST_DAY * 2 and phase == "won"):
+		return LAST_DAY * 2 + 1
+	# At the market the next day hasn't happened yet.
+	return day - 1 if phase == "shop" and int(crew.tries) == 0 else day
 
 
 func _start_cut(scene: String) -> void:
@@ -974,6 +1007,7 @@ func _finish_cut() -> void:
 	world.undertow.peek = false
 	director.stop()
 	hud.end_cut()
+	world.set_lamp(lamp_lit())
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if phase == "won" or phase == "lost" else Input.MOUSE_MODE_CAPTURED
 	var me: Node3D = my_player()
 	if me != null and me.cam != null:
@@ -1028,7 +1062,11 @@ func _steer_angler(focus: Vector3) -> void:
 			world.splash(undertow_spot(), 5.0)
 			if phase == "day" and cut == "":
 				hud.toast("The Undertow has surfaced! Hook it for coins, or keep clear", 1)
-	if phase == "won" and not undertow_week():
+	if cut != "" and director.steers:
+		beast.diving = false
+		beast.gape = 0.3
+		beast.goal = director.beast_goal
+	elif phase == "won" and not undertow_week() and not sky_home:
 		beast.diving = true
 		# Falls outward, so it always lands in the lake.
 		var outward: Vector3 = Vector3(beast.position.x, 0, beast.position.z)
@@ -2976,7 +3014,11 @@ func _set_roster(data: Dictionary) -> void:
 @rpc("authority", "call_local", "reliable")
 func _set_phase(new_phase: String, seconds: float) -> void:
 	_finish_cut()
+	var from: String = phase
 	phase = new_phase
+	sky_home = false
+	director.troupe.settle(nell_is_back(), kind_of_day() if not crew.is_empty() else 1, world.height(3.1, 8.1))
+	world.set_lamp(lamp_lit())
 	time_left = seconds
 	paused = false
 	hud.enter_phase(new_phase)
@@ -3030,7 +3072,7 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 			if hosting():
 				_forget_save()
 			sfx.play("eaten")
-	var scene: String = _scene_for(new_phase, seconds)
+	var scene: String = _scene_for(from, new_phase, seconds)
 	if scene != "":
 		_start_cut(scene)
 

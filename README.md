@@ -40,7 +40,9 @@ Buy pots at the Outfitter, up to four each. Press **G** near water to drop one, 
 Once or twice a day something happens: a feeding frenzy, a golden hour, a star shower, raining fish or a weigh-in with a prize.
 
 ## Cutscenes
-Short scenes play at the start of a run, before each boss, when a boss falls, when week 2 begins, and when a run ends. The clock waits while they play.
+The story is told in short scenes: one at the start of every day for the first ten days, plus each boss's fall, the secret level and losing. It starts with a letter from Nell Marrow, the lighthouse keeper who vanished thirty years ago, and ends after day 10. The clock waits while scenes play. Later weeks only have the boss scenes.
+
+Press **J** twice for the story so far. After week 1, somebody new lives by the lighthouse.
 
 Press **Space**, click, or press any controller button to skip. In co-op a scene ends early once everyone has skipped it. A second try at the same day goes straight in. You can turn them off under Settings; in co-op the scene still plays until the rest of the crew skips.
 
@@ -146,6 +148,7 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - Bounties and difficulty: `JOBS` and `LEVELS` in `scripts/kit.gd`
 - Fish, upgrades, quotas, rods, lures, boats and stores: tables at the top of `scripts/kit.gd`
 - Day length, lanterns, crew size: top of `scripts/game.gd`
+- The story: `STORY` in `scripts/kit.gd` for the journal, and `scripts/cast.gd` for Nell and the props
 - Cutscenes: camera moves, captions and timing are all in `_write` in `scripts/cutscene.gd`
 - Reeling difficulty: `_fight` in `scripts/player.gd`
 - Colours and weather for each day: `LOOKS` in `scripts/world.gd`

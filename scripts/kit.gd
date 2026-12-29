@@ -218,6 +218,22 @@ const WEEK_TWO: Array = [
 ]
 
 
+## The story so far, one row for each day and one for the ending: [title, what happened].
+const STORY: Array = [
+	["The Letter", "Nell Marrow, the last keeper, vanished 30 years ago. Last week she wrote asking for someone with a rod."],
+	["The First Bottle", "A line came down through the fog with a note on it. The sky took Nell the night her lamp went dark."],
+	["Catch and Release", "Nell says it isn't hungry. In 30 years she has never seen it keep a thing."],
+	["The Bottom of the Lake", "Its line goes past the bottom, and something down there pulls back. Half of Nell's warning is missing."],
+	["The Big One", "It came down on the fifth night, straight for the island."],
+	["What It Was For", "Nell came back. The Big One was bringing her home, and guarding you all from the Undertow."],
+	["Afraid of the Light", "The Undertow drowned a village once. Light keeps it off, which is what the lanterns are for."],
+	["A Light to Land By", "The Big One held Nell out of reach for 30 years, waiting for somebody to light the lamp."],
+	["It Takes Two", "It's too hurt to lift the Undertow alone. But you can fish."],
+	["The Undertow", "Nell lit the lighthouse again, and the Undertow came up to put it out."],
+	["No Hook", "The Undertow sank. A line came down with no hook on it, just to say hello."],
+]
+
+
 static func material(color: Color, glow: float = 0.0, rough: float = 0.75) -> StandardMaterial3D:
 	var m: StandardMaterial3D = StandardMaterial3D.new()
 	m.albedo_color = color
