@@ -5,6 +5,8 @@ extends SceneTree
 
 const Kit := preload("res://scripts/kit.gd")
 
+const DEEP_SCENES: Array[String] = ["voyage", "dream", "slept", "first_light"]
+
 var main: Node
 var fails: int = 0
 
@@ -59,7 +61,7 @@ func _tour() -> void:
 	await _play()
 	await _shops()
 	await _run()
-	await _scenes()
+	await _scenes(false)
 	for map in Kit.MAPS.size():
 		main.leave()
 		await _wait(0.4)
@@ -69,6 +71,8 @@ func _tour() -> void:
 		_check(main.phase == "day", "map %d starts" % map)
 		if main.deep_sea():
 			await _shops()
+			await _scenes(true)
+	_check(main.deep_sea(), "the last map is the deep sea")
 	await _sail_deep()
 	main.leave()
 	await _wait(1.0)
@@ -195,14 +199,16 @@ func _run() -> void:
 	_check(main.phase == "day", "the vault lets you out again (%s)" % main.phase)
 
 
-## Every cutscene, watched rather than skipped.
-func _scenes() -> void:
+## Every cutscene, watched rather than skipped. Some only ever happen in the deep sea.
+func _scenes(deep: bool) -> void:
 	var text: String = FileAccess.get_file_as_string("res://scripts/cutscene.gd")
 	text = text.substr(text.find("func _write("))
 	var finder: RegEx = RegEx.create_from_string("(?m)^\\t\\t\"(\\w+)\":$")
 	Engine.time_scale = 4.0
 	for hit: RegExMatch in finder.search_all(text):
 		var scene: String = hit.get_string(1)
+		if DEEP_SCENES.has(scene) != deep:
+			continue
 		main._play_cut(scene)
 		_check(main.cut == scene, "scene %s plays" % scene)
 		var until: int = Time.get_ticks_msec() + 14000
