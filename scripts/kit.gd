@@ -137,7 +137,7 @@ const BOATS: Array = [
 const STORES: Array = [
 	["FISH MARKET", "food", 1.07, Color(0.25, 0.62, 0.75), [["sell", ""]]],
 	["LURES & BAIT", "up_lure", 1.98, Color(0.3, 0.72, 0.55), [["lure", 1], ["lure", 2], ["lure", 3], ["lure", 4], ["lure", 5]]],
-	["OUTFITTER", "up_coat", 2.74, Color(0.92, 0.7, 0.28), [["up", "coat"], ["up", "boots"], ["up", "knife"], ["up", "lunch"], ["up", "pit"], ["meal", ""], ["logs", ""]]],
+	["OUTFITTER", "up_coat", 2.74, Color(0.92, 0.7, 0.28), [["up", "coat"], ["up", "boots"], ["up", "knife"], ["up", "lunch"], ["up", "pit"], ["meal", ""], ["logs", ""], ["pot", ""]]],
 	["ROD SHOP", "up_rod", 5.12, Color(0.85, 0.36, 0.32), [["rod", 1], ["rod", 2], ["rod", 3], ["rod", 4], ["up", "line"], ["up", "reel"]]],
 	["BOATYARD", "store_boat", 5.88, Color(0.42, 0.45, 0.8), [["boat", 1], ["boat", 2], ["boat", 3], ["boat", 4], ["boat", 5], ["up", "motor"]]],
 	["HATS & PETS", "hat_1", 3.6, Color(0.68, 0.42, 0.72), [["hat", 1], ["hat", 2], ["hat", 3], ["hat", 4], ["hat", 5], ["pet", 1], ["pet", 2], ["pet", 3]]],
@@ -175,6 +175,8 @@ const TROPHIES: Dictionary = {
 	"places": ["Cartographer", "Visit all six places on one map", false],
 	"fleet": ["Admiral", "Own four boats from the Boatyard", false],
 	"dressed": ["Looking Sharp", "Wear a bought hat and bring a pet", false],
+	"pots": ["Potluck", "Empty a crab pot with five crabs in it", false],
+	"contest": ["Best in Show", "Win a weigh-in", false],
 	"sky": ["Sky Catcher", "Beat the boss of week 1", false],
 	"deep": ["Deep Trouble", "Beat the boss of week 2", false],
 	"nightmare": ["Wide Awake", "Beat any boss on Nightmare", false],
@@ -182,9 +184,19 @@ const TROPHIES: Dictionary = {
 	"hog": ["Money to Burn", "Buy The Gilded Hog", true],
 }
 
+## Surprises in the middle of a day. key: [name, what to do, seconds]
+const EVENTS: Dictionary = {
+	"frenzy": ["Feeding Frenzy", "Everything is biting. Get a line in the water!", 45.0],
+	"golden": ["Golden Hour", "Fish caught now are worth double", 45.0],
+	"stars": ["Star Shower", "Fallen stars are worth coins. Run and grab them!", 45.0],
+	"fishrain": ["It's Raining Fish", "Free fish! Pick them up before they flop away", 40.0],
+	"contest": ["Weigh-In", "Land a fish of %.1f kg or more to win 60 coins", 90.0],
+}
+
 const STORE_RADIUS: float = 10.0
 const MEAL_PRICE: int = 15
 const LOGS_PRICE: int = 12
+const POT_PRICE: int = 30
 
 ## name, hint, quota for one player
 const DAYS: Array = [

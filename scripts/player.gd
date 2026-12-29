@@ -70,6 +70,8 @@ var _hat_id: int = -1
 var _pet: Node3D
 var _pet_id: int = 0
 var _pet_t: float = 0.0
+var _emote: int = 0  # 1 wave, 2 dance, 3 cheer, 4 sit
+var _emote_t: float = 0.0
 var _stick: StandardMaterial3D
 var _eyes: Array[Node3D] = []
 var _tails: Array[Node3D] = []
@@ -357,6 +359,7 @@ func _physics_process(delta: float) -> void:
 		global_position = global_position.lerp(_net_pos, clampf(delta * 14.0, 0.0, 1.0))
 		_body.rotation.y = lerp_angle(_body.rotation.y, _net_yaw, clampf(delta * 14.0, 0.0, 1.0))
 	if is_local:
+		_pad_look(delta)
 		if main.phase == "vault":
 			_watch_waves(delta)
 		_watch_gull(delta, held)
@@ -472,6 +475,19 @@ func _move_local(delta: float) -> void:
 		_body.rotation.y = lerp_angle(_body.rotation.y, _yaw, clampf(delta * 12.0, 0.0, 1.0))
 	elif wish.length() > 0.1:
 		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-wish.x, -wish.z), clampf(delta * 12.0, 0.0, 1.0))
+
+
+## The right stick turns the camera.
+func _pad_look(delta: float) -> void:
+	if not main.controls_on():
+		return
+	var turn: Vector2 = Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if turn.length() < 0.18:
+		return
+	var speed: float = 2.7 * float(main.prefs.mouse) * delta * turn.length()
+	_yaw = wrapf(_yaw - turn.x * speed, -PI, PI)
+	_pitch = clampf(_pitch - turn.y * speed * 0.75, -1.2, 1.2)
+	_pivot.rotation = Vector3(_pitch, _yaw, 0)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -721,8 +737,17 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 			_body.rotation.z = sin(time * 45.0) * 0.02
 		else:
 			_body.rotation.z = 0.0
+	if _emote_t > 0.0:
+		_emote_t -= delta
+		if held or fainted or seated or pace > 1.5 or line_mode != LINE_NONE:
+			_emote_t = 0.0
+		else:
+			_pose(time)
+		if _emote_t <= 0.0:
+			_arm_l.rotation.z = 0.0
+			_arm_r.rotation.z = 0.0
 	_body.rotation.x = lerpf(_body.rotation.x, lean, ease_in)
-	_rod.visible = not held and not fainted
+	_rod.visible = not held and not fainted and _emote_t <= 0.0
 	var bend: float = -0.75 + sin(time * 1.6) * 0.02
 	if is_local and act == "charge":
 		bend = -0.75 + charge * 1.4
@@ -763,6 +788,51 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		var wide: float = 78.0 if pace > 7.5 else 72.0
 		cam.fov = lerpf(cam.fov, 64.0 if act == "fight" else wide, clampf(delta * 4.0, 0.0, 1.0))
 	_draw_line(time)
+
+
+func emote(kind: int) -> void:
+	_emote = kind
+	_emote_t = 6.0 if kind == 4 else 2.6
+
+
+func _pose(time: float) -> void:
+	match _emote:
+		1:
+			_arm_l.rotation.x = PI
+			_arm_l.rotation.z = sin(time * 11.0) * 0.45
+		2:
+			var beat: float = time * 7.5
+			_arm_l.rotation.x = 1.6 + sin(beat) * 1.2
+			_arm_r.rotation.x = 1.6 - sin(beat) * 1.2
+			_leg_l.rotation.x = sin(beat) * 0.6
+			_leg_r.rotation.x = -sin(beat) * 0.6
+			_body.rotation.z = sin(beat) * 0.16
+			_body.position.y = absf(sin(beat)) * 0.14
+		3:
+			_arm_l.rotation.x = PI
+			_arm_r.rotation.x = PI
+			_arm_l.rotation.z = -0.35
+			_arm_r.rotation.z = 0.35
+			_body.position.y = absf(sin(time * 8.0)) * 0.28
+		4:
+			_body.position.y = -0.36
+			_leg_l.rotation.x = 1.45
+			_leg_r.rotation.x = 1.45
+			_arm_l.rotation.x = 0.5
+			_arm_r.rotation.x = 0.5
+
+
+## Where the middle of the screen meets the lake or the ground.
+func look_spot() -> Vector3:
+	var from: Vector3 = cam.global_position
+	var look: Vector3 = -cam.global_transform.basis.z
+	var level_y: float = 150.2 if main.phase == "vault" else 0.3
+	if look.y < -0.02:
+		var there: Vector3 = from + look * ((level_y - from.y) / look.y)
+		if there.distance_to(from) < 90.0:
+			return there
+	var flat: Vector3 = Vector3(look.x, 0, look.z).normalized() * 60.0
+	return Vector3(from.x + flat.x, level_y, from.z + flat.z)
 
 
 func _animate_water(delta: float, pace: float) -> void:

@@ -33,8 +33,23 @@ The game saves by itself at every market between days, and again whenever you bu
 
 There is one solo save and one co-op save, and a new run replaces the old one at its first market. In co-op the host keeps the save. Friends who rejoin with the same name get their rod, hat, pet and bag back. Losing your last lantern deletes the save.
 
+## Crab pots
+Buy pots at the Outfitter, up to four each. Press **G** near water to drop one, and **E** beside it to take the crabs. They fill slowly, up to five crabs, and faster in deep water. The round map shows them in orange, and they come back to you at the end of the day.
+
+## Surprises
+Once or twice a day something happens: a feeding frenzy, a golden hour, a star shower, raining fish or a weigh-in with a prize.
+
+## Extra controls
+| Key | Does |
+|---|---|
+| T | Points something out to your crew |
+| 1 to 4 | Wave, dance, cheer, sit |
+| P | Saves a photo without the display, in your Pictures folder |
+
+**Controller:** left stick moves, right stick looks, right trigger casts and reels, left trigger runs, A jumps, X uses, Y throws a line, B cancels, LB cooks, RB drops a pot, Start pauses, Back opens the journal. D-pad: up is Enter, left points something out, right waves, down dances.
+
 ## Trophies, hats and pets
-- 18 trophies, two of them secret. They belong to your computer and stay between runs.
+- 20 trophies, two of them secret. They belong to your computer and stay between runs.
 - The Hats & Pets store by the campfire sells five hats and three pets. Everyone can wear any hat the crew owns.
 - **Duckling:** longer to hook a bite. **Hermit Crab:** finds coins. **Otter:** sometimes brings a second fish.
 
@@ -63,7 +78,7 @@ Six stores with shopkeepers stand around the home island. Walk up to something o
 | Rod Shop | Four rods, plus line and reel upgrades |
 | Boatyard | Five boats and a motor upgrade |
 | Hats & Pets | Five hats and three pets |
-| Outfitter | Coat, boots, knife, lunch box, fire pit, hot chowder and firewood |
+| Outfitter | Coat, boots, knife, lunch box, fire pit, hot chowder, firewood and crab pots |
 
 ## Boats
 Press **E** beside a boat to board. The first person aboard drives with **WASD**. Everyone aboard can fish, but the driver can't steer while fishing. **E** hops out, and Space ducks a gull.
@@ -119,7 +134,7 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - To test it quickly, enter the name **Oink** on the start screen. The run begins with all three scraps, and you still have to sail to the chest.
 
 ## Where to change things
-- Hats, pets and trophies: `HATS`, `PETS` and `TROPHIES` in `scripts/kit.gd`
+- Hats, pets, trophies and surprises: `HATS`, `PETS`, `TROPHIES` and `EVENTS` in `scripts/kit.gd`
 - Maps, their colours and where the islands sit: `MAPS` in `scripts/kit.gd`
 - Boat handling: `drive` in `scripts/game.gd`
 - Survival: `CHILL` in `scripts/kit.gd`, `HUNGER` and friends at the top of `scripts/game.gd`

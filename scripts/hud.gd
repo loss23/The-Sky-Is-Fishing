@@ -12,7 +12,7 @@ const CORAL: Color = Color(1.0, 0.46, 0.36)
 const TEAL: Color = Color(0.34, 0.86, 0.76)
 const GOLD: Color = Color(1.0, 0.79, 0.32)
 
-const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel."
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   T points something out   1 to 4 emote   P photo\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot."
 
 var main: Node3D
 var _paint: Control
@@ -39,6 +39,7 @@ var _cabinet: Control
 var _cabinet_grid: GridContainer
 var _won_trophies: Array = []  # [key, seconds left]
 var _ink: float = 0.0
+var _flash: float = 0.0
 var _jackpot_t: float = 0.0
 var _jackpot_sum: int = 0
 var _blots: Array[Vector3] = []
@@ -77,6 +78,7 @@ func _process(delta: float) -> void:
 	_banner[2] = maxf(_banner[2] - delta, 0.0)
 	_catch[3] = maxf(_catch[3] - delta, 0.0)
 	_ink = maxf(_ink - delta, 0.0)
+	_flash = maxf(_flash - delta * 2.5, 0.0)
 	if not _won_trophies.is_empty():
 		_won_trophies[0][1] -= delta
 		if _won_trophies[0][1] <= 0.0:
@@ -527,7 +529,50 @@ func toggle_journal() -> void:
 
 # ------------------------------------------------------------------ in-game display
 
+## Swaps key names for controller buttons while one is in use.
+func _for_pad(text: String) -> String:
+	var out: String = "      " + text
+	for pair: Array in [["      E  ", "      X  "], ["      F  ", "      Y  "], ["      R  ", "      LB  "], ["Tap E", "Tap X"], ["(F ", "(Y "], ["(E ", "(X "], ["SPACE", "A"], ["Space", "A"], ["Enter", "D-pad up"], ["CLICK", "PULL RT"], ["hold click", "hold RT"], ["WASD", "Left stick"]]:
+		out = out.replace(pair[0], pair[1])
+	return out.substr(6)
+
+
+## Lets a controller into whichever panel is open. Returns true if it just picked a button.
+func pad_focus() -> bool:
+	for panel: Control in [_cabinet, _settings, _help, _end, _pause, _menu]:
+		if not panel.visible:
+			continue
+		var now: Control = get_viewport().gui_get_focus_owner()
+		if now != null and panel.is_ancestor_of(now) and now.is_visible_in_tree():
+			return false
+		for b in panel.find_children("*", "Button", true, false):
+			if b.is_visible_in_tree() and not b.disabled:
+				b.grab_focus()
+				return true
+		return false
+	return false
+
+
+func flash() -> void:
+	_flash = 1.0
+
+
+func _draw_event(mid: Vector2) -> void:
+	if main.surprise.is_empty() or main.phase != "day":
+		return
+	var row: Array = Kit.EVENTS[main.surprise.kind]
+	var left: float = main.surprise.left
+	_plate(Rect2(mid.x - 170, 122, 340, 40), DEEP)
+	_paint.draw_rect(Rect2(mid.x - 160, 154, 320.0 * clampf(left / float(row[2]), 0.0, 1.0), 4), GOLD)
+	var words: String = "%s   %d" % [row[0], ceili(left)]
+	if main.surprise.kind == "contest":
+		words = "Weigh-In   %.1f kg to win   %d" % [float(main.surprise.value), ceili(left)]
+	_text(Vector2(mid.x, 147), words, 18, GOLD, true)
+
+
 func _text(pos: Vector2, text: String, size: int, color: Color, centered: bool = false) -> void:
+	if main.using_pad:
+		text = _for_pad(text)
 	var at: Vector2 = pos
 	if centered:
 		at.x -= _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5
@@ -563,6 +608,9 @@ func _on_draw() -> void:
 	_draw_top(mid)
 	_draw_crew()
 	_draw_banner(mid)
+	_draw_event(mid)
+	if _flash > 0.0:
+		_paint.draw_rect(Rect2(Vector2.ZERO, view), Color(1, 1, 1, _flash * 0.8))
 	_draw_toasts(mid)
 	_draw_bag(me, view)
 	_draw_jobs(view)
@@ -643,7 +691,7 @@ func _draw_banner(mid: Vector2) -> void:
 
 
 func _draw_toasts(mid: Vector2) -> void:
-	var y: float = 144.0
+	var y: float = 188.0 if not main.surprise.is_empty() and main.phase == "day" else 144.0
 	for t: Array in _toasts:
 		var tint: Color = [CREAM, CORAL, TEAL][int(t[1])]
 		tint.a = clampf(float(t[2]) * 2.0, 0.0, 1.0)
@@ -708,7 +756,12 @@ func _draw_vitals(me: Node3D, view: Vector2) -> void:
 		_paint.draw_rect(Rect2(left, y - 11, (328.0 - left) * clampf(value / 100.0, 0.0, 1.0), 11), tint)
 	var burn: int = ceili(main.fire)
 	_text(Vector2(34, top + 95), "Campfire %d%%" % burn if burn > 0 else "Campfire is out!", 15, CORAL if burn < 20 else SOFT)
-	_text(Vector2(200, top + 95), "Driftwood %d / 3" % int(main.vital(me.id, 4)), 15, SOFT)
+	_text(Vector2(200, top + 95), "Wood %d / 3    Pots %d" % [int(main.vital(me.id, 4)), _my_pots(me)], 15, SOFT)
+
+
+func _my_pots(me: Node3D) -> int:
+	var row: Array = main.stats_of(me.id)
+	return int(row[12]) if row.size() > 12 else 0
 
 
 ## What E and R would do here, or an empty string.
@@ -720,11 +773,14 @@ func _camp_hint(me: Node3D) -> String:
 	var fallen: int = main.near_fallen(me.id)
 	if fallen != 0:
 		return "Tap E to wake %s" % main.who(fallen)
+	var pot: int = main.near_pot(me.global_position)
+	if pot != 0:
+		return "E  empty the crab pot (%d)" % int(main.pots[pot][1]) if int(main.pots[pot][1]) > 0 else "E  take the empty pot back"
 	if me.seated:
 		return "WASD steers      E  hop out      hold click to fish" if me.driving else "E  hop out      hold click to fish"
 	var lid: int = main.near_loot(me.global_position)
 	if lid != 0:
-		return ["E  open the crate", "E  eat the berries", "E  dig here"][int(main.loot[lid][0])]
+		return ["E  open the crate", "E  eat the berries", "E  dig here", "E  grab the star", "E  grab the fish"][int(main.loot[lid][0])]
 	if main.world.near_chest(me.global_position):
 		if main.crew.pig_done:
 			return "The chest is empty. Worth it."
@@ -780,6 +836,8 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 		_blip(mid, size, here, turn, isle.pos, 6.0, tints[int(isle.kind) - 1], isle.name)
 	if main.undertow_up():
 		_blip(mid, size, here, turn, main.undertow_spot(), 8.0, CORAL, "The Undertow")
+	for id: int in main.pots:
+		_blip(mid, size, here, turn, main.pots[id][0], 3.0, Color(1.0, 0.45, 0.2), "")
 	for b: Dictionary in main.boats:
 		_blip(mid, size, here, turn, b.pos, 3.5, CREAM, "")
 	for pid: int in main.players:

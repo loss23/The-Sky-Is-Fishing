@@ -35,6 +35,7 @@ var chest_pos: Vector3 = Vector3(0, -99, 0)
 var _map: Dictionary = {}
 var _boats: Array[Node3D] = []
 var _loot: Dictionary = {}
+var _pots: Dictionary = {}
 var wares: Array[Dictionary] = []  # kind, id, pos, tag
 var _keepers: Array[Node3D] = []
 var _wanted_pic: Sprite3D
@@ -1208,6 +1209,29 @@ func set_loot(pieces: Dictionary) -> void:
 				for i in 11:
 					var a: float = i * 2.4
 					Kit.add(node, Kit.ball(0.07), Color(0.9, 0.15, 0.35), Vector3(cos(a) * 0.56, 0.35 + 0.05 * i, sin(a) * 0.56), 0.7)
+			3:
+				var star: Node3D = Node3D.new()
+				node.add_child(star)
+				for k in 5:
+					var arm: MeshInstance3D = Kit.add(star, Kit.tube(0.0, 0.13, 0.42), Color(1.0, 0.95, 0.55), Vector3(sin(TAU * k / 5.0) * 0.2, cos(TAU * k / 5.0) * 0.2, 0), 3.0)
+					arm.rotation.z = -TAU * k / 5.0
+				Kit.add(star, Kit.ball(0.17), Color(1.0, 0.95, 0.55), Vector3.ZERO, 3.0)
+				star.position = Vector3(5.0, 26.0, 3.0)
+				var fall: Tween = node.create_tween()
+				fall.tween_property(star, "position", Vector3(0, 0.55, 0), 0.9 + 0.12 * float(lid % 6)).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+				var spin: Tween = node.create_tween().set_loops()
+				spin.tween_property(star, "rotation:y", TAU, 2.0).from(0.0)
+			4:
+				var drop: Node3D = Kit.make_fish(int(row[2]))
+				node.add_child(drop)
+				drop.position = Vector3(0, 24.0, 0)
+				drop.rotation.z = PI * 0.5
+				var land: Tween = node.create_tween()
+				land.tween_property(drop, "position:y", 0.2, 0.8 + 0.1 * float(lid % 7)).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+				var flop: Tween = node.create_tween().set_loops()
+				flop.tween_property(drop, "rotation:x", 0.35, 0.16)
+				flop.tween_property(drop, "rotation:x", -0.35, 0.16)
+				flop.tween_interval(0.25)
 			_:
 				# X marks the spot.
 				for turn: float in [-0.78, 0.78]:
@@ -1216,6 +1240,62 @@ func set_loot(pieces: Dictionary) -> void:
 		var halo: MeshInstance3D = Kit.add(node, Kit.ring(0.75, 0.82), Color(1.0, 0.85, 0.4), Vector3(0, 0.08, 0), 1.6)
 		Kit.no_shadow(halo)
 		_loot[lid] = node
+
+
+## Crab pots: id -> [position, crabs inside].
+func set_pots(data: Dictionary) -> void:
+	for pid: int in _pots.keys():
+		if not data.has(pid):
+			_pots[pid].queue_free()
+			_pots.erase(pid)
+	for pid: int in data:
+		var row: Array = data[pid]
+		if not _pots.has(pid):
+			var node: Node3D = Node3D.new()
+			add_child(node)
+			node.position = row[0]
+			var cage: MeshInstance3D = Kit.add(node, Kit.box(Vector3(0.9, 0.5, 0.9)), Color(0.5, 0.36, 0.24, 0.8), Vector3(0, -0.9, 0))
+			Kit.no_shadow(cage)
+			Kit.add(node, Kit.lathe([Vector2(0.03, -0.3), Vector2(0.24, -0.1), Vector2(0.24, 0.12), Vector2(0.05, 0.3), Vector2(0.03, 1.1)], 16), Color(1.0, 0.45, 0.2), Vector3.ZERO, 0.2)
+			var flag: MeshInstance3D = Kit.fin(node, [Vector3(0, 0, 0), Vector3(0.5, -0.12, 0), Vector3(0, -0.28, 0)], Color(1.0, 0.85, 0.35))
+			flag.position = Vector3(0, 1.1, 0)
+			var tag: Label3D = Label3D.new()
+			tag.name = "Tag"
+			tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			tag.font_size = 48
+			tag.outline_size = 12
+			tag.pixel_size = 0.008
+			node.add_child(tag)
+			tag.position.y = 1.55
+			_pots[pid] = node
+		var words: Label3D = _pots[pid].get_node("Tag")
+		words.text = "%d / 5" % int(row[1])
+		words.modulate = Color(1.0, 0.85, 0.35) if int(row[1]) > 0 else Color(0.7, 0.78, 0.86)
+
+
+## A friend's "look over here" marker.
+func ping(at: Vector3, color: Color, words: String) -> void:
+	var root: Node3D = Node3D.new()
+	add_child(root)
+	root.position = at
+	var beam: MeshInstance3D = Kit.add(root, Kit.tube(0.05, 0.05, 9.0), Color(color.r, color.g, color.b, 0.6), Vector3(0, 4.5, 0), 2.5)
+	Kit.no_shadow(beam)
+	var hoop: MeshInstance3D = Kit.add(root, Kit.ring(0.85, 1.0), color, Vector3(0, 0.15, 0), 2.5)
+	Kit.no_shadow(hoop)
+	var tag: Label3D = Label3D.new()
+	tag.text = words
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test = true
+	tag.font_size = 64
+	tag.outline_size = 18
+	tag.pixel_size = 0.014
+	tag.modulate = color.lightened(0.4)
+	root.add_child(tag)
+	tag.position.y = 9.6
+	var tw: Tween = root.create_tween()
+	for i in 4:
+		tw.tween_property(hoop, "scale", Vector3(1.8, 1.0, 1.8), 0.9).from(Vector3(0.3, 1.0, 0.3))
+	tw.tween_callback(root.queue_free)
 
 
 # ------------------------------------------------------------------ boats
@@ -1559,6 +1639,15 @@ func _put_ware(store: Node3D, kind: String, id: Variant, x: float) -> void:
 			Kit.add(show_piece, Kit.lathe([Vector2(0.09, 0), Vector2(0.2, 0.12), Vector2(0.23, 0.2)], 18), Color(0.85, 0.35, 0.28), Vector3.ZERO)
 			Kit.add(show_piece, Kit.tube(0.2, 0.2, 0.02), Color(1.0, 0.85, 0.55), Vector3(0, 0.17, 0))
 			show_piece.add_child(Kit.particles(8, 1.6, Color(1, 1, 1, 0.3), 0.2, Vector3(0.08, 0.02, 0.08), Vector2(0.15, 0.3), Vector3(0, 0.1, 0), 0.0))
+		"pot":
+			for level_y: float in [0.03, 0.3]:
+				for turn: float in [0.0, PI * 0.5]:
+					for side: float in [-0.18, 0.18]:
+						var slat: MeshInstance3D = Kit.add(show_piece, Kit.box(Vector3(0.42, 0.035, 0.035)), Color(0.5, 0.36, 0.24), Vector3(0, level_y, side).rotated(Vector3.UP, turn))
+						slat.rotation.y = turn
+			for k in 4:
+				Kit.add(show_piece, Kit.box(Vector3(0.035, 0.3, 0.035)), Color(0.5, 0.36, 0.24), Vector3(0.18, 0.16, 0.18).rotated(Vector3.UP, k * PI * 0.5))
+			Kit.add(show_piece, Kit.ball(0.1), Color(1.0, 0.45, 0.2), Vector3(0, 0.42, 0))
 		"logs":
 			for k in 3:
 				var stick2: MeshInstance3D = Kit.add(show_piece, Kit.tube(0.07, 0.07, 0.5), Color(0.6, 0.45, 0.32), Vector3(0, 0.08 + 0.11 * float(k / 2), (k % 2) * 0.15 - 0.07 * float(k / 2)))

@@ -24,7 +24,8 @@ const RESCUE_PAY: int = 15
 const SAVE_SOLO: String = "user://save_solo.dat"
 const SAVE_CREW: String = "user://save_crew.dat"
 ## What is remembered about each angler between sessions
-const KEPT: Array[String] = ["score", "rescues", "caught", "rod", "lure", "hat", "pet", "food", "hp", "bag", "bag_n", "wanted"]
+const KEPT: Array[String] = ["score", "rescues", "caught", "rod", "lure", "hat", "pet", "food", "hp", "bag", "bag_n", "wanted", "pots"]
+const MAX_POTS: int = 4
 const GULL_TIME: float = 3.8
 const MAX_WOOD: int = 3
 const WOOD_BURN: float = 30.0
@@ -90,6 +91,18 @@ var _was_up: bool = false
 var _known: Dictionary = {}  # lower-case name -> what KEPT remembers
 var _crab_t: float = 40.0
 var _places: Dictionary = {}
+var pots: Dictionary = {}  # id -> [position, crabs inside]
+var surprise: Dictionary = {}  # what this screen shows: kind, left, value
+var using_pad: bool = false
+var _pot_t: Dictionary = {}
+var _pot_owner: Dictionary = {}
+var _next_pot: int = 1
+var _event_kind: String = ""
+var _event_last: String = ""
+var _event_t: float = 60.0
+var _event_left: float = 0.0
+var _event_value: float = 0.0
+var _event_loot: Array[int] = []
 var _scrap_day: int = 0
 var _held_time: float = 0.0
 var _pig_t: float = 0.0
@@ -172,6 +185,22 @@ func _make_inputs() -> void:
 		var mb: InputEventMouseButton = InputEventMouseButton.new()
 		mb.button_index = buttons[action]
 		InputMap.action_add_event(action, mb)
+	var pad: Dictionary = {"jump": JOY_BUTTON_A, "cancel": JOY_BUTTON_B, "grab": JOY_BUTTON_X, "throw": JOY_BUTTON_Y, "cook": JOY_BUTTON_LEFT_SHOULDER}
+	for action: String in pad:
+		var jb: InputEventJoypadButton = InputEventJoypadButton.new()
+		jb.device = -1
+		jb.button_index = pad[action]
+		InputMap.action_add_event(action, jb)
+	var sticks: Dictionary = {
+		"left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0], "forward": [JOY_AXIS_LEFT_Y, -1.0], "back": [JOY_AXIS_LEFT_Y, 1.0],
+		"cast": [JOY_AXIS_TRIGGER_RIGHT, 1.0], "sprint": [JOY_AXIS_TRIGGER_LEFT, 1.0],
+	}
+	for action: String in sticks:
+		var jm: InputEventJoypadMotion = InputEventJoypadMotion.new()
+		jm.device = -1
+		jm.axis = sticks[action][0]
+		jm.axis_value = sticks[action][1]
+		InputMap.action_add_event(action, jm)
 
 
 # ------------------------------------------------------------------ starting and leaving
@@ -275,6 +304,13 @@ func leave(message: String = "") -> void:
 	world.set_fire(0.7)
 	_srv.clear()
 	_known.clear()
+	pots = {}
+	_pot_t.clear()
+	_pot_owner.clear()
+	surprise = {}
+	_event_kind = ""
+	_event_loot.clear()
+	world.set_pots(pots)
 	_baits.clear()
 	_marks.clear()
 	for bid: int in views:
@@ -374,6 +410,14 @@ func cozy(pos: Vector3) -> bool:
 	return (near_fire(pos) and fire > 0.0) or world.near_brazier(pos)
 
 
+func near_pot(pos: Vector3) -> int:
+	for id: int in pots:
+		var at: Vector3 = pots[id][0]
+		if Vector2(at.x - pos.x, at.z - pos.z).length() < 4.4 and pos.y < 20.0:
+			return id
+	return 0
+
+
 func near_loot(pos: Vector3) -> int:
 	for lid: int in loot:
 		var at: Vector3 = loot[lid][1]
@@ -442,6 +486,8 @@ func ware_price(kind: String, id: Variant) -> int:
 			return Kit.MEAL_PRICE
 		"logs":
 			return Kit.LOGS_PRICE
+		"pot":
+			return Kit.POT_PRICE
 	return 0
 
 
@@ -503,6 +549,8 @@ func ware_info(index: int, pid: int) -> Array:
 			return ["Hot Chowder", "Fills you up and warms you through", act, "food", rich]
 		"logs":
 			return ["Firewood", "Two logs for the campfire", act, "warm", rich]
+		"pot":
+			return ["Crab Pot", "G drops it in the water. Come back for the crabs", act, "pot", rich]
 	var bag: Array = stats_of(pid)
 	var worth: int = int(bag[3]) if bag.size() > 3 else 0
 	var extra: int = int(bag[9]) if bag.size() > 9 else 0
@@ -728,26 +776,105 @@ func set_paused(on: bool) -> void:
 	hud.show_pause(on)
 
 
+## Notices which device is in use, and gives a controller something to select in menus.
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		using_pad = true
+		if hud.pad_focus():
+			get_viewport().set_input_as_handled()
+	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.5:
+		using_pad = true
+	elif event is InputEventKey or event is InputEventMouseButton:
+		using_pad = false
+
+
+## Things a key or a controller button can ask for.
+func _command(what: String, value: int = 0) -> void:
+	match what:
+		"pause":
+			if hud.journal_open():
+				hud.toggle_journal()
+			else:
+				set_paused(not paused)
+			return
+		"journal":
+			hud.toggle_journal()
+			return
+	if paused:
+		return
+	match what:
+		"go":
+			if phase == "shop":
+				ask("ready", 0)
+			elif hosting():
+				if phase == "lobby":
+					srv_start_run()
+				elif phase == "day" and int(crew.banked) >= int(crew.quota):
+					_srv_finish_day()
+		"pot":
+			ask("pot", 0)
+		"ping":
+			if controls_on() and my_player() != null:
+				_ping.rpc(my_player().look_spot())
+		"emote":
+			if controls_on():
+				_emote.rpc(value)
+		"photo":
+			take_photo()
+
+
+## Saves a picture without the display in the way.
+func take_photo() -> void:
+	hud.visible = false
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var shot: Image = get_viewport().get_texture().get_image()
+	hud.visible = true
+	var folder: String = OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	folder = "user://photos" if folder == "" else folder.path_join("The Sky Is Fishing")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var stamp: String = Time.get_datetime_string_from_system().replace(":", "-").replace("T", " ")
+	var saved: int = shot.save_png(folder.path_join("Photo %s.png" % stamp))
+	sfx.play("tick", 0.7)
+	hud.flash()
+	hud.toast("Photo saved in %s" % ProjectSettings.globalize_path(folder) if saved == OK else "That photo couldn't be saved", 0)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if phase == "menu":
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
-				if hud.journal_open():
-					hud.toggle_journal()
-				else:
-					set_paused(not paused)
+				_command("pause")
 			KEY_J:
-				hud.toggle_journal()
+				_command("journal")
 			KEY_ENTER, KEY_KP_ENTER:
-				if phase == "shop" and not paused:
-					ask("ready", 0)
-				elif hosting() and not paused:
-					if phase == "lobby":
-						srv_start_run()
-					elif phase == "day" and int(crew.banked) >= int(crew.quota):
-						_srv_finish_day()
+				_command("go")
+			KEY_G:
+				_command("pot")
+			KEY_T:
+				_command("ping")
+			KEY_P:
+				_command("photo")
+			KEY_1, KEY_2, KEY_3, KEY_4:
+				_command("emote", int(event.keycode) - KEY_0)
+	elif event is InputEventJoypadButton and event.pressed:
+		match event.button_index:
+			JOY_BUTTON_START:
+				_command("pause")
+			JOY_BUTTON_BACK:
+				_command("journal")
+			JOY_BUTTON_DPAD_UP:
+				_command("go")
+			JOY_BUTTON_RIGHT_SHOULDER:
+				_command("pot")
+			JOY_BUTTON_DPAD_LEFT:
+				_command("ping")
+			JOY_BUTTON_DPAD_RIGHT:
+				_command("emote", 1)
+			JOY_BUTTON_DPAD_DOWN:
+				_command("emote", 2)
 	elif event is InputEventMouseButton and event.pressed and not paused:
 		if (playing() or phase == "lobby" or phase == "shop" or phase == "vault") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -819,6 +946,8 @@ func _physics_process(delta: float) -> void:
 	if frozen():
 		return
 	_clock += delta
+	if phase == "day" and not surprise.is_empty():
+		surprise.left = maxf(float(surprise.left) - delta, 0.0)
 	if playing():
 		if time_left > 30.0 and time_left - delta <= 30.0:
 			sfx.play("horn")
@@ -841,6 +970,8 @@ func _physics_process(delta: float) -> void:
 		_srv_shark(delta)
 		_srv_undertow(delta)
 		_srv_crabs(delta)
+		_srv_pots(delta)
+		_srv_events(delta)
 		_second_t -= delta
 		if _second_t <= 0.0:
 			_second_t = 1.0
@@ -875,7 +1006,7 @@ func _srv_add(pid: int, player_name: String) -> void:
 		"name": player_name, "color": color, "score": 0, "bag": 0, "bag_n": 0, "rescues": 0, "caught": 0,
 		"fs": "idle", "fish": 0, "big": 1.0, "at": 0.0, "rare": 0.0, "spot": Vector3.ZERO,
 		"tether": 0, "target": 0, "line_off": 0.0, "throw_at": 0.0, "fuse": 0.0, "ready": false, "gull": false, "bubbly": false,
-		"rod": 0, "lure": 0, "wanted": 0, "hat": 0, "pet": 0,
+		"rod": 0, "lure": 0, "wanted": 0, "hat": 0, "pet": 0, "pots": 0,
 		"food": 100.0, "warm": 100.0, "hp": 100.0, "down": 0.0, "wood": 0, "help": 0,
 	}
 	_dirty = true
@@ -971,6 +1102,7 @@ func srv_start_run() -> void:
 		_srv[pid].lure = 0
 		_srv[pid].hat = 0
 		_srv[pid].pet = 0
+		_srv[pid].pots = 0
 		_srv[pid].food = 100.0
 		_srv[pid].hp = 100.0
 	_srv_begin_day()
@@ -993,6 +1125,7 @@ func _srv_begin_day() -> void:
 	_srv_launch()
 	_srv_make_camp()
 	_visited.clear()
+	_event_t = randf_range(50.0, 100.0)
 	_luck_until = 0.0
 	_offerings = 0
 	_gull_t = randf_range(30.0, 45.0)
@@ -1012,6 +1145,8 @@ func _srv_begin_day() -> void:
 func _srv_clear_lake(keep_bags: bool = false) -> void:
 	_baits.clear()
 	_marks.clear()
+	_srv_end_event()
+	_srv_haul_pots()
 	_shark_on = false
 	_send_baits()
 	for pid: int in _srv:
@@ -1291,6 +1426,11 @@ func _srv_shop(pid: int, index: int) -> void:
 			p.food = minf(p.food + 50.0, 100.0)
 			p.warm = minf(p.warm + 30.0, 100.0)
 			_send_vitals()
+		"pot":
+			if int(p.pots) + _pot_owner.values().count(pid) >= MAX_POTS:
+				_note.rpc_id(pid, "Four pots is plenty for one angler", "tick")
+				return
+			p.pots += 1
 		"logs":
 			if int(p.wood) >= MAX_WOOD:
 				_note.rpc_id(pid, "Your arms are full", "tick")
@@ -1326,6 +1466,138 @@ func _srv_sell(pid: int) -> void:
 	_note.rpc_id(pid, "Sold!  +%d coins" % pay, "bank")
 
 
+# ------------------------------------------------------------------ host: crab pots
+
+## Drops a pot in the nearest water.
+func _srv_drop_pot(pid: int) -> void:
+	var p: Dictionary = _srv[pid]
+	if phase != "day" or not players.has(pid) or _held_bait(pid) != 0:
+		return
+	if int(p.pots) < 1:
+		_note.rpc_id(pid, "No crab pots. The Outfitter sells them", "tick")
+		return
+	var at: Vector3 = players[pid].global_position
+	for reach: float in [2.2, 3.2]:
+		for i in 16:
+			var q: Vector3 = Vector3(at.x + sin(TAU * i / 16.0) * reach, 0, at.z + cos(TAU * i / 16.0) * reach)
+			if not world.is_water(q) or near_pot(q) != 0:
+				continue
+			p.pots -= 1
+			pots[_next_pot] = [q, 0]
+			_pot_owner[_next_pot] = pid
+			_pot_t[_next_pot] = randf_range(24.0, 38.0)
+			_next_pot += 1
+			_dirty = true
+			_set_pots.rpc(pots)
+			_note.rpc_id(pid, "Pot's down. Give it time", "splash")
+			return
+	_note.rpc_id(pid, "Too far from open water, or too close to another pot", "tick")
+
+
+## Deep water fills pots faster.
+func _srv_pots(delta: float) -> void:
+	var changed: bool = false
+	for id: int in pots:
+		_pot_t[id] -= delta
+		if _pot_t[id] <= 0.0:
+			_pot_t[id] = randf_range(24.0, 38.0) * (0.55 if world.area_kind(pots[id][0]) == 3 else 1.0)
+			if int(pots[id][1]) < 5:
+				pots[id][1] = int(pots[id][1]) + 1
+				changed = true
+	if changed:
+		_set_pots.rpc(pots)
+
+
+## E takes the crabs. On an empty pot it takes the pot.
+func _srv_empty_pot(pid: int, id: int) -> void:
+	var p: Dictionary = _srv[pid]
+	var count: int = pots[id][1]
+	if count == 0:
+		pots.erase(id)
+		_pot_t.erase(id)
+		_pot_owner.erase(id)
+		p.pots += 1
+		_note.rpc_id(pid, "Pot back aboard", "plop")
+	else:
+		var worth: int = 0
+		for i in count:
+			worth += randi_range(5, 9)
+		p.bag += worth
+		p.bag_n += count
+		pots[id][1] = 0
+		_note.rpc_id(pid, "%d crab%s!  +%d in your bag" % [count, "" if count == 1 else "s", worth], "catch")
+		if count >= 5:
+			_earn.rpc_id(pid, "pots")
+	_dirty = true
+	_set_pots.rpc(pots)
+
+
+## At the end of the day every pot goes back to whoever dropped it.
+func _srv_haul_pots() -> void:
+	if pots.is_empty():
+		return
+	for id: int in _pot_owner:
+		if _srv.has(_pot_owner[id]):
+			_srv[_pot_owner[id]].pots += 1
+	pots = {}
+	_pot_t.clear()
+	_pot_owner.clear()
+	_set_pots.rpc(pots)
+
+
+# ------------------------------------------------------------------ host: surprises
+
+func _srv_events(delta: float) -> void:
+	if phase != "day":
+		return
+	if _event_kind != "":
+		_event_left -= delta
+		if _event_left <= 0.0:
+			_srv_end_event()
+		return
+	_event_t -= delta
+	if _event_t > 0.0 or time_left < 50.0:
+		return
+	_event_t = randf_range(80.0, 120.0)
+	var choices: Array = Kit.EVENTS.keys()
+	choices.erase(_event_last)
+	_event_kind = choices[randi() % choices.size()]
+	_event_last = _event_kind
+	_event_left = Kit.EVENTS[_event_kind][2]
+	_event_value = snappedf(randf_range(2.6, 4.6), 0.1) if _event_kind == "contest" else 0.0
+	if _event_kind == "stars" or _event_kind == "fishrain":
+		_srv_scatter()
+	_event.rpc(_event_kind, _event_left, _event_value)
+
+
+## Drops stars or fish around the home island and its docks.
+func _srv_scatter() -> void:
+	for i in 7 + 2 * _srv.size():
+		var a: float = randf() * TAU
+		var r: float = randf_range(3.4, 6.6)
+		if randf() < 0.4:
+			a = randi_range(0, 3) * PI * 0.5
+			r = randf_range(13.0, 23.5)
+		var at: Vector3 = Vector3(sin(a) * r, 1.0, cos(a) * r)
+		at.y = world.floor_at(at)
+		loot[_next_loot] = [3, at] if _event_kind == "stars" else [4, at, randi_range(1, 6)]
+		_event_loot.append(_next_loot)
+		_next_loot += 1
+	_set_loot.rpc(loot)
+
+
+func _srv_end_event() -> void:
+	if _event_kind == "":
+		return
+	_event_kind = ""
+	for lid in _event_loot:
+		loot.erase(lid)
+	if not _event_loot.is_empty():
+		_event_loot.clear()
+		_set_loot.rpc(loot)
+	_event.rpc("", 0.0, 0.0)
+
+
 ## Hermit crabs turn up a few coins every so often.
 func _srv_crabs(delta: float) -> void:
 	_crab_t -= delta
@@ -1344,7 +1616,7 @@ func _srv_crabs(delta: float) -> void:
 
 ## The first hole dug each day turns up a scrap of map. Crates sometimes hide one too.
 func _srv_find_scrap(kind: int) -> void:
-	if crew.pig_done or int(crew.scraps) >= 3 or kind == 1:
+	if crew.pig_done or int(crew.scraps) >= 3 or not [0, 2].has(kind):
 		return
 	if kind == 2:
 		if _scrap_day == int(crew.day):
@@ -1541,7 +1813,8 @@ func _srv_stock_isles() -> void:
 
 
 func _srv_take(pid: int, lid: int) -> void:
-	var kind: int = loot[lid][0]
+	var piece: Array = loot[lid]
+	var kind: int = piece[0]
 	loot.erase(lid)
 	_srv_find_scrap(kind)
 	_set_loot.rpc(loot)
@@ -1551,6 +1824,17 @@ func _srv_take(pid: int, lid: int) -> void:
 		_crew_dirty = true
 		_srv_job("salvage", 1)
 		_note.rpc_id(pid, "Salvage!  +%d coins" % pay, "buy")
+	elif kind == 3:
+		var shine: int = randi_range(14, 24)
+		crew.wallet = int(crew.wallet) + shine
+		_crew_dirty = true
+		_note.rpc_id(pid, "Still warm!  +%d coins" % shine, "free")
+	elif kind == 4:
+		var worth: int = Kit.FISH[int(piece[2])][1]
+		_srv[pid].bag += worth
+		_srv[pid].bag_n += 1
+		_dirty = true
+		_note.rpc_id(pid, "%s  +%d in your bag" % [Kit.FISH[int(piece[2])][0], worth], "catch")
 	elif kind == 2:
 		_srv_job("dig", 1)
 		var luck: float = randf()
@@ -1751,6 +2035,10 @@ func _srv_use(pid: int) -> void:
 		return
 	if _srv_grab(pid):
 		return
+	var pot: int = near_pot(at)
+	if pot != 0:
+		_srv_empty_pot(pid, pot)
+		return
 	if not seat_of(pid).is_empty():
 		srv_cancel(pid)
 		_srv_unseat(pid)
@@ -1841,7 +2129,7 @@ func _flush() -> void:
 	var data: Dictionary = {}
 	for pid: int in _srv:
 		var p: Dictionary = _srv[pid]
-		data[pid] = [p.name, p.color, p.score, p.bag, p.bag_n, p.rescues, p.caught, p.rod, p.lure, mini(p.wanted, p.bag), p.hat, p.pet]
+		data[pid] = [p.name, p.color, p.score, p.bag, p.bag_n, p.rescues, p.caught, p.rod, p.lure, mini(p.wanted, p.bag), p.hat, p.pet, p.pots]
 	_set_crew.rpc(crew)
 	_set_roster.rpc(data)
 	if phase == "shop":
@@ -1951,6 +2239,8 @@ func _srv_cast(pid: int, spot: Vector3) -> void:
 		rare += 0.35
 	if kind_of_day() == 3:
 		wait *= 0.6
+	if _event_kind == "frenzy":
+		wait *= 0.35
 	p.fs = "waiting"
 	p.line_off = 0.0
 	p.spot = spot
@@ -2032,6 +2322,8 @@ func _srv_result(pid: int, won: bool) -> void:
 		var row: Array = Kit.FISH[fish]
 		p.big = randf_range(1.2, 1.6) if randf() < float(lure_of(pid)[5]) else randf_range(0.75, 1.15)
 		var worth: int = maxi(int(round(int(row[1]) * p.big * float(rod_of(pid)[6]))), 1)
+		if _event_kind == "golden":
+			worth *= 2
 		if fish == int(crew.wanted):
 			p.wanted += worth
 		p.bag += worth
@@ -2055,6 +2347,11 @@ func _srv_result(pid: int, won: bool) -> void:
 			_note.rpc_id(pid, "Your otter brought you a second one!  +%d" % worth, "catch")
 		_dirty = true
 		_caught.rpc(pid, fish, worth, p.big)
+		if _event_kind == "contest" and float(row[9]) * pow(p.big, 3.0) >= _event_value:
+			crew.wallet = int(crew.wallet) + 60
+			_crew_dirty = true
+			_srv_end_event()
+			_won_contest.rpc(pid)
 		if fish == Kit.FUSEFISH and p.fuse <= 0.0 and playing():
 			p.fuse = _clock + 30.0
 			_tell(pid, "fuse", 30)
@@ -2463,6 +2760,9 @@ func _register(player_name: String) -> void:
 		_set_hotspot.rpc_id(pid, _spot, true)
 	_set_wood.rpc_id(pid, wood)
 	_set_loot.rpc_id(pid, loot)
+	_set_pots.rpc_id(pid, pots)
+	if _event_kind != "":
+		_event.rpc_id(pid, _event_kind, _event_left, _event_value)
 	_launch.rpc_id(pid, _fleet_now())
 	_toast.rpc("%s joined the crew" % clean, 0)
 
@@ -2493,6 +2793,8 @@ func _req(what: String, value: int) -> void:
 			_srv_use(pid)
 		"cook":
 			_srv_cook(pid)
+		"pot":
+			_srv_drop_pot(pid)
 		"let_go":
 			_srv_let_go(pid)
 		"throw":
@@ -2620,6 +2922,54 @@ func _set_vitals(data: Dictionary, fuel: float) -> void:
 	vitals = data
 	fire = fuel
 	world.set_fire(fuel / 100.0)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _emote(kind: int) -> void:
+	var pid: int = _from()
+	if players.has(pid) and kind >= 1 and kind <= 4:
+		players[pid].emote(kind)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _ping(at: Vector3) -> void:
+	var pid: int = _from()
+	var row: Array = stats_of(pid)
+	if row.size() < 2 or not at.is_finite() or at.length() > 400.0:
+		return
+	sfx.play("bite", 0.7)
+	world.ping(at, color_at(int(row[1])), str(row[0]))
+
+
+@rpc("authority", "call_local", "reliable")
+func _set_pots(data: Dictionary) -> void:
+	pots = data
+	world.set_pots(data)
+
+
+@rpc("authority", "call_local", "reliable")
+func _earn(key: String) -> void:
+	trophy(key)
+
+
+## An empty kind means the surprise is over.
+@rpc("authority", "call_local", "reliable")
+func _event(kind: String, seconds: float, value: float) -> void:
+	if kind == "":
+		surprise = {}
+		return
+	var row: Array = Kit.EVENTS[kind]
+	surprise = {"kind": kind, "left": seconds, "value": value}
+	sfx.play("horn", 1.25)
+	hud.announce(row[0], row[1] % value if kind == "contest" else row[1], 5.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _won_contest(pid: int) -> void:
+	sfx.play("win")
+	hud.toast("%s won the weigh-in!  +60 coins" % ("You" if is_me(pid) else who(pid)), 2)
+	if is_me(pid):
+		trophy("contest")
 
 
 @rpc("authority", "call_local", "reliable")
