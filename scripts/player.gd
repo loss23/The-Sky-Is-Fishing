@@ -1,0 +1,764 @@
+extends CharacterBody3D
+## One angler. The owner moves it; everyone else sees a smoothed copy.
+
+const Kit := preload("res://scripts/kit.gd")
+
+const WALK: float = 5.4
+const SPRINT: float = 8.0
+const SWIM: float = 3.2
+const JUMP: float = 7.0
+const GRAVITY: float = 18.0
+const SENS: float = 0.0025
+const HOLD_OFFSET: float = 1.9
+const LOCK_RANGE: float = 42.0
+
+## Driver at the back, then bow, then the middle bench.
+const SEATS: Array[Vector3] = [Vector3(0, 0.2, 1.3), Vector3(0, 0.2, -0.85), Vector3(-0.36, 0.2, 0.25), Vector3(0.36, 0.2, 0.25)]
+
+## Line modes, shared with game.gd
+const LINE_NONE: int = 0
+const LINE_WAIT: int = 1
+const LINE_FRIEND: int = 2
+const LINE_BITE: int = 3
+const LINE_FIGHT: int = 4
+const LINE_BOSS: int = 5
+
+var main: Node3D
+var id: int = 0
+var title: String = ""
+var is_local: bool = false
+
+## What this player's own screen knows about its fishing: idle, charge, waiting, bite, fight, tether
+var act: String = "idle"
+var charge: float = 0.0
+var tension: float = 0.0
+var progress: float = 0.0
+var surging: bool = false
+var fish: int = 0
+var helpers: int = 0
+var lock_id: int = 0
+var can_land: bool = false
+var aiming_boss: bool = false
+var fuse: float = 0.0
+var gull: float = 0.0  # seconds until a thief gull reaches us
+var _dodged: bool = false
+var _wave_rest: float = 0.0
+var seated: bool = false
+var driving: bool = false
+var _boat_yaw: float = 0.0
+var fainted: bool = false  # passed out, waiting for a friend
+var line_mode: int = LINE_NONE
+
+var cam: Camera3D
+var shake: float = 0.0
+var _pivot: Node3D
+var _pitch: float = -0.15
+var _yaw: float = 0.0
+var _surge_t: float = 1.0
+var _marker: MeshInstance3D
+
+var _body: Node3D
+var _arm_l: Node3D
+var _arm_r: Node3D
+var _leg_l: Node3D
+var _leg_r: Node3D
+var _rod: Node3D
+var _tip: Node3D
+var _stick: StandardMaterial3D
+var _eyes: Array[Node3D] = []
+var _tails: Array[Node3D] = []
+var _name_tag: Label3D
+var _bobber: Node3D
+var _line_mesh: ImmediateMesh
+var _line_pos: Vector3 = Vector3.ZERO
+var _line_target: int = 0
+var _prize: Node3D
+var _prize_t: float = 0.0
+
+var _net_pos: Vector3 = Vector3.ZERO
+var _net_yaw: float = 0.0
+var _send_t: float = 0.0
+var _walk_t: float = 0.0
+var _last_pos: Vector3 = Vector3.ZERO
+var _was_wet: bool = false
+var _was_down: bool = true
+var _squash: float = 0.0
+var _blink: float = 2.0
+var _ripple_t: float = 0.0
+
+
+func setup(owner_game: Node3D, player_id: int, player_name: String, color: Color, local: bool) -> void:
+	main = owner_game
+	id = player_id
+	title = player_name
+	is_local = local
+	collision_layer = 2
+	collision_mask = 1
+	floor_max_angle = deg_to_rad(52.0)
+	floor_snap_length = 0.3
+	var cs: CollisionShape3D = CollisionShape3D.new()
+	var cap: CapsuleShape3D = CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = 1.6
+	cs.shape = cap
+	add_child(cs)
+	cs.position.y = 0.8
+	_build_look(color)
+	if is_local:
+		_build_camera()
+
+
+func teleport(p: Vector3) -> void:
+	global_position = p
+	_net_pos = p
+	_last_pos = p
+	velocity = Vector3.ZERO
+
+
+func net_move(p: Vector3, y: float) -> void:
+	_net_pos = p
+	_net_yaw = y
+
+
+func set_line(mode: int, p: Vector3, target: int) -> void:
+	if mode == LINE_WAIT:
+		main.sfx.play("cast", randf_range(0.9, 1.1))
+		main.world.splash(p, 0.5)
+	elif mode == LINE_BITE:
+		main.world.splash(p, 0.9)
+	elif mode == LINE_BOSS:
+		main.sfx.play("cast", 0.8)
+	if mode != LINE_FIGHT or p != Vector3.ZERO:
+		_line_pos = p
+	line_mode = mode
+	_line_target = target
+
+
+func show_prize(index: int, big: float) -> void:
+	if is_instance_valid(_prize):
+		_prize.queue_free()
+	_prize = Kit.make_fish(index)
+	_prize.scale *= big
+	add_child(_prize)
+	_prize.position.y = 2.6
+	_prize_t = 2.4
+	if line_mode != LINE_NONE:
+		main.world.splash(_line_pos, 1.4)
+
+
+func yank(v: Vector3) -> void:
+	velocity = v
+	shake = 0.5
+
+
+# ------------------------------------------------------------------ look
+
+func _build_look(color: Color) -> void:
+	_body = Node3D.new()
+	add_child(_body)
+	var skin: Color = Color(1.0, 0.8, 0.64)
+	# Raincoat, collar, buttons and belt.
+	Kit.add(_body, Kit.lathe([Vector2(0.47, 0.38), Vector2(0.45, 0.5), Vector2(0.38, 0.8), Vector2(0.33, 1.08), Vector2(0.24, 1.24), Vector2(0.02, 1.28)]), color, Vector3.ZERO)
+	Kit.add(_body, Kit.ring(0.4, 0.5), color.darkened(0.25), Vector3(0, 0.42, 0))
+	Kit.add(_body, Kit.ring(0.15, 0.29), color.lightened(0.2), Vector3(0, 1.22, 0))
+	for i in 3:
+		Kit.add(_body, Kit.ball(0.035), Color(1.0, 0.9, 0.6), Vector3(0, 0.62 + i * 0.2, -0.43 + i * 0.045))
+	# Face.
+	Kit.add(_body, Kit.ball(0.3), skin, Vector3(0, 1.5, 0))
+	Kit.add(_body, Kit.ball(0.06), skin.darkened(0.12), Vector3(0, 1.47, -0.3))
+	for side: float in [-1.0, 1.0]:
+		var eye: Node3D = Node3D.new()
+		_body.add_child(eye)
+		eye.position = Vector3(0.115 * side, 1.55, -0.265)
+		Kit.add(eye, Kit.ball(0.05), Color(0.06, 0.05, 0.09), Vector3.ZERO)
+		Kit.add(eye, Kit.ball(0.016), Color.WHITE, Vector3(0.015, 0.02, -0.043), 0.5)
+		_eyes.append(eye)
+		var cheek: MeshInstance3D = Kit.add(_body, Kit.ball(0.05), Color(1.0, 0.55, 0.5), Vector3(0.19 * side, 1.46, -0.22))
+		cheek.scale = Vector3(1, 0.7, 0.4)
+	# Sou'wester hat with a long back brim.
+	var brim: MeshInstance3D = Kit.add(_body, Kit.lathe([Vector2(0.28, 0.06), Vector2(0.5, -0.03), Vector2(0.51, 0.0), Vector2(0.28, 0.1)]), color.lightened(0.08), Vector3(0, 1.66, 0.06))
+	brim.rotation.x = 0.14
+	brim.scale = Vector3(0.95, 1, 1.12)
+	Kit.add(_body, Kit.lathe([Vector2(0.31, 0), Vector2(0.3, 0.12), Vector2(0.2, 0.25), Vector2(0.02, 0.3)]), color, Vector3(0, 1.68, 0.02))
+	Kit.add(_body, Kit.ring(0.27, 0.33), color.darkened(0.4), Vector3(0, 1.71, 0.02))
+	# Creel on the back. Tails poke out as it fills.
+	Kit.add(_body, Kit.lathe([Vector2(0.18, 0), Vector2(0.25, 0.12), Vector2(0.24, 0.42), Vector2(0.2, 0.44)], 14), Color(0.62, 0.43, 0.26), Vector3(0, 0.62, 0.42))
+	for i in 5:
+		var tail: Node3D = Kit.make_fish([2, 4, 6, 3, 8][i])
+		_body.add_child(tail)
+		tail.scale *= 0.42
+		tail.position = Vector3(-0.14 + 0.07 * i, 1.1, 0.4 + 0.05 * float(i % 2))
+		tail.rotation = Vector3(PI * 0.5, 0.4 * i, 0.2 * (i - 2))
+		tail.visible = false
+		_tails.append(tail)
+	_arm_l = _make_limb(Vector3(-0.38, 1.12, 0), color.darkened(0.08), 0.5, skin, false)
+	_arm_r = _make_limb(Vector3(0.38, 1.12, 0), color.darkened(0.08), 0.5, skin, false)
+	_leg_l = _make_limb(Vector3(-0.17, 0.45, 0), Color(0.22, 0.26, 0.36), 0.36, Color(0.95, 0.78, 0.25), true)
+	_leg_r = _make_limb(Vector3(0.17, 0.45, 0), Color(0.22, 0.26, 0.36), 0.36, Color(0.95, 0.78, 0.25), true)
+	_rod = Node3D.new()
+	_body.add_child(_rod)
+	_rod.position = Vector3(0.4, 0.92, -0.42)
+	_rod.rotation.x = -0.75
+	Kit.add(_rod, Kit.tube(0.028, 0.032, 0.5), Color(0.75, 0.52, 0.34), Vector3(0, 0.05, 0))
+	_stick = Kit.add(_rod, Kit.tube(0.008, 0.022, 2.1), Color(0.72, 0.58, 0.32), Vector3(0, 1.25, 0)).material_override
+	for i in 4:
+		Kit.add(_rod, Kit.ring(0.02, 0.035), Color(0.9, 0.75, 0.4), Vector3(0, 0.8 + i * 0.45, -0.03)).rotation.x = PI * 0.5
+	var reel: MeshInstance3D = Kit.add(_rod, Kit.tube(0.09, 0.09, 0.09), Color(0.85, 0.65, 0.3), Vector3(0, 0.32, 0.09))
+	reel.rotation.z = PI * 0.5
+	_tip = Node3D.new()
+	_rod.add_child(_tip)
+	_tip.position.y = 2.3
+
+	_name_tag = Label3D.new()
+	_name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_name_tag.font_size = 48
+	_name_tag.outline_size = 14
+	_name_tag.pixel_size = 0.006
+	_name_tag.modulate = color.lightened(0.45)
+	add_child(_name_tag)
+	_name_tag.position.y = 2.4
+	_name_tag.visible = not is_local
+
+	_bobber = Node3D.new()
+	add_child(_bobber)
+	_bobber.top_level = true
+	_bobber.visible = false
+	Kit.add(_bobber, Kit.lathe([Vector2(0.01, -0.16), Vector2(0.12, -0.08), Vector2(0.15, 0.0)], 16), Color(0.98, 0.96, 0.9), Vector3.ZERO)
+	Kit.add(_bobber, Kit.lathe([Vector2(0.15, 0.0), Vector2(0.12, 0.09), Vector2(0.03, 0.15), Vector2(0.02, 0.32), Vector2(0.001, 0.32)], 16), Color(1.0, 0.25, 0.18), Vector3.ZERO, 0.5)
+	_line_mesh = ImmediateMesh.new()
+	var lm: StandardMaterial3D = StandardMaterial3D.new()
+	lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	lm.albedo_color = Color(1, 1, 1)
+	var line: MeshInstance3D = Kit.add_mat(self, _line_mesh, lm, Vector3.ZERO)
+	line.top_level = true
+	line.global_transform = Transform3D.IDENTITY
+	Kit.no_shadow(line)
+
+
+func _make_limb(at: Vector3, sleeve: Color, length: float, end_color: Color, boot: bool) -> Node3D:
+	var limb: Node3D = Node3D.new()
+	_body.add_child(limb)
+	limb.position = at
+	var cloth: CapsuleMesh = CapsuleMesh.new()
+	cloth.radius = 0.1
+	cloth.height = length
+	Kit.add(limb, cloth, sleeve, Vector3(0, -length * 0.42, 0))
+	if boot:
+		var foot: MeshInstance3D = Kit.add(limb, Kit.ball(0.13), end_color, Vector3(0, -length - 0.0, -0.05))
+		foot.scale = Vector3(0.9, 0.7, 1.35)
+		Kit.add(limb, Kit.tube(0.125, 0.12, 0.2), end_color, Vector3(0, -length + 0.1, 0))
+	else:
+		Kit.add(limb, Kit.ball(0.095), end_color, Vector3(0, -length * 0.98, 0))
+	return limb
+
+
+func _build_camera() -> void:
+	_pivot = Node3D.new()
+	add_child(_pivot)
+	_pivot.position.y = 2.2
+	var arm: SpringArm3D = SpringArm3D.new()
+	arm.spring_length = 5.0
+	arm.collision_mask = 1
+	arm.margin = 0.25
+	_pivot.add_child(arm)
+	cam = Camera3D.new()
+	cam.fov = 72.0
+	cam.far = 420.0
+	arm.add_child(cam)
+	cam.make_current()
+	_marker = Kit.add(self, Kit.ring(0.45, 0.6), Color.WHITE, Vector3.ZERO, 2.5)
+	_marker.top_level = true
+	_marker.visible = false
+	Kit.no_shadow(_marker)
+
+
+# ------------------------------------------------------------------ frame
+
+func _physics_process(delta: float) -> void:
+	if main.frozen():
+		return
+	var bait: Dictionary = main.bait_held_by(id)
+	var held: bool = not bait.is_empty()
+	fainted = main.vital(id, 3) > 0.0
+	var seat: Array = main.seat_of(id)
+	if seat.is_empty() and seated and is_local and not held:
+		global_position = main.world.landing_spot(global_position)
+	if not seat.is_empty() and not seated:
+		_boat_yaw = main.boats[seat[0]].view_yaw
+	seated = not seat.is_empty()
+	driving = seated and int(seat[1]) == 0
+	if held:
+		var hang: Vector3 = bait.node.global_position - Vector3(0, HOLD_OFFSET, 0)
+		global_position = global_position.lerp(hang, clampf(delta * 14.0, 0.0, 1.0))
+		_net_pos = global_position
+		velocity = Vector3.ZERO
+	elif seated:
+		_ride(delta, seat)
+	elif is_local:
+		_move_local(delta)
+	else:
+		if global_position.distance_to(_net_pos) > 12.0:
+			global_position = _net_pos
+		global_position = global_position.lerp(_net_pos, clampf(delta * 14.0, 0.0, 1.0))
+		_body.rotation.y = lerp_angle(_body.rotation.y, _net_yaw, clampf(delta * 14.0, 0.0, 1.0))
+	if is_local:
+		if main.phase == "vault":
+			_watch_waves(delta)
+		_watch_gull(delta, held)
+		_fish_local(delta, held)
+		_send_t -= delta
+		if _send_t <= 0.0:
+			_send_t = 0.05
+			main.send_move(id, global_position, _body.rotation.y)
+	_animate(delta, held, bait)
+
+
+## Being off the ground as the gull arrives makes it miss.
+func _watch_gull(delta: float, held: bool) -> void:
+	if gull <= 0.0:
+		return
+	gull -= delta
+	var ducked: bool = seated and Input.is_action_pressed("jump")
+	if gull < 0.3 and (held or swimming() or ducked or (not seated and not is_on_floor())):
+		_dodged = true
+	if gull <= 0.0:
+		main.ask("gull", 1 if _dodged else 0)
+
+
+## A shockwave only hurts if your feet are on the ground as it goes by.
+func _watch_waves(delta: float) -> void:
+	_wave_rest -= delta
+	var out: float = Vector2(global_position.x, global_position.z).length()
+	for wave in main.world.piggy.waves:
+		if _wave_rest <= 0.0 and absf(wave.radius - out) < 0.35 and is_on_floor() and not fainted:
+			_wave_rest = 1.0
+			main.ask("wave", 0)
+
+
+func gull_coming(seconds: float) -> void:
+	gull = seconds
+	_dodged = false
+
+
+func bait_spot() -> Vector3:
+	return _line_pos
+
+
+func swimming() -> bool:
+	return global_position.y < -0.35
+
+
+func _ride(delta: float, seat: Array) -> void:
+	var index: int = seat[0]
+	if is_local and driving:
+		var stick: Vector2 = Vector2.ZERO
+		if main.controls_on() and not fainted and act == "idle":
+			stick = Input.get_vector("left", "right", "forward", "back")
+		main.drive(index, delta, -stick.y, stick.x)
+	var boat: Dictionary = main.boats[index]
+	var kind: Array = Kit.BOATS[int(boat.type)]
+	var spot: Vector3 = SEATS[int(seat[1])] * float(kind[6])
+	spot.y = float(kind[7])
+	if int(boat.type) == 4:
+		spot.y += maxf(main.world.height(boat.view.x, boat.view.z), 0.0)
+	global_position = boat.view + spot.rotated(Vector3.UP, boat.view_yaw)
+	_net_pos = global_position
+	velocity = Vector3.ZERO
+	var turned: float = wrapf(boat.view_yaw - _boat_yaw, -PI, PI)
+	_boat_yaw = boat.view_yaw
+	if is_local:
+		# The camera swings with the boat.
+		_yaw = wrapf(_yaw + turned, -PI, PI)
+		_pivot.rotation = Vector3(_pitch, _yaw, 0)
+		var face: float = _boat_yaw if act == "idle" else _yaw
+		_body.rotation.y = lerp_angle(_body.rotation.y, face, clampf(delta * 12.0, 0.0, 1.0))
+	else:
+		_body.rotation.y = lerp_angle(_body.rotation.y, _net_yaw, clampf(delta * 14.0, 0.0, 1.0))
+
+
+func _move_local(delta: float) -> void:
+	var stick: Vector2 = Vector2.ZERO
+	var jump: bool = false
+	var speed: float = WALK
+	if main.controls_on() and not fainted:
+		stick = Input.get_vector("left", "right", "forward", "back")
+		jump = Input.is_action_just_pressed("jump")
+		if Input.is_action_pressed("sprint") and main.vital(id, 0) > 20.0:
+			speed = SPRINT
+	speed *= 1.0 + 0.1 * main.level("boots")
+	if act != "idle":
+		speed *= 0.38
+	var wish: Vector3 = Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, _yaw)
+	var wet: bool = swimming()
+	var grounded: bool = is_on_floor()
+	if wet:
+		speed = minf(speed, SWIM)
+		velocity.y = lerpf(velocity.y, (-0.95 - global_position.y) * 4.0, clampf(delta * 6.0, 0.0, 1.0))
+	elif not grounded:
+		velocity.y -= GRAVITY * delta
+	if jump and (wet or grounded):
+		velocity.y = JUMP
+	var grip: float = 12.0 if (grounded or wet) else 2.5
+	velocity.x = lerpf(velocity.x, wish.x * speed, clampf(delta * grip, 0.0, 1.0))
+	velocity.z = lerpf(velocity.z, wish.z * speed, clampf(delta * grip, 0.0, 1.0))
+	move_and_slide()
+	var flat: Vector2 = Vector2(global_position.x, global_position.z)
+	if flat.length() > 124.0:
+		flat = flat.normalized() * 124.0
+		global_position.x = flat.x
+		global_position.z = flat.y
+	if main.phase == "vault" and flat.length() > 16.6:
+		flat = flat.normalized() * 16.6
+		global_position.x = flat.x
+		global_position.z = flat.y
+	if global_position.y < -12.0:
+		teleport(Vector3(4, 2, 4))
+	if act != "idle":
+		_body.rotation.y = lerp_angle(_body.rotation.y, _yaw, clampf(delta * 12.0, 0.0, 1.0))
+	elif wish.length() > 0.1:
+		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-wish.x, -wish.z), clampf(delta * 12.0, 0.0, 1.0))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_local:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var motion: InputEventMouseMotion = event
+		_yaw = wrapf(_yaw - motion.relative.x * SENS, -PI, PI)
+		_pitch = clampf(_pitch - motion.relative.y * SENS, -1.2, 1.2)
+		_pivot.rotation = Vector3(_pitch, _yaw, 0)
+
+
+# ------------------------------------------------------------------ fishing (own screen)
+
+func reset_fishing() -> void:
+	act = "idle"
+	helpers = 0
+	fuse = 0.0
+	gull = 0.0
+
+
+func _fish_local(delta: float, held: bool) -> void:
+	_marker.visible = false
+	lock_id = _find_lock()
+	aiming_boss = _looking_at_boss()
+	var on: bool = main.controls_on() and not fainted
+	if fainted:
+		act = "idle"
+		return
+	var cast_down: bool = on and Input.is_action_pressed("cast")
+	var cast_hit: bool = on and Input.is_action_just_pressed("cast")
+	if fuse > 0.0:
+		var before: int = ceili(fuse)
+		fuse = maxf(fuse - delta, 0.0)
+		if ceili(fuse) != before:
+			main.sfx.play("tick", 1.6 if fuse < 5.0 else 1.0)
+	if held:
+		act = "idle"
+		if on and Input.is_action_just_pressed("jump"):
+			main.ask("let_go", 0)
+		return
+	if on and Input.is_action_just_pressed("cancel") and act != "idle":
+		if act != "charge":
+			main.ask("cancel", 0)
+		act = "idle"
+		return
+	if on and Input.is_action_just_pressed("grab"):
+		main.ask("use", 0)
+	if on and Input.is_action_just_pressed("cook"):
+		main.ask("cook", 0)
+	if on and Input.is_action_just_pressed("throw"):
+		if act == "tether":
+			main.ask("cancel", 0)
+		elif lock_id != 0 and (act == "idle" or act == "charge") and not swimming():
+			act = "idle"
+			main.ask("throw", lock_id)
+	match act:
+		"idle":
+			if cast_hit and not swimming() and main.phase != "shop":
+				if aiming_boss:
+					main.ask("boss", 0)
+				else:
+					act = "charge"
+					charge = 0.0
+		"charge":
+			_charge(delta, on, cast_down)
+		"waiting", "bite":
+			if cast_hit:
+				if act == "waiting":
+					act = "idle"
+				main.ask("hook", 0)
+		"fight":
+			_fight(delta, cast_down)
+
+
+func _charge(delta: float, on: bool, cast_down: bool) -> void:
+	if swimming() or not on:
+		act = "idle"
+		return
+	charge = minf(charge + delta * 0.8, 1.0)
+	var reach: float = 4.0 + charge * (18.0 + float(main.rod_of(id)[3]))
+	var spot: Vector3 = global_position + Vector3(0, 0, -1).rotated(Vector3.UP, _yaw) * reach
+	spot.y = 0.0
+	can_land = main.world.is_water(spot)
+	_marker.visible = true
+	var lift: float = 0.2 if can_land else main.world.height(spot.x, spot.z) + 0.2
+	_marker.global_position = Vector3(spot.x, lift, spot.z)
+	var mm: StandardMaterial3D = _marker.material_override
+	mm.albedo_color = Color(0.5, 1.0, 0.7) if can_land else Color(1.0, 0.35, 0.3)
+	mm.emission = mm.albedo_color
+	if not cast_down:
+		act = "idle"
+		if can_land:
+			act = "waiting"
+			main.ask_cast(spot)
+		else:
+			main.hud.toast("Aim for open water", 1)
+
+
+func _fight(delta: float, reeling: bool) -> void:
+	var hard: float = 0.72
+	if fish != Kit.BOSS_FISH:
+		var row: Array = Kit.FISH[fish]
+		hard = row[2]
+	# Everything in a fight runs a little slower than real time.
+	delta *= 0.8
+	_surge_t -= delta
+	if _surge_t <= 0.0:
+		surging = not surging
+		_surge_t = randf_range(0.5, 0.7 + hard * 0.6) if surging else randf_range(0.7, 2.0 - hard * 0.6)
+	if reeling:
+		var strain: float = 0.32 + hard * 0.12 + (0.55 + hard * 0.7 if surging else 0.0)
+		strain *= pow(0.88, main.level("line")) * pow(0.6, helpers) * main.level_row()[4] * main.rod_of(id)[4]
+		if main.vital(id, 1) < 20.0:
+			strain *= 1.2  # shivering hands
+		tension += strain * delta
+		var pull: float = 0.42 / (0.6 + hard) * (0.35 if surging else 1.0)
+		progress += pull * (1.0 + 0.15 * main.level("reel") + 0.25 * helpers) * float(main.rod_of(id)[5]) * delta
+	else:
+		tension -= 0.75 * delta
+		progress -= (0.03 + hard * 0.05) * delta
+	tension = maxf(tension, 0.0)
+	if surging and reeling:
+		shake = maxf(shake, 0.12)
+	if tension >= 1.0:
+		act = "idle"
+		main.sfx.play("snap")
+		main.hud.toast("SNAP! Ease off when it thrashes", 1)
+		main.ask("result", 0)
+	elif progress >= 1.0:
+		act = "idle"
+		main.ask("result", 1)
+	elif progress <= 0.0:
+		act = "idle"
+		main.hud.toast("It slipped away", 1)
+		main.ask("result", 0)
+
+
+## Messages from the host about this player's own line.
+func fish_event(kind: String, value: int) -> void:
+	match kind:
+		"waiting":
+			act = "waiting"
+		"bite":
+			act = "bite"
+			main.sfx.play("bite")
+		"fight":
+			act = "fight"
+			fish = value
+			tension = 0.25
+			progress = 0.25
+			surging = false
+			helpers = 0
+			_surge_t = 1.0
+		"help":
+			helpers = value
+		"tether":
+			act = "tether"
+			main.sfx.play("cast")
+		"fuse":
+			fuse = float(value)
+		"missed":
+			act = "idle"
+			main.hud.toast("Too slow, it got away", 1)
+		"idle":
+			# A late message must not interrupt a cast already being wound up.
+			if act != "charge":
+				act = "idle"
+
+
+func _looking_at_boss() -> bool:
+	if not main.boss_in_reach(global_position):
+		return false
+	var to: Vector3 = main.boss_anchor() - cam.global_position
+	return (-cam.global_transform.basis.z).angle_to(to) < (0.34 if main.phase == "vault" else (0.2 if main.undertow_week() else 0.38))
+
+
+## The friend nearest the middle of the screen, for throwing a line at.
+func _find_lock() -> int:
+	var from: Vector3 = cam.global_position
+	var look: Vector3 = -cam.global_transform.basis.z
+	var best: int = 0
+	var best_score: float = 99.0
+	for pid: int in main.players:
+		if pid == id:
+			continue
+		var other: Node3D = main.players[pid]
+		var to: Vector3 = other.global_position + Vector3(0, 1, 0) - from
+		if global_position.distance_to(other.global_position) > LOCK_RANGE:
+			continue
+		var angle: float = look.angle_to(to)
+		var urgent: bool = not main.bait_held_by(pid).is_empty()
+		if angle > (0.3 if urgent else 0.12):
+			continue
+		var score: float = angle - (1.0 if urgent else 0.0)
+		if score < best_score:
+			best_score = score
+			best = pid
+	return best
+
+
+# ------------------------------------------------------------------ animation
+
+func _animate(delta: float, held: bool, bait: Dictionary) -> void:
+	var moved: Vector3 = global_position - _last_pos
+	_last_pos = global_position
+	var pace: float = Vector2(moved.x, moved.z).length() / maxf(delta, 0.001)
+	if seated:
+		pace = 0.0
+	_walk_t += delta * pace * 1.7
+	var stride: float = clampf(pace / 6.0, 0.0, 1.0)
+	var swing: float = sin(_walk_t) * stride
+	var time: float = Time.get_ticks_msec() * 0.001
+	var ease_in: float = clampf(delta * 12.0, 0.0, 1.0)
+	var down: bool = is_on_floor() or not is_local
+	if down and not _was_down:
+		_squash = 0.22
+	_was_down = down
+	_squash = lerpf(_squash, 0.0, clampf(delta * 9.0, 0.0, 1.0))
+	var breathe: float = sin(time * 2.2 + id) * 0.012
+	_body.scale = Vector3(1.0 + _squash * 0.6, 1.0 - _squash + breathe, 1.0 + _squash * 0.6)
+	_body.position.y = absf(cos(_walk_t)) * 0.07 * stride
+	_leg_l.rotation.x = swing * 0.9
+	_leg_r.rotation.x = -swing * 0.9
+	if seated:
+		_leg_l.rotation.x = 1.3
+		_leg_r.rotation.x = 1.3
+	var lean: float = -0.12 * stride
+	if held:
+		var kick: float = sin(time * 18.0)
+		_arm_l.rotation.x = PI
+		_arm_r.rotation.x = PI
+		_leg_l.rotation.x = kick * 0.8
+		_leg_r.rotation.x = -kick * 0.8
+		lean = kick * (0.35 if int(bait.phase) == 4 else 0.08)
+	else:
+		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 1.15 if line_mode >= LINE_BITE else -swing * 0.9, ease_in)
+		_arm_r.rotation.x = 1.1
+		if line_mode == LINE_FIGHT or line_mode == LINE_BOSS or line_mode == LINE_FRIEND:
+			lean = 0.22 + sin(time * 9.0) * 0.05
+		if fainted:
+			lean = -1.5
+			_body.position.y = 0.3
+		elif main.vital(id, 1) < 20.0:
+			_body.rotation.z = sin(time * 45.0) * 0.02
+		else:
+			_body.rotation.z = 0.0
+	_body.rotation.x = lerpf(_body.rotation.x, lean, ease_in)
+	_rod.visible = not held and not fainted
+	var bend: float = -0.75 + sin(time * 1.6) * 0.02
+	if is_local and act == "charge":
+		bend = -0.75 + charge * 1.4
+	elif line_mode == LINE_FIGHT or line_mode == LINE_BOSS:
+		bend = -0.45 + sin(time * 40.0) * 0.06 * (3.0 if surging else 1.0)
+	_rod.rotation.x = lerpf(_rod.rotation.x, bend, ease_in)
+	_blink -= delta
+	if _blink < -0.12:
+		_blink = randf_range(1.5, 5.0)
+	for eye in _eyes:
+		eye.scale.y = 0.1 if _blink < 0.0 or fainted else (1.4 if held else 1.0)
+	_animate_water(delta, pace)
+	if _prize_t > 0.0:
+		_prize_t -= delta
+		if is_instance_valid(_prize):
+			_prize.rotation.y += delta * 3.5
+			_prize.position.y = 2.6 + sin(_prize_t * 4.0) * 0.1
+			if _prize_t <= 0.0:
+				_prize.queue_free()
+	var stats: Array = main.stats_of(id)
+	if stats.size() > 4:
+		var bag: int = stats[3]
+		_stick.albedo_color = main.rod_of(id)[7]
+		_name_tag.text = title if bag == 0 else "%s\n%d in bag" % [title, bag]
+		if fainted:
+			_name_tag.text = "%s\nPASSED OUT" % title
+		for i in _tails.size():
+			_tails[i].visible = i < int(stats[4])
+	if is_local:
+		shake = maxf(shake - delta * 0.9, 0.0)
+		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.25
+		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.25
+		var wide: float = 78.0 if pace > 7.5 else 72.0
+		cam.fov = lerpf(cam.fov, 64.0 if act == "fight" else wide, clampf(delta * 4.0, 0.0, 1.0))
+	_draw_line(time)
+
+
+func _animate_water(delta: float, pace: float) -> void:
+	var wet: bool = swimming()
+	if wet != _was_wet:
+		_was_wet = wet
+		if wet:
+			main.sfx.play("splash", randf_range(0.9, 1.1))
+			main.world.splash(global_position, 1.8)
+	_ripple_t -= delta
+	if _ripple_t <= 0.0:
+		_ripple_t = 0.45
+		if wet and pace > 0.5:
+			main.world.ripple(global_position, 1.3)
+		if line_mode == LINE_FIGHT:
+			main.world.splash(_line_pos, randf_range(0.5, 1.0))
+		elif line_mode == LINE_WAIT and randf() < 0.25:
+			main.world.ripple(_line_pos, 0.8)
+
+
+func _draw_line(time: float) -> void:
+	_line_mesh.clear_surfaces()
+	_bobber.visible = line_mode == LINE_WAIT or line_mode == LINE_BITE
+	if line_mode == LINE_NONE:
+		return
+	var from: Vector3 = _tip.global_position
+	var to: Vector3 = _line_pos
+	var sag: float = 0.0
+	match line_mode:
+		LINE_WAIT:
+			to.y = 0.08 + sin(time * 2.0) * 0.05
+			sag = 0.9
+		LINE_BITE:
+			to.y = -0.12 + sin(time * 30.0) * 0.18
+			sag = 0.15
+		LINE_FIGHT:
+			to += Vector3(sin(time * 3.1) * 1.3, 0, cos(time * 2.3) * 1.3)
+			to.y = -0.1
+		LINE_FRIEND:
+			if not main.players.has(_line_target):
+				return
+			to = main.players[_line_target].global_position + Vector3(0, 1.0, 0)
+		LINE_BOSS:
+			to = main.boss_anchor()
+	_bobber.global_position = to
+	var viewer: Camera3D = get_viewport().get_camera_3d()
+	if viewer == null:
+		return
+	var eye: Vector3 = viewer.global_position
+	var along: Vector3 = to - from
+	_line_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in 17:
+		var k: float = i / 16.0
+		var p: Vector3 = from.lerp(to, k)
+		p.y -= sin(k * PI) * sag
+		var away: float = p.distance_to(eye)
+		var side: Vector3 = along.cross(p - eye).normalized() * maxf(0.006, away * 0.0011)
+		_line_mesh.surface_add_vertex(p - side)
+		_line_mesh.surface_add_vertex(p + side)
+	_line_mesh.surface_end()

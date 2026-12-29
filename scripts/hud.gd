@@ -1,0 +1,867 @@
+extends CanvasLayer
+## Menus, the between-days shop, the fish journal and the in-game display.
+
+const Kit := preload("res://scripts/kit.gd")
+const Player := preload("res://scripts/player.gd")
+
+const INK: Color = Color(0.05, 0.09, 0.16, 0.86)
+const DEEP: Color = Color(0.09, 0.15, 0.25, 0.95)
+const CREAM: Color = Color(1.0, 0.95, 0.85)
+const SOFT: Color = Color(0.74, 0.82, 0.9)
+const CORAL: Color = Color(1.0, 0.46, 0.36)
+const TEAL: Color = Color(0.34, 0.86, 0.76)
+const GOLD: Color = Color(1.0, 0.79, 0.32)
+
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel."
+
+var main: Node3D
+var _paint: Control
+var _font: SystemFont
+var _menu: Control
+var _pause: Control
+var _end: Control
+var _log: Control
+var _note: Label
+var _name_edit: LineEdit
+var _addr_edit: LineEdit
+var _end_title: Label
+var _end_text: Label
+var _again: Button
+var _endless: Button
+var _log_grid: GridContainer
+var _toasts: Array = []  # [text, kind, seconds left]
+var _banner: Array = ["", "", 0.0]  # title, line below, seconds left
+var _shown_bank: float = 0.0
+var _box: StyleBoxFlat
+var _help: Control
+var _ink: float = 0.0
+var _jackpot_t: float = 0.0
+var _jackpot_sum: int = 0
+var _blots: Array[Vector3] = []
+var _end_pic: TextureRect
+var _pictures: Dictionary = {}
+var _catch: Array = [0, "", "", 0.0]  # fish, name, line below, seconds left
+
+
+func _ready() -> void:
+	_font = SystemFont.new()
+	_font.font_names = PackedStringArray(["Baloo 2", "Trebuchet MS", "Avenir Next", "Ubuntu", "Verdana", "sans-serif"])
+	_font.font_weight = 700
+	_box = StyleBoxFlat.new()
+	_box.bg_color = INK
+	_box.set_corner_radius_all(14)
+	_paint = Control.new()
+	_paint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_paint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_paint)
+	_paint.draw.connect(_on_draw)
+	_build_menu()
+	_build_end()
+	_build_log()
+	_build_pause()
+	_build_help()
+	show_menu("")
+
+
+func _process(delta: float) -> void:
+	for i in range(_toasts.size() - 1, -1, -1):
+		_toasts[i][2] -= delta
+		if _toasts[i][2] <= 0.0:
+			_toasts.remove_at(i)
+	_banner[2] = maxf(_banner[2] - delta, 0.0)
+	_catch[3] = maxf(_catch[3] - delta, 0.0)
+	_ink = maxf(_ink - delta, 0.0)
+	_jackpot_t = maxf(_jackpot_t - delta, 0.0)
+	if not main.crew.is_empty():
+		_shown_bank = lerpf(_shown_bank, float(main.crew.banked), clampf(delta * 5.0, 0.0, 1.0))
+	_paint.queue_redraw()
+
+
+## A picture from the art folder, or null if it isn't there.
+func _art(key: String) -> Texture2D:
+	if not _pictures.has(key):
+		_pictures[key] = Kit.art(key)
+	return _pictures[key]
+
+
+func _picture(parent: Node, key: String, size: Vector2, cover: bool) -> TextureRect:
+	var t: TextureRect = TextureRect.new()
+	t.texture = _art(key)
+	t.custom_minimum_size = size
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED if cover else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(t)
+	return t
+
+
+func show_catch(fish: int, title: String, below: String) -> void:
+	_catch = [fish, title, below, 3.5]
+
+
+func toast(text: String, kind: int) -> void:
+	_toasts.append([text, kind, 6.0])
+	if _toasts.size() > 4:
+		_toasts.remove_at(0)
+
+
+func announce(title: String, below: String, seconds: float) -> void:
+	if float(_banner[2]) < 0.5:
+		_banner = [title, below, seconds]
+
+
+func announce_day(day: int) -> void:
+	var row: Array = main.day_row()
+	_banner = ["Day %d   %s" % [day, row[0]], row[1], 5.0]
+
+
+func show_menu(message: String) -> void:
+	_menu.visible = true
+	_pause.visible = false
+	_end.visible = false
+	_log.visible = false
+	_help.visible = false
+	_note.text = message
+	_note.visible = message != ""
+	_toasts.clear()
+
+
+func show_pause(on: bool) -> void:
+	_pause.visible = on
+	_log.visible = false
+
+
+func enter_phase(phase: String) -> void:
+	_menu.visible = false
+	_pause.visible = false
+	_log.visible = false
+	_end.visible = phase == "won" or phase == "lost"
+	_shown_bank = 0.0
+	if _end.visible:
+		_fill_end(phase == "won")
+
+
+# ------------------------------------------------------------------ building blocks
+
+func _panel(width: float) -> Array:
+	var full: CenterContainer = CenterContainer.new()
+	full.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(full)
+	var card: PanelContainer = PanelContainer.new()
+	card.custom_minimum_size.x = width
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = Color(DEEP.r, DEEP.g, DEEP.b, 0.93)
+	sb.set_corner_radius_all(22)
+	sb.set_content_margin_all(28)
+	sb.border_width_top = 4
+	sb.border_color = GOLD
+	sb.shadow_color = Color(0, 0, 0, 0.4)
+	sb.shadow_size = 18
+	card.add_theme_stylebox_override("panel", sb)
+	full.add_child(card)
+	var col: VBoxContainer = VBoxContainer.new()
+	col.add_theme_constant_override("separation", 12)
+	card.add_child(col)
+	return [full, col]
+
+
+func _label(parent: Node, text: String, size: int, color: Color) -> Label:
+	var l: Label = Label.new()
+	l.text = text
+	l.add_theme_font_override("font", _font)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	parent.add_child(l)
+	return l
+
+
+func _button(parent: Node, text: String, color: Color, action: Callable) -> Button:
+	var b: Button = Button.new()
+	b.text = text
+	b.custom_minimum_size.y = 46
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_override("font", _font)
+	b.add_theme_font_size_override("font_size", 19)
+	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var sb: StyleBoxFlat = StyleBoxFlat.new()
+		sb.bg_color = color
+		if state == "hover":
+			sb.bg_color = color.lightened(0.18)
+		elif state == "disabled":
+			sb.bg_color = Color(0.2, 0.27, 0.37)
+		sb.set_corner_radius_all(12)
+		sb.set_content_margin_all(10)
+		if state == "focus":
+			sb.draw_center = false
+			sb.set_border_width_all(3)
+			sb.border_color = CREAM
+		b.add_theme_stylebox_override(state, sb)
+	for item: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(item, Color(0.06, 0.1, 0.18))
+	b.add_theme_color_override("font_disabled_color", SOFT)
+	b.pressed.connect(action)
+	parent.add_child(b)
+	return b
+
+
+func _edit(parent: Node, text: String, hint: String, limit: int) -> LineEdit:
+	var e: LineEdit = LineEdit.new()
+	e.text = text
+	e.placeholder_text = hint
+	e.max_length = limit
+	e.custom_minimum_size.y = 42
+	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	e.add_theme_font_override("font", _font)
+	e.add_theme_font_size_override("font_size", 18)
+	parent.add_child(e)
+	return e
+
+
+func _row(parent: Node) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+	return row
+
+
+# ------------------------------------------------------------------ panels
+
+func _build_menu() -> void:
+	# Title art fills the window, with the card over its quiet right-hand side.
+	_menu = Control.new()
+	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_menu)
+	_picture(_menu, "title", Vector2.ZERO, true).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var made: Array = _panel(560.0)
+	var holder: Control = made[0]
+	remove_child(holder)
+	_menu.add_child(holder)
+	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.set_anchor(SIDE_LEFT, 0.53, true)
+	var col: VBoxContainer = made[1]
+	col.add_theme_constant_override("separation", 9)
+	if _art("logo") != null:
+		_picture(col, "logo", Vector2(0, 128), false)
+	else:
+		_label(col, "The Sky Is Fishing", 42, CREAM)
+	_name_edit = _edit(col, "Angler", "Your name", 14)
+	var view: TextureRect = _picture(col, "map_0", Vector2(0, 150), true)
+	var picks: HBoxContainer = _row(col)
+	_map_button(picks, view)
+	_level_button(picks)
+	_button(col, "Play solo", GOLD, func() -> void: main.start_solo(_player_name()))
+	_button(col, "Host co-op (2 to 4 players)", CORAL, func() -> void: main.start_host(_player_name()))
+	var row: HBoxContainer = _row(col)
+	_addr_edit = _edit(row, "127.0.0.1", "Host's IP address", 64)
+	_button(row, "Join co-op", TEAL, func() -> void: main.start_join(_player_name(), _addr_edit.text.strip_edges()))
+	_note = _label(col, "", 16, GOLD)
+	var extras: HBoxContainer = _row(col)
+	_button(extras, "How to play", Color(0.55, 0.66, 0.78), func() -> void: _help.visible = true).custom_minimum_size.y = 36
+	_quality_button(extras)
+
+
+func _build_help() -> void:
+	var made: Array = _panel(660.0)
+	_help = made[0]
+	var col: VBoxContainer = made[1]
+	_label(col, "How to play", 34, CREAM)
+	_label(col, HOW_TO, 16, SOFT)
+	_button(col, "Got it", GOLD, func() -> void: _help.visible = false)
+	_help.visible = false
+
+
+func _map_button(parent: Node, view: TextureRect) -> void:
+	var b: Button = _button(parent, "", Color(0.55, 0.66, 0.78), func() -> void: pass)
+	var show_map: Callable = func() -> void:
+		b.text = "Map: %s" % Kit.MAPS[main.map_choice].name
+		b.tooltip_text = Kit.MAPS[main.map_choice].about
+		view.texture = _art("map_%d" % main.map_choice)
+	b.pressed.connect(func() -> void:
+		main.choose_map(main.map_choice + 1)
+		show_map.call()
+	)
+	b.visibility_changed.connect(show_map)
+	show_map.call()
+
+
+func _level_button(parent: Node) -> void:
+	var b: Button = _button(parent, "", Color(0.55, 0.66, 0.78), func() -> void: pass)
+	var show_level: Callable = func() -> void:
+		var row: Array = Kit.LEVELS[main.difficulty]
+		var best: int = main.best_day(main.difficulty)
+		b.text = "%s" % row[0]
+		if best > 0:
+			b.text += "  (best: day %d)" % best
+	b.pressed.connect(func() -> void:
+		main.difficulty = (main.difficulty + 1) % Kit.LEVELS.size()
+		show_level.call()
+	)
+	b.visibility_changed.connect(show_level)
+	show_level.call()
+
+
+func _quality_button(parent: Node) -> void:
+	var b: Button = _button(parent, "Graphics: high", Color(0.55, 0.66, 0.78), func() -> void: pass)
+	b.custom_minimum_size.y = 36
+	b.pressed.connect(func() -> void:
+		main.world.set_quality(not main.world.high_quality)
+		b.text = "Graphics: high" if main.world.high_quality else "Graphics: low (faster)"
+	)
+	b.visibility_changed.connect(func() -> void:
+		b.text = "Graphics: high" if main.world.high_quality else "Graphics: low (faster)"
+	)
+
+
+func _player_name() -> String:
+	var n: String = _name_edit.text.strip_edges()
+	return n if n != "" else "Angler"
+
+
+func _build_pause() -> void:
+	var made: Array = _panel(560.0)
+	_pause = made[0]
+	var col: VBoxContainer = made[1]
+	_label(col, "Paused", 34, CREAM)
+	_label(col, HOW_TO, 15, SOFT)
+	_button(col, "Back to the lake", GOLD, func() -> void: main.set_paused(false))
+	_quality_button(col)
+	_button(col, "Leave the run", CORAL, func() -> void: main.leave())
+	_pause.visible = false
+
+
+func _build_end() -> void:
+	var made: Array = _panel(620.0)
+	_end = made[0]
+	var col: VBoxContainer = made[1]
+	_end_pic = _picture(col, "week_1", Vector2(0, 190), true)
+	_end_title = _label(col, "", 38, CREAM)
+	_end_text = _label(col, "", 19, SOFT)
+	_again = _button(col, "New run", GOLD, func() -> void: main.srv_start_run())
+	_endless = _button(col, "Start week 2", TEAL, func() -> void: main.srv_endless())
+	_button(col, "Leave", CORAL, func() -> void: main.leave())
+	_end.visible = false
+
+
+func _fill_end(won: bool) -> void:
+	var deep: bool = main.undertow_week()
+	var week: int = main.lap() + 1
+	_end_title.text = ("You sank the Undertow!" if deep else "You caught the sky!") if won else "The last lantern went out"
+	# Winning shows what's waiting next.
+	_end_pic.visible = won
+	_end_pic.texture = _art("week_1" if deep else "week_2")
+	_endless.text = "Start week %d" % (week + 1)
+	var text: String = ("Week %d done. The lake goes still, and the clouds start to move.\n\n" if deep else "Week %d done. It hits the lake like a falling hill, and wakes something below.\n\n") % week if won else "You made it to day %d on %s. Your best is day %d.\n\n" % [int(main.crew.day), main.level_row()[0], main.best_day(int(main.crew.diff))]
+	for row: Array in main.roster.values():
+		text += "%s     banked %d     %d fish     %d rescues\n" % [row[0], row[2], row[6], row[5]]
+	_end_text.text = text.strip_edges()
+	_again.visible = main.hosting()
+	_endless.visible = won and main.hosting()
+
+
+func _build_log() -> void:
+	var made: Array = _panel(960.0)
+	_log = made[0]
+	var col: VBoxContainer = made[1]
+	_label(col, "Fish journal", 34, CREAM)
+	_log_grid = GridContainer.new()
+	_log_grid.columns = 6
+	_log_grid.add_theme_constant_override("h_separation", 14)
+	_log_grid.add_theme_constant_override("v_separation", 10)
+	col.add_child(_log_grid)
+	_label(col, "J closes this", 15, SOFT)
+	_log.visible = false
+
+
+func journal_open() -> bool:
+	return _log.visible
+
+
+func toggle_journal() -> void:
+	if _pause.visible or _end.visible:
+		return
+	_log.visible = not _log.visible
+	if not _log.visible:
+		return
+	for old in _log_grid.get_children():
+		old.queue_free()
+	for i in Kit.FISH.size():
+		var fish_name: String = Kit.FISH[i][0]
+		var known: bool = main.journal.has(fish_name)
+		var cell: VBoxContainer = VBoxContainer.new()
+		cell.custom_minimum_size.x = 138
+		cell.add_theme_constant_override("separation", 0)
+		_log_grid.add_child(cell)
+		var pic: TextureRect = _picture(cell, "fish_%d" % i, Vector2(138, 62), false)
+		var text: String = "? ? ?\n"
+		if known:
+			var seen: Array = main.journal[fish_name]
+			text = "%s\n%d caught, %.1f kg" % [fish_name, int(seen[0]), float(seen[1])]
+		else:
+			# Just a silhouette until it's been landed.
+			pic.modulate = Color(0.0, 0.0, 0.0, 0.45)
+		var words: Label = _label(cell, text, 13, CREAM if known else Color(0.45, 0.53, 0.63))
+		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+# ------------------------------------------------------------------ in-game display
+
+func _text(pos: Vector2, text: String, size: int, color: Color, centered: bool = false) -> void:
+	var at: Vector2 = pos
+	if centered:
+		at.x -= _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5
+	_paint.draw_string_outline(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 7, Color(0.03, 0.06, 0.12, 0.75 * color.a))
+	_paint.draw_string(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+func _plate(rect: Rect2, color: Color = INK) -> void:
+	_box.bg_color = color
+	_paint.draw_style_box(_box, rect)
+
+
+func _bar(pos: Vector2, size: Vector2, value: float, color: Color) -> void:
+	_plate(Rect2(pos - Vector2(4, 4), size + Vector2(8, 8)))
+	var w: float = size.x * clampf(value, 0.0, 1.0)
+	if w > 2.0:
+		_paint.draw_rect(Rect2(pos, Vector2(w, size.y)), color)
+		_paint.draw_rect(Rect2(pos, Vector2(w, size.y * 0.35)), Color(1, 1, 1, 0.22))
+
+
+func _on_draw() -> void:
+	if main == null or not (main.playing() or main.phase == "lobby" or main.phase == "shop" or main.phase == "vault") or main.crew.is_empty():
+		return
+	var me: Node3D = main.my_player()
+	if me == null or me.cam == null:
+		return
+	var view: Vector2 = _paint.size
+	var mid: Vector2 = view * 0.5
+	_draw_ink(view)
+	_draw_feelings(me, view)
+	_draw_top(mid)
+	_draw_crew()
+	_draw_banner(mid)
+	_draw_toasts(mid)
+	_draw_bag(me, view)
+	_draw_jobs(view)
+	_draw_vitals(me, view)
+	_draw_map(me, view)
+	_draw_catch(mid)
+	_draw_jackpot(view, mid)
+	if _log.visible:
+		return
+	_draw_action(me, view, mid)
+
+
+func _draw_top(mid: Vector2) -> void:
+	if main.phase == "lobby":
+		_plate(Rect2(mid.x - 300, 14, 600, 78))
+		_text(Vector2(mid.x, 46), "Friends join at  %s" % main.local_ip if main.hosting() else "Waiting for the host", 24, CREAM, true)
+		_text(Vector2(mid.x, 76), "%d of 4 here.  Enter sets off" % main.players.size() if main.hosting() else "Try a few casts while you wait", 17, GOLD, true)
+		return
+	var crew: Dictionary = main.crew
+	if main.phase == "shop":
+		var next: Array = main.day_row()
+		_plate(Rect2(mid.x - 330, 12, 660, 96))
+		_text(Vector2(mid.x, 42), "Market   next: day %d, %s" % [int(crew.day), next[0]], 24, CREAM, true)
+		_text(Vector2(mid.x, 67), next[1], 16, SOFT, true)
+		var waiting: String = "" if main.players.size() < 2 else "   (%d of %d ready)" % [int(crew.ready), main.players.size()]
+		_text(Vector2(mid.x, 95), "Enter when you're done shopping" + waiting, 17, TEAL, true)
+		return
+	var left: int = ceili(main.time_left)
+	var clock: String = "%d:%02d" % [left / 60, left % 60]
+	_plate(Rect2(mid.x - 230, 12, 460, 78))
+	_text(Vector2(mid.x - 212, 42), "Week %d   Day %d" % [main.lap() + 1, int(crew.day)], 18, SOFT)
+	_text(Vector2(mid.x, 44), clock, 30, CORAL if left <= 30 else CREAM, true)
+	for i in 3:
+		var at: Vector2 = Vector2(mid.x + 150 + i * 28, 35)
+		var lit: bool = i < int(crew.lanterns)
+		var lamp: Texture2D = _art("lantern_on" if lit else "lantern_off")
+		if lamp != null:
+			_paint.draw_texture_rect(lamp, Rect2(at - Vector2(15, 17), Vector2(30, 30)), false)
+		else:
+			_paint.draw_circle(at, 7.5, GOLD if lit else Color(0.22, 0.28, 0.36))
+	if main.phase == "vault":
+		_bar(Vector2(mid.x - 210, 60), Vector2(420, 16), float(crew.pig) / maxf(float(crew.pig_max), 1.0), Color(1.0, 0.56, 0.66))
+		_text(Vector2(mid.x, 74), main.boss_name(), 15, CREAM, true)
+		return
+	if main.phase == "boss":
+		_bar(Vector2(mid.x - 210, 60), Vector2(420, 16), float(crew.boss) / maxf(float(crew.boss_max), 1.0), CORAL)
+		_text(Vector2(mid.x, 74), main.boss_name(), 15, CREAM, true)
+		return
+	var quota: float = maxf(float(crew.quota), 1.0)
+	var done: bool = int(crew.banked) >= int(crew.quota)
+	_bar(Vector2(mid.x - 210, 60), Vector2(420, 16), _shown_bank / quota, TEAL if done else GOLD)
+	_text(Vector2(mid.x, 74), "%d / %d" % [int(crew.banked), int(crew.quota)], 15, CREAM, true)
+	if done and main.hosting():
+		_text(Vector2(mid.x, 114), "Enter ends the day early", 16, TEAL, true)
+
+
+func _draw_crew() -> void:
+	if main.roster.size() < 2:
+		return
+	var y: float = 24.0
+	for row: Array in main.roster.values():
+		_plate(Rect2(16, y, 214, 32))
+		_paint.draw_circle(Vector2(34, y + 16), 7.0, main.color_at(int(row[1])))
+		_text(Vector2(50, y + 22), "%s   %d" % [row[0], row[2]], 17, CREAM)
+		y += 38.0
+
+
+func _draw_banner(mid: Vector2) -> void:
+	var seconds: float = _banner[2]
+	if seconds <= 0.0:
+		return
+	var a: float = clampf(minf(seconds, 1.0), 0.0, 1.0)
+	_text(Vector2(mid.x, mid.y - 120), _banner[0], 46, Color(CREAM.r, CREAM.g, CREAM.b, a), true)
+	_text(Vector2(mid.x, mid.y - 84), _banner[1], 21, Color(GOLD.r, GOLD.g, GOLD.b, a), true)
+
+
+func _draw_toasts(mid: Vector2) -> void:
+	var y: float = 144.0
+	for t: Array in _toasts:
+		var tint: Color = [CREAM, CORAL, TEAL][int(t[1])]
+		tint.a = clampf(float(t[2]) * 2.0, 0.0, 1.0)
+		var pop: float = clampf((float(t[2]) - 5.8) * 5.0, 0.0, 1.0)
+		_text(Vector2(mid.x, y - pop * 10.0), t[0], 21 + int(pop * 5.0), tint, true)
+		y += 30.0
+
+
+func _draw_bag(me: Node3D, view: Vector2) -> void:
+	var row: Array = main.stats_of(me.id)
+	if row.size() < 5:
+		return
+	var bag: int = row[3]
+	_plate(Rect2(16, view.y - 92, 330, 76))
+	var purse: Texture2D = _art("coin")
+	if purse != null:
+		_paint.draw_texture_rect(purse, Rect2(236, view.y - 50, 26, 26), false)
+	_text(Vector2(266, view.y - 30), Kit.commas(int(main.crew.wallet)), 20 if int(main.crew.wallet) < 100000 else 15, GOLD)
+	_text(Vector2(34, view.y - 54), "Bag  %d" % bag, 28, GOLD if bag > 0 else CREAM)
+	_text(Vector2(190, view.y - 56), "%d fish" % int(row[4]), 17, SOFT)
+	_text(Vector2(34, view.y - 29), "Cooler, market or campfire" if bag > 0 else "Go catch something", 15, SOFT)
+	if me.fuse > 0.0:
+		_text(Vector2(364, view.y - 40), "FUSE %d" % ceili(me.fuse), 34, CORAL if fmod(me.fuse, 0.5) > 0.25 else GOLD)
+
+
+## Colour creeps over the screen when something is wrong.
+func _draw_feelings(me: Node3D, view: Vector2) -> void:
+	var all: Rect2 = Rect2(Vector2.ZERO, view)
+	var hp: float = main.vital(me.id, 2)
+	var warm: float = main.vital(me.id, 1)
+	if me.fainted:
+		_paint.draw_rect(all, Color(0.02, 0.02, 0.06, 0.72))
+		return
+	if warm < 25.0:
+		_paint.draw_rect(all, Color(0.55, 0.8, 1.0, (25.0 - warm) * 0.007))
+	if hp < 35.0:
+		var beat: float = 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.008)
+		_paint.draw_rect(all, Color(0.8, 0.05, 0.05, (35.0 - hp) * 0.007 * beat))
+
+
+func _draw_vitals(me: Node3D, view: Vector2) -> void:
+	if main.phase == "lobby":
+		return
+	var top: float = view.y - 206.0
+	_plate(Rect2(16, top, 330, 106))
+	var names: Array = ["Food", "Warmth", "Health"]
+	var icons: Array = ["food", "warm", "health"]
+	var tints: Array = [GOLD, Color(1.0, 0.56, 0.3), TEAL]
+	for i in 3:
+		var value: float = main.vital(me.id, i)
+		var low: bool = value < 25.0
+		var y: float = top + 24.0 + i * 23.0
+		var icon: Texture2D = _art(icons[i])
+		var left: float = 64.0
+		if icon != null:
+			_paint.draw_texture_rect(icon, Rect2(32, y - 18, 24, 24), false)
+		else:
+			left = 110.0
+			_text(Vector2(34, y), names[i], 15, CORAL if low else SOFT)
+		var tint: Color = CORAL if low and fmod(Time.get_ticks_msec() * 0.001, 0.6) < 0.3 else tints[i]
+		_paint.draw_rect(Rect2(left, y - 11, 328.0 - left, 11), Color(0.16, 0.22, 0.32))
+		_paint.draw_rect(Rect2(left, y - 11, (328.0 - left) * clampf(value / 100.0, 0.0, 1.0), 11), tint)
+	var burn: int = ceili(main.fire)
+	_text(Vector2(34, top + 95), "Campfire %d%%" % burn if burn > 0 else "Campfire is out!", 15, CORAL if burn < 20 else SOFT)
+	_text(Vector2(200, top + 95), "Driftwood %d / 3" % int(main.vital(me.id, 4)), 15, SOFT)
+
+
+## What E and R would do here, or an empty string.
+func _camp_hint(me: Node3D) -> String:
+	if main.phase == "lobby":
+		if me.seated:
+			return "WASD steers      E  hop out"
+		return "E  board the boat" if main.near_boat(me.global_position) >= 0 else ""
+	var fallen: int = main.near_fallen(me.id)
+	if fallen != 0:
+		return "Tap E to wake %s" % main.who(fallen)
+	if me.seated:
+		return "WASD steers      E  hop out      hold click to fish" if me.driving else "E  hop out      hold click to fish"
+	var lid: int = main.near_loot(me.global_position)
+	if lid != 0:
+		return ["E  open the crate", "E  eat the berries", "E  dig here"][int(main.loot[lid][0])]
+	if main.world.near_chest(me.global_position):
+		if main.crew.pig_done:
+			return "The chest is empty. Worth it."
+		if int(main.crew.scraps) >= 3 and main.phase == "day":
+			return "E  fit the scraps of map into the lid"
+		return "There's a map carved in the lid, with three pieces missing" if int(main.crew.scraps) == 0 else "The lid is missing %d more" % (3 - int(main.crew.scraps))
+	if main.world.near_shrine(me.global_position):
+		return "E  offer a fish to the stones"
+	if main.near_wood(me.global_position) != 0:
+		return "E  pick up driftwood"
+	var at: Vector3 = me.global_position
+	if not main.near_fire(at) and not main.world.near_brazier(at):
+		return "E  board the boat" if main.near_boat(at) >= 0 else ""
+	var parts: PackedStringArray = PackedStringArray()
+	if main.vital(me.id, 4) > 0.0 and main.near_fire(at):
+		parts.append("E  feed the fire")
+	var row: Array = main.stats_of(me.id)
+	if row.size() > 4 and int(row[4]) > 0 and main.cozy(at):
+		parts.append("R  cook a fish")
+	if parts.is_empty():
+		return "Warming up ..." if main.cozy(at) else "The fire is out. Find driftwood on the beach"
+	return "      ".join(parts)
+
+
+## The picture card for the fish you just landed.
+func _draw_catch(mid: Vector2) -> void:
+	var seconds: float = _catch[3]
+	var pic: Texture2D = _art("fish_%d" % int(_catch[0]))
+	if seconds <= 0.0 or pic == null:
+		return
+	# Slides in from the left, then out again.
+	var slide: float = clampf(minf(seconds, 3.5 - seconds) * 5.0, 0.0, 1.0)
+	var at: Vector2 = Vector2(-260.0 + 276.0 * smoothstep(0.0, 1.0, slide), mid.y - 96.0)
+	_plate(Rect2(at, Vector2(244, 184)))
+	_paint.draw_texture_rect(pic, Rect2(at + Vector2(26, 6), Vector2(192, 120)), false)
+	_text(at + Vector2(122, 146), _catch[1], 19, CREAM, true)
+	_text(at + Vector2(122, 170), _catch[2], 17, GOLD, true)
+
+
+## Round map, turned so that up is where the camera looks.
+func _draw_map(me: Node3D, view: Vector2) -> void:
+	if main.phase == "vault":
+		return
+	var mid: Vector2 = Vector2(view.x - 96.0, view.y - 96.0)
+	var size: float = 78.0
+	_paint.draw_circle(mid, size + 5.0, INK)
+	_paint.draw_arc(mid, size + 5.0, 0.0, TAU, 64, Color(GOLD.r, GOLD.g, GOLD.b, 0.7), 2.0, true)
+	var turn: float = me.cam.global_rotation.y
+	var here: Vector3 = me.global_position
+	_blip(mid, size, here, turn, Vector3.ZERO, 7.0, GOLD, "Home")
+	for isle in main.world.isles:
+		var tints: Array = [Color(0.85, 0.65, 0.42), Color(0.5, 0.85, 0.45), Color(0.35, 0.75, 1.0), Color(1.0, 0.6, 0.55), Color(0.45, 1.0, 0.8), Color(1.0, 0.85, 0.35)]
+		_blip(mid, size, here, turn, isle.pos, 6.0, tints[int(isle.kind) - 1], isle.name)
+	if main.undertow_up():
+		_blip(mid, size, here, turn, main.undertow_spot(), 8.0, CORAL, "The Undertow")
+	for b: Dictionary in main.boats:
+		_blip(mid, size, here, turn, b.pos, 3.5, CREAM, "")
+	for pid: int in main.players:
+		if pid != me.id:
+			_blip(mid, size, here, turn, main.players[pid].global_position, 4.0, main.color_at(int(main.stats_of(pid)[1])), "")
+	_paint.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -7), mid + Vector2(5, 6), mid + Vector2(-5, 6)]), CREAM)
+
+
+func _blip(mid: Vector2, size: float, here: Vector3, turn: float, there: Vector3, r: float, tint: Color, words: String) -> void:
+	var off: Vector2 = Vector2(there.x - here.x, there.z - here.z).rotated(turn)
+	var away: float = off.length()
+	var at: Vector2 = off / 100.0 * size
+	if at.length() > size:
+		at = at.normalized() * size
+	_paint.draw_circle(mid + at, r, tint)
+	# Name whatever you're facing.
+	if words != "" and away > 24.0 and off.y < 0.0 and absf(off.x) < away * 0.26:
+		_text(mid + Vector2(0, -size - 14.0), "%s  %d m" % [words, int(away)], 15, tint, true)
+
+
+func _draw_jobs(view: Vector2) -> void:
+	if main.phase != "day":
+		return
+	var y: float = 16.0
+	for job: Array in main.crew.jobs:
+		var need: int = job[2]
+		var have: int = mini(int(job[1]), need)
+		var done: bool = have >= need
+		_plate(Rect2(view.x - 326, y, 310, 56))
+		_text(Vector2(view.x - 310, y + 23), str(Kit.JOBS[job[0]][0]) % need, 16, TEAL if done else CREAM)
+		_text(Vector2(view.x - 310, y + 45), "done" if done else "%d / %d" % [have, need], 15, TEAL if done else SOFT)
+		_text(Vector2(view.x - 72, y + 45), "+%d" % int(job[3]), 16, GOLD)
+		y += 64.0
+
+
+## Threats that need an answer right now.
+func _draw_danger(me: Node3D, mid: Vector2) -> void:
+	if main.phase == "vault":
+		var out: float = Vector2(me.global_position.x, me.global_position.z).length()
+		for wave in main.world.piggy.waves:
+			var gap: float = out - float(wave.radius)
+			if gap > 0.0 and gap < 5.0:
+				_text(mid + Vector2(0, -150), "JUMP!" if gap < 2.0 else "Shockwave ...", 40 if gap < 2.0 else 24, CORAL if gap < 2.0 else GOLD, true)
+		return
+	if me.gull > 0.0:
+		var now: bool = me.gull < 0.45
+		_paint.draw_arc(mid + Vector2(0, -150), 26.0, 0.0, TAU, 40, CREAM, 3.0, true)
+		_paint.draw_arc(mid + Vector2(0, -150), 26.0 + me.gull * 34.0, 0.0, TAU, 48, CORAL if now else GOLD, 4.0, true)
+		_text(mid + Vector2(0, -196 if now else -192), "SPACE!" if now else "Thief gull! Press Space as the ring closes", 34 if now else 20, CORAL if now else GOLD, true)
+	if not main.world.shark.visible:
+		return
+	var fin: Vector3 = main.world.shark.global_position
+	if me.swimming():
+		if fin.distance_to(me.global_position) < 16.0:
+			_text(mid + Vector2(0, 100), "SHARK! Get out of the water!", 28, CORAL, true)
+	elif me.act == "fight" and me.line_mode == Player.LINE_FIGHT:
+		var gap: float = fin.distance_to(me.bait_spot())
+		if gap < 14.0:
+			_text(mid + Vector2(0, 100), "Shark after your catch!  %d m" % int(gap), 26, CORAL, true)
+
+
+func _draw_action(me: Node3D, view: Vector2, mid: Vector2) -> void:
+	if me.fainted:
+		_text(mid, "You passed out", 44, CREAM, true)
+		var left: int = ceili(main.vital(me.id, 3))
+		_text(mid + Vector2(0, 40), "Nobody is coming" if main.players.size() < 2 else "A friend can wake you: %d" % left, 22, CORAL, true)
+		return
+	_draw_danger(me, mid)
+	var low: Vector2 = Vector2(mid.x, view.y - 130.0)
+	var bait: Dictionary = main.bait_held_by(me.id)
+	if not bait.is_empty():
+		_text(Vector2(mid.x, mid.y - 90), "+%d" % int(bait.value), 54, GOLD, true)
+		if int(bait.phase) == 4:
+			_text(low, "MASH SPACE!", 36, CORAL, true)
+			_bar(low + Vector2(-150, 14), Vector2(300, 18), bait.mash, TEAL)
+			_bar(low + Vector2(-150, 48), Vector2(300, 8), me.global_position.y / 25.0, CORAL)
+			_text(low + Vector2(0, 82), "how close you are to its mouth", 14, CREAM, true)
+		else:
+			_text(low, "SPACE lets go", 28, CORAL if int(bait.phase) == 3 else CREAM, true)
+		return
+	_paint.draw_circle(mid, 3.0, CREAM)
+	if me.lock_id != 0 and (me.act == "idle" or me.act == "charge"):
+		_draw_lock(me, mid)
+	elif me.aiming_boss and me.act == "idle":
+		_paint.draw_arc(mid, 26.0, 0.0, TAU, 40, CORAL, 3.0, true)
+		_text(mid + Vector2(0, 58), "Click to hook it", 24, CORAL, true)
+	match me.act:
+		"charge":
+			_bar(low + Vector2(-120, 0), Vector2(240, 14), me.charge, TEAL if me.can_land else CORAL)
+		"waiting":
+			_text(low, "Wait for it ...   (click to reel in)", 18, CREAM, true)
+		"bite":
+			_text(low, "BITE!  CLICK!", 48, GOLD, true)
+		"tether":
+			_text(low, "Holding their line   (F lets go)", 24, TEAL, true)
+		"fight":
+			_draw_fight(me, low)
+		"idle":
+			if _draw_ware(me, low):
+				pass
+			elif main.playing() and main.bait_near(me.global_position):
+				_text(low, "E  grab the free prize (what could go wrong?)", 24, GOLD, true)
+			elif me.swimming():
+				_text(low, "You can't cast while swimming. Space hops out.", 18, CREAM, true)
+			elif _camp_hint(me) != "":
+				_text(low, _camp_hint(me), 24, GOLD, true)
+			elif (main.phase == "boss" or main.phase == "vault") and not me.aiming_boss:
+				_text(low, _boss_hint(me), 20, CREAM, true)
+
+
+## The card for whatever is on the counter in front of you.
+func _draw_ware(me: Node3D, low: Vector2) -> bool:
+	var index: int = main.near_ware(me.global_position)
+	if index < 0 or me.seated:
+		return false
+	var info: Array = main.ware_info(index, me.id)
+	var at: Vector2 = low + Vector2(-240, -44)
+	_plate(Rect2(at, Vector2(480, 108)), DEEP)
+	var pic: Texture2D = _art(info[3])
+	if pic != null:
+		var box: Vector2 = Vector2(84, 84)
+		var size: Vector2 = pic.get_size()
+		size *= minf(box.x / size.x, box.y / size.y)
+		_paint.draw_texture_rect(pic, Rect2(at + Vector2(14, 12) + (box - size) * 0.5, size), false)
+	_text(at + Vector2(114, 34), info[0], 23, CREAM)
+	_text(at + Vector2(114, 60), info[1], 16, SOFT)
+	_text(at + Vector2(114, 90), info[2], 19, GOLD if info[4] else CORAL)
+	return true
+
+
+func _boss_hint(me: Node3D) -> String:
+	if main.phase == "vault":
+		return "Hook the coin slot on his back. Jump his shockwaves." if int(main.crew.pig) > 0 else ""
+	if not main.undertow_week():
+		return "Look up. Aim at the beast and click."
+	if not main.undertow_up():
+		return "It's under. Watch the water ..."
+	return "Aim at the Undertow and click." if main.boss_in_reach(me.global_position) else "Too far. Take a boat or a dock closer."
+
+
+## A million coins deserves a moment.
+func jackpot(sum: int) -> void:
+	_jackpot_sum = sum
+	_jackpot_t = 10.0
+
+
+func _draw_jackpot(view: Vector2, mid: Vector2) -> void:
+	if _jackpot_t <= 0.0:
+		return
+	var age: float = 10.0 - _jackpot_t
+	var fade: float = clampf(minf(age * 2.0, _jackpot_t), 0.0, 1.0)
+	_paint.draw_rect(Rect2(Vector2.ZERO, view), Color(0.12, 0.05, 0.02, 0.45 * fade))
+	var pic: Texture2D = _art("oinkbeard")
+	if pic != null:
+		var tall: float = 330.0
+		var wide: float = tall * pic.get_width() / pic.get_height()
+		_paint.draw_texture_rect(pic, Rect2(mid.x - wide * 0.5, mid.y - 310.0, wide, tall), false, Color(1, 1, 1, fade))
+	var count: int = int(_jackpot_sum * smoothstep(0.3, 4.0, age))
+	_text(Vector2(mid.x, mid.y + 90), "+ " + Kit.commas(count), 92 + int(sin(age * 9.0) * 4.0), Color(GOLD.r, GOLD.g, GOLD.b, fade), true)
+	_text(Vector2(mid.x, mid.y + 136), "An absurd amount of money", 28, Color(CREAM.r, CREAM.g, CREAM.b, fade), true)
+
+
+## Ink on the lens after a hit on the Undertow.
+func splat() -> void:
+	_ink = 3.2
+	_blots.clear()
+	for i in 9:
+		_blots.append(Vector3(randf_range(0.08, 0.92), randf_range(0.12, 0.88), randf_range(0.07, 0.17)))
+
+
+func _draw_ink(view: Vector2) -> void:
+	if _ink <= 0.0:
+		return
+	var shade: Color = Color(0.03, 0.02, 0.07, clampf(_ink * 0.6, 0.0, 0.93))
+	for b in _blots:
+		var at: Vector2 = Vector2(b.x, b.y) * view
+		var r: float = b.z * view.y
+		_paint.draw_circle(at, r, shade)
+		# Drips run down as it clears.
+		_paint.draw_rect(Rect2(at.x - r * 0.18, at.y, r * 0.36, r * (1.2 + (3.2 - _ink) * 0.7)), shade)
+		_paint.draw_circle(at + Vector2(r * 1.1, -r * 0.5), r * 0.3, shade)
+
+
+func _draw_lock(me: Node3D, mid: Vector2) -> void:
+	var friend: Node3D = main.players.get(me.lock_id)
+	if friend == null:
+		return
+	var words: String = "F  yank %s"
+	var tint: Color = CREAM
+	if not main.bait_held_by(me.lock_id).is_empty():
+		words = "F  save %s!"
+		tint = CORAL
+	elif friend.line_mode == Player.LINE_FIGHT or friend.line_mode == Player.LINE_BOSS:
+		words = "F  help %s reel"
+		tint = TEAL
+	_paint.draw_arc(mid, 18.0, 0.0, TAU, 32, tint, 2.5, true)
+	_text(mid + Vector2(0, 44), words % main.who(me.lock_id), 17 if tint == CREAM else 24, tint, true)
+
+
+func _draw_fight(me: Node3D, low: Vector2) -> void:
+	var tight: float = me.tension
+	var shake: Vector2 = Vector2.ZERO
+	if me.surging:
+		shake = Vector2(randf_range(-3, 3), randf_range(-3, 3))
+	_plate(Rect2(low + Vector2(-260, -60), Vector2(520, 124)))
+	_text(low + Vector2(0, -26) + shake, "THRASHING, EASE OFF!" if me.surging else "Hold to reel", 26, CORAL if me.surging else CREAM, true)
+	_text(low + Vector2(-240, 13), "Line", 16, SOFT)
+	_bar(low + Vector2(-180, -4) + shake, Vector2(410, 22), tight, TEAL.lerp(CORAL, clampf(tight * 1.3 - 0.3, 0.0, 1.0)))
+	_text(low + Vector2(-240, 47), "Catch", 16, SOFT)
+	_bar(low + Vector2(-180, 34), Vector2(410, 14), me.progress, GOLD)
+	if me.helpers > 0:
+		_text(low + Vector2(0, -72), "%d friend%s pulling with you" % [me.helpers, "" if me.helpers == 1 else "s"], 18, TEAL, true)

@@ -1,0 +1,121 @@
+# The Sky Is Fishing
+
+A 3D fishing run for one player or a co-op crew of 2 to 4. Needs Godot 4.3 or newer.
+
+## Start
+1. In Godot's Project Manager choose **Import**, pick `project.godot`, then press **F5**.
+2. **Play solo**, or **Host co-op** and press **Enter** when everyone is in.
+3. Friends type the host's IP address and press **Join co-op**. Everyone needs the same copy of the project.
+
+Same house: use the address on the host's screen and allow Godot through the firewall.
+Over the internet: forward **UDP 7777** to the host, or put everyone on a VPN such as Tailscale.
+Testing alone: Debug > Customize Run Instances, 2 instances, join 127.0.0.1.
+Slow computer: press Escape and switch Graphics to low.
+
+## The run
+| Day | Weather | What changes |
+|---|---|---|
+| 1 | Golden Evening | Calm start |
+| 2 | Ghost Fog | Fog Ghosts |
+| 3 | Thunderhead | Fast bites, Volt Eels, lightning circles |
+| 4 | Red Moon | Blood Snappers, richer sky prizes, falling hooks |
+| 5 | The Big One | Hook the beast itself and drag it down |
+
+- Bank enough fish at the red cooler before time runs out. Unbanked fish are lost at the end of the day.
+- Miss a quota and a lantern goes out. Three lost lanterns end the run.
+- Coins and everything they buy are shared by the crew.
+- Bubbling water has rarer fish and faster bites.
+- Fusefish are valuable, but bank or sell them within 30 seconds.
+- Sky prizes grow while you hold on. Yellow line: let go. Red line: you're hooked.
+
+## Week 2: the Undertow
+Win on day 5 and day 6 starts week 2. You get a lantern back, quotas go up, and something wakes under the lake.
+
+- From day 6 the Undertow surfaces for part of each day. Stay clear of its tentacles, or get within 46 metres, aim and click to hook it.
+- Each time you beat it back you earn 60 coins, and it starts day 10 one hit weaker, up to four.
+- On day 10 it comes for good. It surfaces in a new spot every 32 seconds, squirts ink when hurt, and at half health opens a whirlpool that drags boats in.
+- After that the weeks keep going, with the two bosses taking turns.
+
+## What to do with a fish
+- **Red cooler:** counts toward the day's quota.
+- **Fish Market:** pays coins. The rate changes daily, and the wanted fish pays double.
+- **Campfire:** press **R** to eat one.
+
+When the day ends, whatever is still in your bag can be sold during the market, but it spoils when the next day starts.
+
+## Stores
+Five stores with shopkeepers stand around the home island. Walk up to something on a counter and press **E**. They're open all day, and between days there's an untimed market. Press **Enter** when you're done.
+
+| Store | Sells |
+|---|---|
+| Fish Market | Buys your fish |
+| Lures & Bait | Five lures. Everyone in the crew can use the ones you own, one at a time each |
+| Rod Shop | Four rods, plus line and reel upgrades |
+| Boatyard | Five boats and a motor upgrade |
+| Outfitter | Coat, boots, knife, lunch box, fire pit, hot chowder and firewood |
+
+## Boats
+Press **E** beside a boat to board. The first person aboard drives with **WASD**. Everyone aboard can fish, but the driver can't steer while fishing. **E** hops out, and Space ducks a gull.
+
+| Boat | Price | Good for |
+|---|---|---|
+| Old Dinghy | free | Four seats |
+| Swan Boat | 80 | The shark leaves your line alone |
+| Red Rocket | 130 | Speed |
+| The Stout Trawler | 170 | Staying warm, rarer fish, four seats |
+| Hovercraft | 220 | Driving right onto beaches |
+| The Gilded Hog | 500,000 | Showing off |
+
+## Maps
+Pick one on the start screen: **Lantern Isle**, **Frostbite Bay** (colder) or **Coral Lagoon** (hungrier). In co-op the host's choice counts. Each has six places to sail to:
+
+- **Wreck:** crates of coins and driftwood
+- **Grove:** berries and a brazier that never goes out
+- **Deep water:** the rarest fish
+- **Hot spring:** warms and heals you
+- **Shrine:** give it a fish for a blessing, twice a day
+- **Treasure beach:** dig where X marks the spot
+
+Each place has fish found nowhere else. The round map turns with your camera and names what you're facing.
+
+## Staying alive
+- **Food** drops all day. Press **R** at the campfire to eat one fish from your bag. Bigger fish fill you more, but you can't bank what you eat.
+- **Warmth** drops with the weather, fastest in the storm and in the water. Stand by the campfire to recover.
+- **Health** falls when you're starving or frozen, or when the shark, lightning, a Fusefish or the sky hurts you. It comes back while you're fed and warm.
+- **The campfire** burns down, faster in rain. Pick up driftwood on the beach with **E** (carry up to three) and press **E** at the fire.
+- **Passing out:** a friend has 25 seconds to reach you and tap **E** five times. Otherwise, or alone, you lose your bag and a lantern.
+- Hungry anglers can't run. Cold hands strain the line.
+
+## Challenges
+- **Bounties:** two each day, shown top right, paying extra coins.
+- **Thief gulls** (from day 2): carry three or more fish and one may dive at your bag. Jump as the ring closes.
+- **The shark** (from day 2): eats fish off your line if you reel too slowly, and bites swimmers.
+- **Furious finale:** at half health the beast sends lightning and hooks together.
+- **Difficulty:** Easy, Normal or Nightmare on the start screen. Nightmare has one lantern and threats from day 1. In co-op the host's choice counts.
+
+## Artwork
+All 2D art is in `art/` as PNG files: title picture, logo, icon, startup picture, one picture per fish (`fish_0` is the first row of the `FISH` table, and so on), shop pictures (`up_...`, `rod_...`, `lure_...`, `boat_...`), status icons and map pictures. To replace one, save your own picture under the same name.
+
+## Pacing
+Days last five minutes. To speed things up or slow them down, change `DAY_TIME`, `BOSS_TIME` and `CALM` at the top of `scripts/game.gd`. Fights run at 0.8 speed, set at the top of `_fight` in `scripts/player.gd`.
+
+## SPOILER: the secret level
+- Three scraps of map are hidden in a run. The first hole you dig on the treasure beach each day has one, and wreck crates sometimes do.
+- With all three, press **E** at the open chest on the treasure beach. The day's clock stops while you're gone.
+- Captain Oinkbeard guards the vault. Aim at the coin slot on his back, click and reel. Jump his shockwaves and dodge the giant coins.
+- Each crack pays 2,500 coins. Breaking him pays 1,000,000.
+- If he wins, he takes one scrap back. He can be broken once per run.
+- To test it quickly, enter the name **Oink** on the start screen. The run begins with all three scraps, and you still have to sail to the chest.
+
+## Where to change things
+- Maps, their colours and where the islands sit: `MAPS` in `scripts/kit.gd`
+- Boat handling: `drive` in `scripts/game.gd`
+- Survival: `CHILL` in `scripts/kit.gd`, `HUNGER` and friends at the top of `scripts/game.gd`
+- Bounties and difficulty: `JOBS` and `LEVELS` in `scripts/kit.gd`
+- Fish, upgrades, quotas, rods, lures, boats and stores: tables at the top of `scripts/kit.gd`
+- Day length, lanterns, crew size: top of `scripts/game.gd`
+- Reeling difficulty: `_fight` in `scripts/player.gd`
+- Colours and weather for each day: `LOOKS` in `scripts/world.gd`
+- Water, sky, grass, leaves and clouds: `shaders/`
+
+The host decides catches, prizes and money. Each player's own game runs their movement and reeling, which is fine among friends but not cheat-proof.

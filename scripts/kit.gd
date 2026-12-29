@@ -1,0 +1,447 @@
+extends RefCounted
+## Mesh and particle helpers, plus the game's tables: fish, upgrades and days.
+
+const BOSS_FISH: int = 99
+const FUSEFISH: int = 9
+
+## name, value, difficulty, colour, stripe colour, length, weight near shore, weight far out, shape, typical kg, only on day (0 = any),
+## only on map (-1 = any), only in area (0 = any, otherwise the isle kind below)
+## shapes: 0 fish, 1 boot, 2 puffer, 3 eel, 4 ray
+const FISH: Array = [
+	["Soggy Boot", 1, 0.2, Color(0.36, 0.26, 0.2), Color(0.3, 0.2, 0.15), 0.8, 9.0, 4.0, 1, 0.9, 0, -1, 0],
+	["Pond Minnow", 5, 0.3, Color(0.6, 0.78, 0.86), Color(0.4, 0.58, 0.7), 0.55, 38.0, 8.0, 0, 0.1, 0, -1, 0],
+	["Sunny Gill", 8, 0.42, Color(1.0, 0.72, 0.2), Color(0.95, 0.45, 0.2), 0.7, 30.0, 14.0, 0, 0.4, 0, -1, 0],
+	["Pinstripe Perch", 11, 0.5, Color(0.5, 0.75, 0.45), Color(0.12, 0.3, 0.22), 0.85, 20.0, 18.0, 0, 0.8, 0, -1, 0],
+	["Grumpy Bass", 15, 0.62, Color(0.36, 0.55, 0.32), Color(0.2, 0.34, 0.22), 1.1, 12.0, 20.0, 0, 2.4, 0, -1, 0],
+	["Butter Ray", 19, 0.7, Color(0.98, 0.86, 0.5), Color(0.85, 0.6, 0.3), 1.2, 6.0, 16.0, 4, 3.5, 0, -1, 0],
+	["Ember Carp", 24, 0.8, Color(1.0, 0.4, 0.2), Color(1.0, 0.85, 0.75), 1.25, 4.0, 16.0, 0, 4.2, 0, -1, 0],
+	["Noodle Eel", 28, 0.9, Color(0.35, 0.4, 0.62), Color(0.9, 0.75, 0.4), 1.5, 2.0, 11.0, 3, 2.2, 0, -1, 0],
+	["Moon Koi", 40, 1.0, Color(0.92, 0.9, 1.0), Color(0.55, 0.45, 0.95), 1.35, 1.0, 9.0, 0, 5.5, 0, -1, 0],
+	["Fusefish", 60, 0.6, Color(0.95, 0.3, 0.28), Color(0.25, 0.1, 0.12), 1.0, 2.0, 7.0, 2, 1.5, 0, -1, 0],
+	["Fog Ghost", 34, 0.75, Color(0.82, 0.95, 0.95), Color(0.6, 0.8, 0.85), 1.2, 9.0, 16.0, 0, 1.1, 2, -1, 0],
+	["Volt Eel", 38, 0.95, Color(0.95, 0.95, 0.35), Color(0.2, 0.35, 0.75), 1.6, 8.0, 16.0, 3, 3.0, 3, -1, 0],
+	["Blood Snapper", 46, 1.0, Color(0.75, 0.1, 0.16), Color(0.2, 0.03, 0.08), 1.4, 8.0, 16.0, 0, 6.0, 4, -1, 0],
+	["Glass Sturgeon", 62, 1.12, Color(0.6, 0.95, 0.95), Color(0.3, 0.65, 0.8), 1.8, 0.0, 5.0, 0, 14.0, 0, -1, 0],
+	["The Mayor", 90, 1.22, Color(0.95, 0.78, 0.28), Color(0.55, 0.32, 0.12), 2.0, 0.0, 3.0, 0, 21.0, 0, -1, 0],
+	["Lantern Trout", 26, 0.75, Color(0.95, 0.6, 0.25), Color(1.0, 0.9, 0.5), 1.15, 4.0, 14.0, 0, 2.8, 0, 0, 0],
+	["Frost Pike", 27, 0.8, Color(0.6, 0.82, 0.98), Color(0.95, 0.98, 1.0), 1.35, 4.0, 14.0, 0, 4.0, 0, 1, 0],
+	["Disco Ray", 27, 0.78, Color(0.95, 0.4, 0.8), Color(0.3, 0.9, 0.95), 1.2, 4.0, 14.0, 4, 3.2, 0, 2, 0],
+	["Wreck Grouper", 38, 0.9, Color(0.5, 0.4, 0.3), Color(0.8, 0.66, 0.4), 1.6, 26.0, 26.0, 0, 9.0, 0, -1, 1],
+	["Berry Bream", 22, 0.6, Color(0.75, 0.25, 0.5), Color(0.98, 0.7, 0.8), 1.0, 26.0, 20.0, 0, 1.4, 0, -1, 2],
+	["Trench Lurker", 58, 1.05, Color(0.16, 0.14, 0.3), Color(0.3, 0.95, 0.85), 1.7, 16.0, 22.0, 3, 11.0, 0, -1, 3],
+	["Old Coin-Eye", 120, 1.2, Color(0.3, 0.45, 0.5), Color(1.0, 0.82, 0.3), 2.2, 1.0, 5.0, 0, 34.0, 0, -1, 3],
+	["Spring Salmon", 30, 0.72, Color(1.0, 0.55, 0.5), Color(0.95, 0.85, 0.8), 1.25, 24.0, 22.0, 0, 4.5, 0, -1, 4],
+	["Idol Fish", 44, 0.88, Color(0.3, 0.72, 0.6), Color(1.0, 0.82, 0.35), 1.2, 22.0, 22.0, 0, 5.0, 0, -1, 5],
+	["Pirate Perch", 36, 0.8, Color(0.45, 0.35, 0.6), Color(0.9, 0.3, 0.3), 1.15, 24.0, 22.0, 0, 3.6, 0, -1, 6],
+]
+
+## key: [name, what it does, first price, highest level]
+const UPGRADES: Dictionary = {
+	"line": ["Braided Line", "Line strains 12% slower", 50, 3],
+	"reel": ["Brass Reel", "Reel in 15% faster", 50, 3],
+	"knife": ["Pocket Knife", "Cut free of the sky faster", 40, 2],
+	"boots": ["Quick Boots", "Move 10% faster", 35, 2],
+	"coat": ["Oilskin Coat", "Lose warmth 25% slower", 40, 2],
+	"lunch": ["Lunch Box", "Get hungry 20% slower", 40, 2],
+	"motor": ["Outboard Motor", "Boats go 20% faster", 45, 2],
+	"pit": ["Stone Fire Pit", "The fire burns 25% slower", 35, 2],
+}
+
+## key: [text, amount needed, pay, first day, grows with crew size]
+const JOBS: Dictionary = {
+	"count": ["Catch %d fish", 10, 25, 1, true],
+	"kinds": ["Catch %d different kinds", 5, 30, 1, false],
+	"bubbles": ["Catch %d from bubbling water", 3, 30, 1, true],
+	"haul": ["Bank %d in one go", 50, 30, 1, false],
+	"greedy": ["Ride a sky prize up to %d", 65, 35, 1, false],
+	"huge": ["Land %d huge fish", 2, 35, 2, true],
+	"prime": ["Catch %d worth 25 or more", 3, 40, 2, true],
+	"gulls": ["Dodge %d thief gulls", 2, 30, 2, false],
+	"visit": ["Visit %d far-off places", 3, 35, 1, false],
+	"dig": ["Dig up %d treasures", 3, 30, 1, true],
+	"sell": ["Sell a bag worth %d", 60, 25, 1, false],
+	"salvage": ["Open %d crates at the wreck", 3, 25, 1, true],
+	"abyss": ["Catch %d fish in the deep", 3, 40, 2, true],
+	"cook": ["Cook %d meals", 2, 20, 1, true],
+	"fuel": ["Feed the fire %d times", 3, 20, 1, true],
+	"strikes": ["Dodge %d strikes from above", 4, 40, 3, true],
+}
+
+## name, quota, time between strikes, lanterns, line strain, how harsh survival is
+const LEVELS: Array = [
+	["Easy", 0.75, 1.4, 3, 0.88, 0.65],
+	["Normal", 1.0, 1.0, 3, 1.0, 1.0],
+	["Nightmare", 1.3, 0.7, 1, 1.12, 1.3],
+]
+
+## isles: [name, kind, direction in radians, distance]. Kinds: 1 wreck, 2 grove, 3 deep water,
+## 4 hot spring, 5 shrine, 6 treasure beach.
+## tint pulls every day's sky and water toward this map's own colours.
+const MAPS: Array = [
+	{
+		"name": "Lantern Isle", "about": "Pine woods and calm water",
+		"isles": [["The Broken Gull", 1, 0.75, 74.0], ["Bramble Rock", 2, 2.5, 80.0], ["The Deep", 3, 4.3, 92.0], ["Kettle Springs", 4, 1.65, 62.0], ["Owl Stones", 5, 3.4, 60.0], ["Cutlass Cay", 6, 5.4, 66.0]],
+		"sand": Color(0.92, 0.79, 0.56), "grass": Color(0.3, 0.47, 0.2), "root": Color(0.16, 0.36, 0.16), "tip": Color(0.62, 0.82, 0.32),
+		"leaves": [Color(0.2, 0.42, 0.27), Color(0.27, 0.5, 0.27), Color(0.4, 0.55, 0.22), Color(0.85, 0.5, 0.22)],
+		"rock": Color(0.42, 0.41, 0.44), "tint": Color(1, 1, 1), "water": Color(0.02, 0.17, 0.25), "mix": 0.0, "chill": 0.0, "hunger": 1.0,
+	},
+	{
+		"name": "Frostbite Bay", "about": "Snow, icebergs and bitter cold",
+		"isles": [["The Frozen Whaler", 1, 5.5, 82.0], ["Snowberry Holm", 2, 0.8, 70.0], ["The Blue Hole", 3, 2.4, 94.0], ["Steaming Pools", 4, 1.65, 58.0], ["Rune Circle", 5, 3.5, 66.0], ["Lost Sledge Shore", 6, 4.45, 62.0]],
+		"sand": Color(0.8, 0.86, 0.94), "grass": Color(0.9, 0.94, 0.99), "root": Color(0.55, 0.66, 0.72), "tip": Color(0.93, 0.97, 1.0),
+		"leaves": [Color(0.35, 0.5, 0.48), Color(0.86, 0.92, 0.97), Color(0.6, 0.72, 0.72), Color(0.92, 0.95, 1.0)],
+		"rock": Color(0.72, 0.86, 0.95), "tint": Color(0.55, 0.78, 0.95), "water": Color(0.03, 0.2, 0.32), "mix": 0.4, "chill": 0.3, "hunger": 1.0,
+	},
+	{
+		"name": "Coral Lagoon", "about": "Warm shallows, palms and hungry work",
+		"isles": [["The Sunken Parrot", 1, 2.3, 76.0], ["Mango Key", 2, 4.0, 72.0], ["The Drop-Off", 3, 0.8, 90.0], ["Bubble Baths", 4, 5.0, 60.0], ["Tiki Heads", 5, 3.15, 60.0], ["Skull Beach", 6, 5.95, 66.0]],
+		"sand": Color(0.98, 0.92, 0.78), "grass": Color(0.42, 0.62, 0.24), "root": Color(0.2, 0.45, 0.16), "tip": Color(0.75, 0.92, 0.35),
+		"leaves": [Color(0.25, 0.6, 0.28), Color(0.35, 0.68, 0.3), Color(0.5, 0.72, 0.25), Color(0.95, 0.45, 0.5)],
+		"rock": Color(0.92, 0.5, 0.48), "tint": Color(0.35, 0.8, 0.88), "water": Color(0.02, 0.36, 0.42), "mix": 0.35, "chill": -0.2, "hunger": 1.25,
+	},
+]
+
+## Warmth lost each second on dry land, for each of the five kinds of day
+const CHILL: Array = [0.25, 0.55, 0.9, 0.5, 0.65]
+
+## name, about, price, extra cast metres, line strain, reel speed, fish worth, colour
+const RODS: Array = [
+	["Bamboo Rod", "Your first rod", 0, 0.0, 1.0, 1.0, 1.0, Color(0.72, 0.58, 0.32)],
+	["Long Caster", "Casts 8 metres farther", 70, 8.0, 1.0, 1.0, 1.0, Color(0.2, 0.62, 0.75)],
+	["Iron Rod", "Line strains 25% slower", 100, 0.0, 0.75, 1.0, 1.0, Color(0.42, 0.46, 0.55)],
+	["Quicksilver", "Reels 30% faster", 130, 3.0, 1.0, 1.3, 1.0, Color(0.8, 0.88, 1.0)],
+	["Golden Rod", "Fish are worth 25% more", 200, 3.0, 0.9, 1.0, 1.25, Color(1.0, 0.78, 0.25)],
+]
+
+## name, about, price, wait, extra rarity, chance of a huge fish, hides you from the shark, colour
+const LURES: Array = [
+	["Plain Worm", "It's a worm", 0, 1.0, 0.0, 0.2, false, Color(0.85, 0.5, 0.5)],
+	["Silver Spinner", "Fish bite 35% faster", 40, 0.65, 0.0, 0.2, false, Color(0.8, 0.86, 0.95)],
+	["Glow Grub", "Rarer fish bite", 70, 1.0, 0.28, 0.2, false, Color(0.45, 1.0, 0.75)],
+	["Giant Frog", "Huge fish twice as often", 90, 1.0, 0.05, 0.42, false, Color(0.45, 0.75, 0.3)],
+	["Shark Bell", "The shark leaves your line alone", 80, 1.0, 0.0, 0.2, true, Color(1.0, 0.6, 0.3)],
+	["Royal Fly", "Faster bites, rarer fish", 150, 0.75, 0.25, 0.25, false, Color(0.75, 0.4, 0.95)],
+]
+
+## name, about, price, speed, steering, seats, size, seat height, how high it can climb
+const BOATS: Array = [
+	["Old Dinghy", "Honest and slow", 0, 8.5, 1.2, 4, 1.0, 0.2, -0.45],
+	["Swan Boat", "The shark is scared of swans", 80, 8.0, 1.3, 2, 1.0, 0.25, -0.45],
+	["Red Rocket", "Very fast, seats two", 130, 16.0, 1.4, 2, 1.0, 0.2, -0.45],
+	["The Stout Trawler", "Warm aboard, rarer fish, seats four", 170, 9.0, 0.95, 4, 1.3, 0.35, -0.6],
+	["Hovercraft", "Glides right up onto beaches", 220, 12.5, 1.6, 3, 1.0, 0.45, 0.35],
+	["The Gilded Hog", "Solid gold, very fast, warm, completely unnecessary", 500000, 20.0, 1.5, 4, 1.3, 0.35, -0.6],
+]
+
+## name, icon, where it stands around the island, awning colour, goods as [kind, id]
+const STORES: Array = [
+	["FISH MARKET", "food", 1.07, Color(0.25, 0.62, 0.75), [["sell", ""]]],
+	["LURES & BAIT", "up_lure", 1.98, Color(0.3, 0.72, 0.55), [["lure", 1], ["lure", 2], ["lure", 3], ["lure", 4], ["lure", 5]]],
+	["OUTFITTER", "up_coat", 2.74, Color(0.92, 0.7, 0.28), [["up", "coat"], ["up", "boots"], ["up", "knife"], ["up", "lunch"], ["up", "pit"], ["meal", ""], ["logs", ""]]],
+	["ROD SHOP", "up_rod", 5.12, Color(0.85, 0.36, 0.32), [["rod", 1], ["rod", 2], ["rod", 3], ["rod", 4], ["up", "line"], ["up", "reel"]]],
+	["BOATYARD", "store_boat", 5.88, Color(0.42, 0.45, 0.8), [["boat", 1], ["boat", 2], ["boat", 3], ["boat", 4], ["boat", 5], ["up", "motor"]]],
+]
+const STORE_RADIUS: float = 10.0
+const MEAL_PRICE: int = 15
+const LOGS_PRICE: int = 12
+
+## name, hint, quota for one player
+const DAYS: Array = [
+	["Golden Evening", "Calm water. Learn the lake and fill the cooler.", 85],
+	["Ghost Fog", "Fog Ghosts are biting. Look for bubbling water.", 120],
+	["Thunderhead", "Fast bites and Volt Eels. Get out of the glowing circles!", 160],
+	["Red Moon", "Blood Snappers, richer bait and hooks falling from above.", 175],
+	["The Big One", "It came down to look. Aim at it and cast.", 0],
+]
+
+
+## The same five kinds of day once the Undertow is awake. Quotas come from DAYS.
+const WEEK_TWO: Array = [
+	["Black Tide", "Something woke up under the lake. Hook it when it surfaces."],
+	["Drowned Fog", "Every time you beat the Undertow back, it's weaker on day 10."],
+	["Long Thunder", "Lightning above, tentacles below."],
+	["Red Tide", "Falling hooks and a hungry lake."],
+	["The Undertow", "It's coming up to stay. Get within 45 metres and hook it."],
+]
+
+
+static func material(color: Color, glow: float = 0.0, rough: float = 0.75) -> StandardMaterial3D:
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.rim_enabled = true
+	m.rim = 0.25
+	m.rim_tint = 0.5
+	if color.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if glow > 0.0:
+		m.emission_enabled = true
+		m.emission = Color(color.r, color.g, color.b)
+		m.emission_energy_multiplier = glow
+	return m
+
+
+static func add(parent: Node3D, mesh: Mesh, color: Color, pos: Vector3, glow: float = 0.0) -> MeshInstance3D:
+	return add_mat(parent, mesh, material(color, glow), pos)
+
+
+static func add_mat(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.position = pos
+	return mi
+
+
+static func no_shadow(mi: GeometryInstance3D) -> void:
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static func ball(r: float) -> SphereMesh:
+	var s: SphereMesh = SphereMesh.new()
+	s.radius = r
+	s.height = r * 2.0
+	s.radial_segments = 28
+	s.rings = 14
+	return s
+
+
+static func tube(top: float, bottom: float, h: float) -> CylinderMesh:
+	var c: CylinderMesh = CylinderMesh.new()
+	c.top_radius = top
+	c.bottom_radius = bottom
+	c.height = h
+	c.radial_segments = 20
+	c.rings = 1
+	return c
+
+
+static func box(size: Vector3) -> BoxMesh:
+	var b: BoxMesh = BoxMesh.new()
+	b.size = size
+	return b
+
+
+static func ring(inner: float, outer: float) -> TorusMesh:
+	var t: TorusMesh = TorusMesh.new()
+	t.inner_radius = inner
+	t.outer_radius = outer
+	return t
+
+
+## Spin a profile of Vector2(radius, height), bottom to top, around the Y axis.
+## jag pinches every other column inward, for tree tiers.
+static func lathe(profile: Array, columns: int = 24, jag: float = 0.0) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for point: Vector2 in profile:
+		for j in columns:
+			var a: float = TAU * j / columns
+			var r: float = point.x * (1.0 - jag * float(j % 2))
+			st.add_vertex(Vector3(sin(a) * r, point.y, cos(a) * r))
+	for i in profile.size() - 1:
+		for j in columns:
+			var a0: int = i * columns + j
+			var b0: int = i * columns + (j + 1) % columns
+			var c0: int = a0 + columns
+			var d0: int = b0 + columns
+			for index: int in [a0, c0, d0, a0, d0, b0]:
+				st.add_index(index)
+	st.generate_normals()
+	return st.commit()
+
+
+## A flat, two-sided fin through the given points.
+static func fin(parent: Node3D, points: Array, color: Color) -> MeshInstance3D:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(1, points.size() - 1):
+		st.add_vertex(points[0])
+		st.add_vertex(points[i])
+		st.add_vertex(points[i + 1])
+	st.generate_normals()
+	var mat: StandardMaterial3D = material(color)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return add_mat(parent, st.commit(), mat, Vector3.ZERO)
+
+
+## A tapered body along Z (nose at -Z) with a pale belly and stripes.
+static func fish_body(radii: Array, length: float, width: float, color: Color, stripe: Color, bands: float, snake: float) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var columns: int = 20
+	for i in radii.size():
+		var k: float = float(i) / float(radii.size() - 1)
+		var r: float = radii[i]
+		for j in columns:
+			var a: float = TAU * j / columns
+			var tint: Color = color
+			if sin(k * bands * TAU) > 0.35:
+				tint = stripe
+			tint = tint.lerp(Color(1.0, 0.97, 0.9), smoothstep(0.1, 0.9, -cos(a)) * 0.85)
+			st.set_color(tint)
+			st.add_vertex(Vector3(sin(a) * r * width + sin(k * TAU) * snake, cos(a) * r, (k - 0.5) * length))
+	for i in radii.size() - 1:
+		for j in columns:
+			var a0: int = i * columns + j
+			var b0: int = i * columns + (j + 1) % columns
+			var c0: int = a0 + columns
+			var d0: int = b0 + columns
+			for index: int in [a0, d0, c0, a0, b0, d0]:
+				st.add_index(index)
+	st.generate_normals()
+	return st.commit()
+
+
+static func make_fish(index: int) -> Node3D:
+	var row: Array = FISH[index]
+	var color: Color = row[3]
+	var stripe: Color = row[4]
+	var s: float = row[5]
+	var shape: int = row[8]
+	var n: Node3D = Node3D.new()
+	n.scale = Vector3.ONE * s
+	if shape == 1:
+		add(n, lathe([Vector2(0.13, -0.25), Vector2(0.14, 0.1), Vector2(0.17, 0.35), Vector2(0.15, 0.35)]), color, Vector3(0, 0.1, 0.05))
+		var toe: MeshInstance3D = add(n, ball(0.16), color, Vector3(0, -0.14, -0.14))
+		toe.scale = Vector3(0.9, 0.75, 1.6)
+		add(n, box(Vector3(0.28, 0.05, 0.55)), stripe, Vector3(0, -0.26, -0.1))
+		return n
+	var skin: StandardMaterial3D = material(Color.WHITE, 0.0, 0.3)
+	skin.vertex_color_use_as_albedo = true
+	skin.vertex_color_is_srgb = true
+	skin.metallic_specular = 0.8
+	if index in [8, 10, 11, 13, 15, 17, 20, 21]:
+		skin.emission_enabled = true
+		skin.emission = color
+		skin.emission_energy_multiplier = 0.35
+	var radii: Array = [0.01, 0.13, 0.2, 0.25, 0.27, 0.26, 0.23, 0.18, 0.12, 0.07, 0.05]
+	var length: float = 1.0
+	var width: float = 0.55
+	var bands: float = 4.0
+	var snake: float = 0.0
+	match shape:
+		2:
+			radii = [0.02, 0.2, 0.32, 0.38, 0.38, 0.32, 0.2, 0.08, 0.05]
+			width = 1.0
+			length = 0.85
+		3:
+			radii = [0.01, 0.08, 0.1, 0.1, 0.1, 0.1, 0.1, 0.09, 0.09, 0.08, 0.07, 0.05, 0.02]
+			width = 0.9
+			length = 1.4
+			bands = 8.0
+			snake = 0.14
+		4:
+			radii = [0.02, 0.08, 0.11, 0.12, 0.11, 0.08, 0.04, 0.02, 0.015, 0.01]
+			width = 3.6
+	add_mat(n, fish_body(radii, length, width, color, stripe, bands, snake), skin, Vector3.ZERO)
+	var trim: Color = stripe.lerp(color, 0.35)
+	var back: float = length * 0.5
+	if shape != 4:
+		fin(n, [Vector3(0, 0, back - 0.06), Vector3(0, 0.24, back + 0.24), Vector3(0, 0.02, back + 0.14), Vector3(0, -0.24, back + 0.24)], trim)
+	if shape == 0:
+		fin(n, [Vector3(0, 0.22, -0.18), Vector3(0, 0.42, 0.02), Vector3(0, 0.36, 0.2), Vector3(0, 0.15, 0.25)], trim)
+	var eye_x: float = 0.115
+	var eye_z: float = -0.33
+	match shape:
+		2:
+			eye_x = 0.27
+			eye_z = -0.22
+			for i in 26:
+				var a: float = i * 2.4
+				var h: float = 1.0 - (i + 0.5) / 13.0
+				var dir: Vector3 = Vector3(sqrt(1.0 - h * h) * cos(a), h, sqrt(1.0 - h * h) * sin(a))
+				var spike: MeshInstance3D = add(n, ball(0.03), stripe, dir * 0.37)
+				spike.scale = Vector3(1, 1, 1) + dir.abs() * 1.6
+			add(n, tube(0.012, 0.015, 0.25), Color(0.9, 0.85, 0.7), Vector3(0, 0.48, 0))
+			add(n, ball(0.05), Color(1.0, 0.7, 0.2), Vector3(0, 0.62, 0), 4.0)
+		3:
+			eye_x = 0.07
+			eye_z = -0.6
+		4:
+			eye_x = 0.09
+			eye_z = -0.36
+	for side: float in [-1.0, 1.0]:
+		add(n, ball(0.055), Color(1, 1, 1), Vector3(eye_x * side, 0.07, eye_z))
+		add(n, ball(0.034), Color(0.03, 0.03, 0.05), Vector3((eye_x + 0.032) * side, 0.075, eye_z - 0.012))
+		if shape == 0:
+			fin(n, [Vector3(0.12 * side, -0.05, -0.12), Vector3(0.3 * side, -0.16, 0.06), Vector3(0.14 * side, -0.1, 0.08)], trim)
+	if index == 14:
+		add(n, tube(0.12, 0.12, 0.2), Color(0.08, 0.08, 0.12), Vector3(0, 0.36, -0.22))
+		add(n, tube(0.2, 0.2, 0.025), Color(0.08, 0.08, 0.12), Vector3(0, 0.26, -0.22))
+		add(n, tube(0.123, 0.123, 0.05), Color(0.8, 0.15, 0.2), Vector3(0, 0.3, -0.22))
+	return n
+
+
+static func soft_dot() -> GradientTexture2D:
+	var g: Gradient = Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	var t: GradientTexture2D = GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 64
+	t.height = 64
+	return t
+
+
+## Soft glowing or misty dots. reach is half the size of the box they start in.
+static func particles(amount: int, life: float, color: Color, size: float, reach: Vector3, speed: Vector2, gravity: Vector3, glow: float) -> GPUParticles3D:
+	var p: GPUParticles3D = GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = life
+	var pm: ParticleProcessMaterial = ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = reach
+	pm.direction = Vector3.UP
+	pm.spread = 40.0
+	pm.initial_velocity_min = speed.x
+	pm.initial_velocity_max = speed.y
+	pm.gravity = gravity
+	pm.scale_min = 0.5
+	pm.scale_max = 1.2
+	var fade: Gradient = Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0))
+	fade.set_color(1, Color(1, 1, 1, 0))
+	fade.add_point(0.2, Color(1, 1, 1, 1))
+	fade.add_point(0.6, Color(1, 1, 1, 0.8))
+	var ramp: GradientTexture1D = GradientTexture1D.new()
+	ramp.gradient = fade
+	pm.color_ramp = ramp
+	p.process_material = pm
+	var quad: QuadMesh = QuadMesh.new()
+	quad.size = Vector2(size, size)
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = soft_dot()
+	mat.albedo_color = color
+	if glow > 0.0:
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(color.r * glow, color.g * glow, color.b * glow, color.a)
+	quad.material = mat
+	p.draw_pass_1 = quad
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-40, -30, -40), Vector3(80, 60, 80))
+	return p
+
+
+## A picture from the art folder, or null if it isn't there.
+static func art(key: String) -> Texture2D:
+	var path: String = "res://art/%s.png" % key
+	return load(path) if ResourceLoader.exists(path) else null
+
+
+## 1234567 -> "1,234,567"
+static func commas(amount: int) -> String:
+	var digits: String = str(absi(amount))
+	var out: String = ""
+	for i in digits.length():
+		if i > 0 and (digits.length() - i) % 3 == 0:
+			out += ","
+		out += digits[i]
+	return "-" + out if amount < 0 else out
