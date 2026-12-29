@@ -39,6 +39,11 @@ Buy pots at the Outfitter, up to four each. Press **G** near water to drop one, 
 ## Surprises
 Once or twice a day something happens: a feeding frenzy, a golden hour, a star shower, raining fish or a weigh-in with a prize.
 
+## Cutscenes
+Short scenes play at the start of a run, before each boss, when a boss falls, when week 2 begins, and when a run ends. The clock waits while they play.
+
+Press **Space**, click, or press any controller button to skip. In co-op a scene ends early once everyone has skipped it. A second try at the same day goes straight in. You can turn them off under Settings; in co-op the scene still plays until the rest of the crew skips.
+
 ## Extra controls
 | Key | Does |
 |---|---|
@@ -141,6 +146,7 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - Bounties and difficulty: `JOBS` and `LEVELS` in `scripts/kit.gd`
 - Fish, upgrades, quotas, rods, lures, boats and stores: tables at the top of `scripts/kit.gd`
 - Day length, lanterns, crew size: top of `scripts/game.gd`
+- Cutscenes: camera moves, captions and timing are all in `_write` in `scripts/cutscene.gd`
 - Reeling difficulty: `_fight` in `scripts/player.gd`
 - Colours and weather for each day: `LOOKS` in `scripts/world.gd`
 - Water, sky, grass, leaves and clouds: `shaders/`

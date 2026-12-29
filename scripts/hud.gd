@@ -40,6 +40,8 @@ var _cabinet_grid: GridContainer
 var _won_trophies: Array = []  # [key, seconds left]
 var _ink: float = 0.0
 var _flash: float = 0.0
+var _bars: float = 0.0  # film bars, 0 hidden to 1 in place
+var _held_end: bool = false
 var _jackpot_t: float = 0.0
 var _jackpot_sum: int = 0
 var _blots: Array[Vector3] = []
@@ -71,6 +73,11 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_bars = move_toward(_bars, 1.0 if main.cut != "" else 0.0, delta * 2.2)
+	if main.cut != "":
+		# Messages wait until the scene is over.
+		_paint.queue_redraw()
+		return
 	for i in range(_toasts.size() - 1, -1, -1):
 		_toasts[i][2] -= delta
 		if _toasts[i][2] <= 0.0:
@@ -312,6 +319,7 @@ func _build_settings() -> void:
 	_switch(col, "high", "Graphics: high", "Graphics: low (faster)")
 	_switch(col, "full", "Fullscreen: on", "Fullscreen: off")
 	_switch(col, "shake", "Screen shake: on", "Screen shake: off")
+	_switch(col, "scenes", "Cutscenes: on", "Cutscenes: off")
 	_button(col, "Done", GOLD, func() -> void: _settings.visible = false)
 	_settings.visible = false
 
@@ -553,6 +561,36 @@ func pad_focus() -> bool:
 	return false
 
 
+## Panels stay out of the way until the scene is done.
+func start_cut() -> void:
+	_held_end = _end.visible
+	_end.visible = false
+	_log.visible = false
+
+
+func end_cut() -> void:
+	_end.visible = _held_end and (main.phase == "won" or main.phase == "lost")
+	_held_end = false
+
+
+func _draw_cut(view: Vector2) -> void:
+	var tall: float = view.y * 0.115 * smoothstep(0.0, 1.0, _bars)
+	_paint.draw_rect(Rect2(0, 0, view.x, tall), Color.BLACK)
+	_paint.draw_rect(Rect2(0, view.y - tall, view.x, tall), Color.BLACK)
+	if main.cut == "":
+		return
+	var show_me: float = main.director.fade
+	var low: float = view.y - tall
+	if main.director.title != "":
+		_text(Vector2(view.x * 0.5, low - 92.0), main.director.title, 62, Color(GOLD.r, GOLD.g, GOLD.b, show_me), true)
+	if main.director.words != "":
+		_text(Vector2(view.x * 0.5, low - 38.0), main.director.words, 27, Color(CREAM.r, CREAM.g, CREAM.b, show_me), true)
+	var tip: String = "Space skips"
+	if main.skip_asked() and main.players.size() > 1:
+		tip = "Waiting for the others to skip"
+	_text(Vector2(view.x - 250.0, view.y - tall * 0.5 + 5.0), tip, 15, Color(SOFT.r, SOFT.g, SOFT.b, 0.75))
+
+
 func flash() -> void:
 	_flash = 1.0
 
@@ -594,6 +632,10 @@ func _bar(pos: Vector2, size: Vector2, value: float, color: Color) -> void:
 
 
 func _on_draw() -> void:
+	if main != null and (main.cut != "" or _bars > 0.0):
+		_draw_cut(_paint.size)
+		if main.cut != "":
+			return
 	if main != null and _end.visible:
 		_draw_trophy(_paint.size)
 	if main == null or not (main.playing() or main.phase == "lobby" or main.phase == "shop" or main.phase == "vault") or main.crew.is_empty():

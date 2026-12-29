@@ -7,6 +7,7 @@ const World := preload("res://scripts/world.gd")
 const Player := preload("res://scripts/player.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const Cutscene := preload("res://scripts/cutscene.gd")
 
 const PORT: int = 7777
 const MAX_PLAYERS: int = 4
@@ -62,7 +63,7 @@ var boats: Array[Dictionary] = []  # seats, pos, yaw, speed, view, view_yaw
 var loot: Dictionary = {}  # id -> [0 crate / 1 berries, position]
 var map_choice: int = 0
 var difficulty: int = 1  # chosen on the menu; the host's choice counts
-var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true}
+var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true, "scenes": true}
 var journal: Dictionary = {}  # fish name -> [times caught, heaviest kg]
 
 var _my_name: String = "Angler"
@@ -94,6 +95,12 @@ var _places: Dictionary = {}
 var pots: Dictionary = {}  # id -> [position, crabs inside]
 var surprise: Dictionary = {}  # what this screen shows: kind, left, value
 var using_pad: bool = false
+var cut: String = ""  # the scene playing now
+var director: Node3D
+var deep_show: bool = false  # a scene wants the Undertow above water
+var _cut_age: float = 0.0
+var _cut_votes: Dictionary = {}
+var _cut_asked: bool = false
 var _pot_t: Dictionary = {}
 var _pot_owner: Dictionary = {}
 var _next_pot: int = 1
@@ -128,6 +135,9 @@ func _ready() -> void:
 	sfx = Sfx.new()
 	add_child(sfx)
 	hud = Hud.new()
+	director = Cutscene.new()
+	director.main = self
+	add_child(director)
 	_load_prefs()
 	hud.main = self
 	add_child(hud)
@@ -280,6 +290,7 @@ func _open_lobby(alone: bool) -> void:
 
 
 func leave(message: String = "") -> void:
+	_finish_cut()
 	phase = "menu"
 	paused = false
 	solo = false
@@ -382,7 +393,7 @@ func frozen() -> bool:
 
 
 func controls_on() -> bool:
-	return (playing() or phase == "lobby" or phase == "shop" or phase == "vault") and not paused and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	return cut == "" and (playing() or phase == "lobby" or phase == "shop" or phase == "vault") and not paused and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 
 
 func my_player() -> Node3D:
@@ -843,6 +854,14 @@ func take_photo() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if phase == "menu":
 		return
+	if cut != "":
+		var press: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]
+		press = press or (event is InputEventMouseButton and event.pressed)
+		press = press or (event is InputEventJoypadButton and event.pressed)
+		# The click that started the game shouldn't also skip its opening.
+		if press and _cut_age > 0.7:
+			skip_cut()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
@@ -878,6 +897,87 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and not paused:
 		if (playing() or phase == "lobby" or phase == "shop" or phase == "vault") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+# ------------------------------------------------------------------ scenes
+
+## Which scene belongs to this moment, or an empty string. A second try at a day goes straight in.
+func _scene_for(new_phase: String, seconds: float) -> String:
+	if crew.is_empty():
+		return ""
+	var fresh: bool = int(crew.tries) == 0
+	match new_phase:
+		"day":
+			if fresh and seconds > DAY_TIME - 1.0 and kind_of_day() == 1:
+				if lap() == 0:
+					return "intro"
+				if lap() == 1:
+					return "wakes"
+		"boss":
+			if fresh and seconds > BOSS_TIME - 1.0:
+				return "deep_comes" if undertow_week() else "sky_comes"
+		"won":
+			return "deep_falls" if undertow_week() else "sky_falls"
+		"lost":
+			return "lost"
+		"vault":
+			if seconds > VAULT_TIME - 1.0:
+				return "vault"
+	return ""
+
+
+func _start_cut(scene: String) -> void:
+	cut = scene
+	_cut_age = 0.0
+	_cut_votes.clear()
+	_cut_asked = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	hud.start_cut()
+	director.start(scene)
+	if not director.playing:
+		_finish_cut()
+
+
+## In co-op the scene ends early once everyone has asked to skip it.
+func skip_cut() -> void:
+	if cut == "" or _cut_asked:
+		return
+	_cut_asked = true
+	ask("skip", 0)
+
+
+func skip_asked() -> bool:
+	return _cut_asked
+
+
+func _run_cut(delta: float) -> void:
+	_cut_age += delta
+	if not prefs.scenes:
+		skip_cut()
+	if hosting():
+		var waiting: bool = false
+		for pid: int in _srv:
+			if not _cut_votes.has(pid):
+				waiting = true
+		if not waiting or _cut_age >= director.total:
+			_end_cut.rpc()
+	elif _cut_age > director.total + 1.5:
+		# The host has moved on without us.
+		_finish_cut()
+
+
+func _finish_cut() -> void:
+	if cut == "":
+		return
+	cut = ""
+	deep_show = false
+	world.undertow.peek = false
+	director.stop()
+	hud.end_cut()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if phase == "won" or phase == "lost" else Input.MOUSE_MODE_CAPTURED
+	var me: Node3D = my_player()
+	if me != null and me.cam != null:
+		me.cam.make_current()
 
 
 # ------------------------------------------------------------------ every frame
@@ -917,7 +1017,7 @@ func _steer_angler(focus: Vector3) -> void:
 			world.piggy.face_toward = prey.global_position
 	var beast: Node3D = world.angler
 	var deep_one: Node3D = world.undertow
-	deep_one.up = undertow_up()
+	deep_one.up = undertow_up() or deep_show
 	deep_one.furious = phase == "boss" and bool(crew.rage)
 	if deep_one.up:
 		deep_one.spot = undertow_spot()
@@ -926,16 +1026,23 @@ func _steer_angler(focus: Vector3) -> void:
 		if _was_up:
 			sfx.play("roar", 0.6)
 			world.splash(undertow_spot(), 5.0)
-			if phase == "day":
+			if phase == "day" and cut == "":
 				hud.toast("The Undertow has surfaced! Hook it for coins, or keep clear", 1)
 	if phase == "won" and not undertow_week():
 		beast.diving = true
-		beast.goal = Vector3(0, -16, 40)
+		# Falls outward, so it always lands in the lake.
+		var outward: Vector3 = Vector3(beast.position.x, 0, beast.position.z)
+		outward = outward.normalized() if outward.length() > 0.5 else Vector3(0, 0, 1)
+		beast.goal = outward * 44.0 + Vector3(0, -16, 0)
 	elif phase == "boss" and not undertow_week():
 		var a: float = time_left * 0.11
 		var hp: float = float(crew.boss) / maxf(float(crew.boss_max), 1.0)
 		beast.goal = Vector3(sin(a) * 17.0, 12.5 + hp * 6.5, cos(a) * 17.0)
 		beast.gape = 0.9 if crew.rage else 0.55
+	elif cut == "intro":
+		beast.diving = false
+		beast.goal = Vector3(0, 25.0, 32.0)
+		beast.gape = 0.6
 	else:
 		beast.diving = false
 		beast.goal = Vector3(focus.x * 0.6, 33.0, focus.z * 0.6 + 4.0)
@@ -944,6 +1051,10 @@ func _steer_angler(focus: Vector3) -> void:
 
 func _physics_process(delta: float) -> void:
 	if frozen():
+		return
+	if cut != "":
+		# The day, the bosses and the weather's temper all wait for the scene.
+		_run_cut(delta)
 		return
 	_clock += delta
 	if phase == "day" and not surprise.is_empty():
@@ -1046,6 +1157,7 @@ func _srv_save() -> void:
 	if phase == "won":
 		# Carrying on later starts at the next week's market.
 		shared.day = int(shared.day) + 1
+		shared.tries = 0
 		shared.lanterns = mini(int(shared.lanterns) + 1, int(level_row()[3]))
 		shared.note = "Welcome back. A new week starts today."
 	var data: Dictionary = {
@@ -1084,7 +1196,7 @@ func _forget_save() -> void:
 
 func _reset_crew() -> void:
 	crew = {
-		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "jobs": [], "boss": 0, "boss_max": 0,
+		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0,
 		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
 	}
 	_crew_dirty = true
@@ -1179,9 +1291,11 @@ func _srv_finish_day() -> void:
 		return
 	if passed:
 		crew.day = int(crew.day) + 1
+		crew.tries = 0
 		crew.note = "Quota met! The crew banked %d." % int(crew.banked)
 	else:
 		crew.lanterns = int(crew.lanterns) - 1
+		crew.tries = int(crew.tries) + 1
 		if int(crew.lanterns) <= 0:
 			_flush()
 			_set_phase.rpc("lost", 0.0)
@@ -1198,6 +1312,7 @@ func srv_endless() -> void:
 	if phase != "won":
 		return
 	crew.day = int(crew.day) + 1
+	crew.tries = 0
 	# Winning a week relights a lantern.
 	crew.lanterns = mini(int(crew.lanterns) + 1, int(level_row()[3]))
 	crew.note = "Week %d. Something under the lake is awake, and quotas are higher." % (lap() + 1) if undertow_week() else "Week %d. The sky is fishing again, and quotas are higher." % (lap() + 1)
@@ -2778,7 +2893,7 @@ func _req(what: String, value: int) -> void:
 	var pid: int = _from()
 	if not hosting() or not _srv.has(pid):
 		return
-	if _srv[pid].down > 0.0 and what != "ready":
+	if _srv[pid].down > 0.0 and what != "ready" and what != "skip":
 		return
 	match what:
 		"hook":
@@ -2793,6 +2908,9 @@ func _req(what: String, value: int) -> void:
 			_srv_use(pid)
 		"cook":
 			_srv_cook(pid)
+		"skip":
+			if cut != "":
+				_cut_votes[pid] = true
 		"pot":
 			_srv_drop_pot(pid)
 		"let_go":
@@ -2857,6 +2975,7 @@ func _set_roster(data: Dictionary) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _set_phase(new_phase: String, seconds: float) -> void:
+	_finish_cut()
 	phase = new_phase
 	time_left = seconds
 	paused = false
@@ -2905,11 +3024,15 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 				_srv_save()
 			sfx.play("win")
 			sfx.play("roar", 0.8)
-			world.splash(world.undertow.position if undertow_week() else Vector3(0, 0, 38), 5.0)
+			if undertow_week():
+				world.splash(world.undertow.position, 5.0)
 		"lost":
 			if hosting():
 				_forget_save()
 			sfx.play("eaten")
+	var scene: String = _scene_for(new_phase, seconds)
+	if scene != "":
+		_start_cut(scene)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -2922,6 +3045,11 @@ func _set_vitals(data: Dictionary, fuel: float) -> void:
 	vitals = data
 	fire = fuel
 	world.set_fire(fuel / 100.0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _end_cut() -> void:
+	_finish_cut()
 
 
 @rpc("any_peer", "call_local", "reliable")

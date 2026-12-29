@@ -68,6 +68,10 @@ func hurt(part: float) -> void:
 		_cracks[i].visible = i < int(part * _cracks.size())
 
 
+func figure() -> Node3D:
+	return _pig
+
+
 func leap() -> void:
 	_jump_t = 0.0
 

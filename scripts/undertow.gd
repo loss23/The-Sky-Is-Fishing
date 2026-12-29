@@ -7,6 +7,7 @@ const HIDDEN_Y: float = -14.0
 const LINKS: int = 11
 
 var up: bool = false
+var peek: bool = false  # just the crown above water, for a scene
 var furious: bool = false
 var spot: Vector3 = Vector3.ZERO
 
@@ -96,10 +97,10 @@ func hold_point() -> Vector3:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if up and position.y < HIDDEN_Y + 2.0:
+	if (up or peek) and position.y < HIDDEN_Y + 2.0:
 		position.x = spot.x
 		position.z = spot.z
-	position.y = lerpf(position.y, 0.0 if up else HIDDEN_Y - 1.0, clampf(delta * (1.3 if up else 0.9), 0.0, 1.0))
+	position.y = lerpf(position.y, 0.0 if up else (-8.6 if peek else HIDDEN_Y - 1.0), clampf(delta * (1.3 if up else 0.9), 0.0, 1.0))
 	visible = position.y > HIDDEN_Y + 0.5
 	if not visible:
 		return
