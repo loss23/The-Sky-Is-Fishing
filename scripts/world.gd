@@ -3,6 +3,7 @@ extends Node3D
 
 const Kit := preload("res://scripts/kit.gd")
 const Angler := preload("res://scripts/angler.gd")
+const Heron := preload("res://scripts/heron.gd")
 const Undertow := preload("res://scripts/undertow.gd")
 const Piggy := preload("res://scripts/piggy.gd")
 
@@ -14,6 +15,8 @@ const BOLT_RADIUS: float = 2.4
 const HOOK_RADIUS: float = 1.8
 const SLAM_RADIUS: float = 2.7
 const COIN_RADIUS: float = 2.3
+const BEAK_RADIUS: float = 2.4
+const QUILL_RADIUS: float = 1.7
 
 ## One look per day. Colours blend from one to the next.
 const LOOKS: Array = [
@@ -23,6 +26,7 @@ const LOOKS: Array = [
 	{"top": Color(0.07, 0.03, 0.12), "horizon": Color(0.6, 0.16, 0.2), "lit": Color(0.7, 0.25, 0.28), "dark": Color(0.2, 0.05, 0.12), "orb": Color(1.0, 0.35, 0.25), "disc": 0.09, "cover": 0.35, "stars": 0.8, "sun": 0.8, "high": -24.0, "low": -34.0, "fog": 0.005, "mist": 0.01, "swell": 1.2, "ambient": 0.8, "deep": Color(0.12, 0.03, 0.09), "wind": 1.2},
 	{"top": Color(0.02, 0.04, 0.13), "horizon": Color(0.12, 0.26, 0.4), "lit": Color(0.25, 0.32, 0.5), "dark": Color(0.05, 0.07, 0.15), "orb": Color(0.8, 0.9, 1.0), "disc": 0.05, "cover": 0.4, "stars": 1.0, "sun": 0.7, "high": -45.0, "low": -30.0, "fog": 0.004, "mist": 0.012, "swell": 1.7, "ambient": 0.9, "deep": Color(0.01, 0.07, 0.15), "wind": 2.0},
 	{"top": Color(0.03, 0.12, 0.14), "horizon": Color(0.35, 0.6, 0.48), "lit": Color(0.45, 0.65, 0.55), "dark": Color(0.06, 0.14, 0.15), "orb": Color(0.75, 1.0, 0.8), "disc": 0.05, "cover": 0.7, "stars": 0.3, "sun": 0.8, "high": -30.0, "low": -16.0, "fog": 0.006, "mist": 0.014, "swell": 1.8, "ambient": 0.9, "deep": Color(0.0, 0.08, 0.09), "wind": 1.8},
+	{"top": Color(0.05, 0.07, 0.2), "horizon": Color(0.5, 0.55, 0.78), "lit": Color(0.68, 0.73, 0.92), "dark": Color(0.12, 0.13, 0.28), "orb": Color(0.95, 0.97, 1.0), "disc": 0.06, "cover": 0.5, "stars": 1.0, "sun": 0.85, "high": -34.0, "low": -20.0, "fog": 0.004, "mist": 0.009, "swell": 0.9, "ambient": 0.95, "deep": Color(0.03, 0.06, 0.17), "wind": 0.8},
 ]
 
 var map_index: int = 0  # set before the world enters the tree
@@ -30,6 +34,7 @@ var isles: Array[Dictionary] = []  # name, kind, pos
 var rocks: Array[Vector3] = []  # x, radius, z of everything a boat can hit
 var angler: Node3D
 var undertow: Node3D
+var heron: Node3D
 var piggy: Node3D
 var chest_pos: Vector3 = Vector3(0, -99, 0)
 var _map: Dictionary = {}
@@ -102,6 +107,10 @@ func _ready() -> void:
 	add_child(angler)
 	undertow = Undertow.new()
 	add_child(undertow)
+	heron = Heron.new()
+	heron.ground = height
+	heron.on_step = _heron_step
+	add_child(heron)
 	piggy = Piggy.new()
 	add_child(piggy)
 	_apply_look()
@@ -453,7 +462,7 @@ func splash(at: Vector3, size: float) -> void:
 
 
 ## A warning circle that fills up, then something lands in it.
-## type: 0 lightning, 1 falling hook, 2 tentacle, 3 giant coin
+## type: 0 lightning, 1 falling hook, 2 tentacle, 3 giant coin, 4 beak, 5 falling quill
 func add_mark(at: Vector3, seconds: float, type: int) -> void:
 	var root: Node3D = Node3D.new()
 	add_child(root)
@@ -462,7 +471,7 @@ func add_mark(at: Vector3, seconds: float, type: int) -> void:
 		floor_y = Piggy.FLOOR_Y
 	root.position = Vector3(at.x, floor_y + 0.22, at.z)
 	var radius: float = strike_radius(type)
-	var color: Color = [Color(1.0, 0.95, 0.35), Color(1.0, 0.2, 0.15), Color(0.3, 1.0, 0.75), Color(1.0, 0.7, 0.15)][type]
+	var color: Color = [Color(1.0, 0.95, 0.35), Color(1.0, 0.2, 0.15), Color(0.3, 1.0, 0.75), Color(1.0, 0.7, 0.15), Color(0.85, 0.92, 1.0), Color(0.6, 0.55, 1.0)][type]
 	var edge: MeshInstance3D = Kit.add(root, Kit.ring(radius - 0.1, radius), color, Vector3.ZERO, 3.0)
 	Kit.no_shadow(edge)
 	var disc: MeshInstance3D = Kit.add(root, Kit.tube(radius, radius, 0.03), Color(color.r, color.g, color.b, 0.3), Vector3.ZERO, 0.8)
@@ -478,6 +487,18 @@ func add_mark(at: Vector3, seconds: float, type: int) -> void:
 		tw.tween_property(coin, "position:y", -1.2, 0.5)
 	elif type == 2:
 		_swing_tentacle(at, seconds)
+	elif type == 4:
+		# The heron does the rest.
+		tw.tween_callback(splash.bind(at, 1.6))
+	elif type == 5:
+		var quill: Node3D = Node3D.new()
+		root.add_child(quill)
+		quill.position.y = 34.0
+		Kit.add(quill, Kit.tube(0.05, 0.01, 4.4), Color(0.9, 0.92, 1.0), Vector3(0, 2.0, 0))
+		Kit.fin(quill, [Vector3(0, 0.9, 0), Vector3(0.55, 2.0, 0), Vector3(0.4, 3.9, 0), Vector3(0, 4.4, 0), Vector3(-0.4, 3.9, 0), Vector3(-0.55, 2.0, 0)], Color(0.2, 0.24, 0.45))
+		tw.parallel().tween_property(quill, "position:y", -0.2, seconds).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_interval(1.2)
+		tw.tween_property(quill, "scale", Vector3.ONE * 0.01, 0.3)
 	elif type == 1:
 		var line: MeshInstance3D = Kit.add(root, Kit.tube(0.04, 0.04, 40.0), Color(1.0, 0.25, 0.2), Vector3(0, 60, 0), 2.0)
 		Kit.no_shadow(line)
@@ -491,7 +512,7 @@ func add_mark(at: Vector3, seconds: float, type: int) -> void:
 
 
 func strike_radius(type: int) -> float:
-	return [BOLT_RADIUS, HOOK_RADIUS, SLAM_RADIUS, COIN_RADIUS][type]
+	return [BOLT_RADIUS, HOOK_RADIUS, SLAM_RADIUS, COIN_RADIUS, BEAK_RADIUS, QUILL_RADIUS][type]
 
 
 ## Rises out of the water on the far side, then falls across the mark.
@@ -517,6 +538,11 @@ func _swing_tentacle(at: Vector3, seconds: float) -> void:
 	tw.tween_interval(0.35)
 	tw.tween_property(arm, "position:y", -13.0, 0.8).set_ease(Tween.EASE_IN)
 	tw.tween_callback(arm.queue_free)
+
+
+func _heron_step(at: Vector3) -> void:
+	if is_water(at):
+		ripple(at, 3.2)
 
 
 func set_shark(at: Vector3, on: bool) -> void:
@@ -1625,6 +1651,11 @@ func _put_ware(store: Node3D, kind: String, id: Variant, x: float) -> void:
 				Kit.add(show_piece, Kit.ball(0.03), Color(0.05, 0.05, 0.08), Vector3(0.07 * side, 0.42, 0.09))
 			var barb: MeshInstance3D = Kit.add(show_piece, Kit.ring(0.05, 0.075), Color(0.85, 0.88, 0.95), Vector3(0, 0.1, 0))
 			barb.rotation.x = PI * 0.5
+		"call":
+			# Under a glass dome, since nobody should touch these by accident.
+			Kit.add(show_piece, Kit.tube(0.2, 0.22, 0.08), Color(0.3, 0.2, 0.16), Vector3(0, 0.04, 0))
+			_picture(show_piece, "call_%d" % int(id), Vector3(0, 0.34, 0.02), 0.0034)
+			Kit.no_shadow(Kit.add(show_piece, Kit.lathe([Vector2(0.2, 0), Vector2(0.21, 0.34), Vector2(0.15, 0.5), Vector2(0.02, 0.56)], 20), Color(0.8, 0.92, 1.0, 0.18), Vector3(0, 0.08, 0)))
 		"boat":
 			var model: Node3D = make_boat(int(id), false)
 			show_piece.add_child(model)

@@ -664,7 +664,7 @@ func _looking_at_boss() -> bool:
 	if not main.boss_in_reach(global_position):
 		return false
 	var to: Vector3 = main.boss_anchor() - cam.global_position
-	return (-cam.global_transform.basis.z).angle_to(to) < (0.34 if main.phase == "vault" else (0.2 if main.undertow_week() else 0.38))
+	return (-cam.global_transform.basis.z).angle_to(to) < (0.34 if main.phase == "vault" else [0.38, 0.2, 0.26][maxi(main.foe(), 0)])
 
 
 ## The friend nearest the middle of the screen, for throwing a line at.

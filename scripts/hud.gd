@@ -12,7 +12,7 @@ const CORAL: Color = Color(1.0, 0.46, 0.36)
 const TEAL: Color = Color(0.34, 0.86, 0.76)
 const GOLD: Color = Color(1.0, 0.79, 0.32)
 
-const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   T points something out   1 to 4 emote   P photo\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot."
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   T points something out   1 to 4 emote   P photo   B boss lure\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot."
 
 var main: Node3D
 var _paint: Control
@@ -23,7 +23,7 @@ var _end: Control
 var _log: Control
 var _log_title: Label
 var _log_tip: Label
-var _log_story: VBoxContainer
+var _log_story: GridContainer
 var _note: Label
 var _name_edit: LineEdit
 var _addr_edit: LineEdit
@@ -478,20 +478,16 @@ func _build_end() -> void:
 
 
 func _fill_end(won: bool) -> void:
-	var deep: bool = main.undertow_week()
+	var which: int = maxi(main.foe(), 0)
 	var week: int = main.lap() + 1
-	_end_title.text = ("You sank the Undertow!" if deep else "You caught the sky!") if won else "The last lantern went out"
+	_end_title.text = ["You caught the sky!", "You sank the Undertow!", "You saw off the Night Heron!"][which] if won else "The last lantern went out"
 	# Winning shows what's waiting next.
 	_end_pic.visible = won
-	_end_pic.texture = _art("week_1" if deep else "week_2")
-	_endless.text = "Start week %d" % (week + 1)
-	var text: String = ("Week %d done. The lake goes still, and the clouds start to move.\n\n" if deep else "Week %d done. It hits the lake like a falling hill, and wakes something below.\n\n") % week if won else "You made it to day %d on %s. Your best is day %d.\n\n" % [int(main.crew.day), main.level_row()[0], main.best_day(int(main.crew.diff))]
+	_end_pic.texture = _art(["week_2", "week_3", "week_1"][which])
+	_endless.text = "Start free play" if which == 2 else "Start week %d" % (week + 1)
+	var text: String = "Week %d done. %s\n\n" % [week, ["Nell Marrow is home. Whatever the Big One was holding down is awake.", "The lighthouse is lit again. Something a long way off has noticed.", "No more quotas and no more bosses, unless you go looking for one."][which]] if won else "You made it to day %d on %s. Your best is day %d.\n\n" % [int(main.crew.day), main.level_row()[0], main.best_day(int(main.crew.diff))]
 	for row: Array in main.roster.values():
 		text += "%s     banked %d     %d fish     %d rescues\n" % [row[0], row[2], row[6], row[5]]
-	if won and main.lap() == 1:
-		text = text.replace("The lake goes still, and the clouds start to move.", "Nell keeps the light, and the sky keeps fishing. Stay as long as you like.")
-	elif won and main.lap() == 0:
-		text = text.replace("It hits the lake like a falling hill, and wakes something below.", "Nell Marrow is home. Whatever the Big One was holding down is awake.")
 	_end_text.text = text.strip_edges()
 	_again.visible = main.hosting()
 	_endless.visible = won and main.hosting()
@@ -507,8 +503,10 @@ func _build_log() -> void:
 	_log_grid.add_theme_constant_override("h_separation", 14)
 	_log_grid.add_theme_constant_override("v_separation", 10)
 	col.add_child(_log_grid)
-	_log_story = VBoxContainer.new()
-	_log_story.add_theme_constant_override("separation", 1)
+	_log_story = GridContainer.new()
+	_log_story.columns = 2
+	_log_story.add_theme_constant_override("h_separation", 24)
+	_log_story.add_theme_constant_override("v_separation", 5)
 	col.add_child(_log_story)
 	_log_tip = _label(col, "", 15, SOFT)
 	_log.visible = false
@@ -565,9 +563,15 @@ func _fill_story() -> void:
 	var seen: int = main.chapters()
 	for i in Kit.STORY.size():
 		var known: bool = i < seen
-		_label(_log_story, Kit.STORY[i][0] if known else "? ? ?", 19, GOLD if known else Color(0.45, 0.53, 0.63))
+		var cell: VBoxContainer = VBoxContainer.new()
+		cell.custom_minimum_size.x = 440
+		cell.add_theme_constant_override("separation", 0)
+		_log_story.add_child(cell)
+		_label(cell, Kit.STORY[i][0] if known else "? ? ?", 16, GOLD if known else Color(0.45, 0.53, 0.63))
 		if known:
-			_label(_log_story, Kit.STORY[i][1], 15, CREAM)
+			var told: Label = _label(cell, Kit.STORY[i][1], 13, CREAM)
+			told.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			told.custom_minimum_size.x = 440
 
 
 # ------------------------------------------------------------------ in-game display
@@ -575,7 +579,7 @@ func _fill_story() -> void:
 ## Swaps key names for controller buttons while one is in use.
 func _for_pad(text: String) -> String:
 	var out: String = "      " + text
-	for pair: Array in [["      E  ", "      X  "], ["      F  ", "      Y  "], ["      R  ", "      LB  "], ["Tap E", "Tap X"], ["(F ", "(Y "], ["(E ", "(X "], ["SPACE", "A"], ["Space", "A"], ["Enter", "D-pad up"], ["CLICK", "PULL RT"], ["hold click", "hold RT"], ["WASD", "Left stick"]]:
+	for pair: Array in [["      E  ", "      X  "], ["      F  ", "      Y  "], ["      R  ", "      LB  "], ["      B  ", "      D-pad up  "], ["Tap E", "Tap X"], ["(F ", "(Y "], ["(E ", "(X "], ["SPACE", "A"], ["Space", "A"], ["Enter", "D-pad up"], ["CLICK", "PULL RT"], ["hold click", "hold RT"], ["WASD", "Left stick"]]:
 		out = out.replace(pair[0], pair[1])
 	return out.substr(6)
 
@@ -724,9 +728,10 @@ func _draw_top(mid: Vector2) -> void:
 	var left: int = ceili(main.time_left)
 	var clock: String = "%d:%02d" % [left / 60, left % 60]
 	_plate(Rect2(mid.x - 230, 12, 460, 78))
-	_text(Vector2(mid.x - 212, 42), "Week %d   Day %d" % [main.lap() + 1, int(crew.day)], 18, SOFT)
+	_text(Vector2(mid.x - 212, 42), "Free play" if main.free_play() else "Week %d   Day %d" % [main.lap() + 1, int(crew.day)], 18, SOFT)
 	_text(Vector2(mid.x, 44), clock, 30, CORAL if left <= 30 else CREAM, true)
-	for i in 3:
+	# Nothing puts the lanterns out in free play, so there's nothing to count.
+	for i in 0 if main.free_play() else 3:
 		var at: Vector2 = Vector2(mid.x + 150 + i * 28, 35)
 		var lit: bool = i < int(crew.lanterns)
 		var lamp: Texture2D = _art("lantern_on" if lit else "lantern_off")
@@ -741,6 +746,13 @@ func _draw_top(mid: Vector2) -> void:
 	if main.phase == "boss":
 		_bar(Vector2(mid.x - 210, 60), Vector2(420, 16), float(crew.boss) / maxf(float(crew.boss_max), 1.0), CORAL)
 		_text(Vector2(mid.x, 74), main.boss_name(), 15, CREAM, true)
+		return
+	if main.free_play():
+		_text(Vector2(mid.x + 140, 42), "Day %d" % int(crew.day), 18, SOFT)
+		if int(crew.call) > 0:
+			_text(Vector2(mid.x, 74), "B  throws the %s" % Kit.CALLS[int(crew.call) - 1][0], 16, GOLD, true)
+		else:
+			_text(Vector2(mid.x, 74), "No quota. The cooler pays coins", 15, SOFT, true)
 		return
 	var quota: float = maxf(float(crew.quota), 1.0)
 	var done: bool = int(crew.banked) >= int(crew.quota)
@@ -916,6 +928,8 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 		_blip(mid, size, here, turn, isle.pos, 6.0, tints[int(isle.kind) - 1], isle.name)
 	if main.undertow_up():
 		_blip(mid, size, here, turn, main.undertow_spot(), 8.0, CORAL, "The Undertow")
+	if main.heron_up():
+		_blip(mid, size, here, turn, main.world.heron.torso().global_position, 8.0, CREAM, "The Night Heron")
 	for id: int in main.pots:
 		_blip(mid, size, here, turn, main.pots[id][0], 3.0, Color(1.0, 0.45, 0.2), "")
 	for b: Dictionary in main.boats:
@@ -1051,6 +1065,10 @@ func _draw_ware(me: Node3D, low: Vector2) -> bool:
 func _boss_hint(me: Node3D) -> String:
 	if main.phase == "vault":
 		return "Hook the coin slot on his back. Jump his shockwaves." if int(main.crew.pig) > 0 else ""
+	if main.foe() == 2:
+		if main.beak_stuck():
+			return "Its beak is stuck! Aim at its head and click." if main.boss_in_reach(me.global_position) else "Its beak is stuck! Get closer."
+		return "Get out of the white circle!" if main.beak_wait > 0.0 else "It's choosing. Keep moving ..."
 	if not main.undertow_week():
 		return "Look up. Aim at the beast and click."
 	if not main.undertow_up():

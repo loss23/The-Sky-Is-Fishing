@@ -3,15 +3,6 @@ extends Node3D
 
 const Kit := preload("res://scripts/kit.gd")
 const NELL_HOME: Vector3 = Vector3(3.1, 0.6, 8.1)
-## What Nell says beside the lighthouse, one line for each day of the week.
-const NELL_SAYS: Array[String] = [
-	"Thirty years, and nobody painted the door.",
-	"Stay where the light can see you.",
-	"Storm's good. It hates the lightning too.",
-	"One more day. Eat something.",
-	"I'll keep the light on. Go!",
-]
-
 var _parts: Dictionary = {}  # name -> model
 var _nell: Node3D  # the one who lives by the lighthouse after week 1
 var _says: Label3D
@@ -30,7 +21,7 @@ func _ready() -> void:
 	_says.modulate = Color(1.0, 0.93, 0.72)
 	_nell.add_child(_says)
 	_says.position.y = 2.35
-	for key: String in ["nell", "bottle", "page", "line", "line2", "line3", "thread"]:
+	for key: String in ["nell", "bottle", "page", "line", "line2", "line3", "thread", "moon", "moon2"]:
 		var model: Node3D
 		match key:
 			"nell":
@@ -39,6 +30,9 @@ func _ready() -> void:
 				model = _make_bottle()
 			"page":
 				model = _make_page()
+			"moon", "moon2":
+				model = Node3D.new()
+				Kit.no_shadow(Kit.add(model, Kit.ball(3.2), Color(0.93, 0.96, 1.0), Vector3.ZERO, 2.6))
 			"thread":
 				model = Node3D.new()
 				Kit.no_shadow(Kit.add(model, Kit.tube(0.02, 0.02, 60.0), Color(0.85, 1.0, 0.95), Vector3(0, 30.0, 0), 0.8))
@@ -59,11 +53,11 @@ func _process(delta: float) -> void:
 
 
 ## Nell moves in by the lighthouse once she's back.
-func settle(home: bool, day: int, ground: float) -> void:
+func settle(home: bool, words: String, ground: float) -> void:
 	_nell.visible = home
 	_nell.position = Vector3(NELL_HOME.x, ground, NELL_HOME.z)
 	_nell.rotation.y = atan2(NELL_HOME.x, NELL_HOME.z)
-	_says.text = NELL_SAYS[clampi(day - 1, 0, NELL_SAYS.size() - 1)]
+	_says.text = words
 
 
 ## Puts out what this shot needs and clears the rest away. Rows are [who, from, to, facing].
@@ -91,6 +85,14 @@ func move(rows: Array, k: float) -> void:
 			var way: Vector3 = row[3] - model.position
 			if Vector2(way.x, way.z).length() > 0.1:
 				model.rotation.y = atan2(-way.x, -way.z)
+
+
+## One of the moons shuts, and opens again.
+func blink() -> void:
+	var tw: Tween = create_tween()
+	tw.tween_property(_parts["moon2"], "scale:y", 0.04, 0.18)
+	tw.tween_interval(0.22)
+	tw.tween_property(_parts["moon2"], "scale:y", 1.0, 0.25)
 
 
 func strike(at_home: bool) -> void:

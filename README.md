@@ -40,7 +40,7 @@ Buy pots at the Outfitter, up to four each. Press **G** near water to drop one, 
 Once or twice a day something happens: a feeding frenzy, a golden hour, a star shower, raining fish or a weigh-in with a prize.
 
 ## Cutscenes
-The story is told in short scenes: one at the start of every day for the first ten days, plus each boss's fall, the secret level and losing. It starts with a letter from Nell Marrow, the lighthouse keeper who vanished thirty years ago, and ends after day 10. The clock waits while scenes play. Later weeks only have the boss scenes.
+The story is told in short scenes: one at the start of every day for all three weeks, plus each boss's fall, the secret level and losing. It starts with a letter from Nell Marrow, the lighthouse keeper who vanished thirty years ago, and ends after day 15. The clock waits while scenes play. In free play only the bosses you call have scenes.
 
 Press **J** twice for the story so far. After week 1, somebody new lives by the lighthouse.
 
@@ -51,12 +51,13 @@ Press **Space**, click, or press any controller button to skip. In co-op a scene
 |---|---|
 | T | Points something out to your crew |
 | 1 to 4 | Wave, dance, cheer, sit |
+| B | Throws a boss lure, in free play |
 | P | Saves a photo without the display, in your Pictures folder |
 
 **Controller:** left stick moves, right stick looks, right trigger casts and reels, left trigger runs, A jumps, X uses, Y throws a line, B cancels, LB cooks, RB drops a pot, Start pauses, Back opens the journal. D-pad: up is Enter, left points something out, right waves, down dances.
 
 ## Trophies, hats and pets
-- 20 trophies, two of them secret. They belong to your computer and stay between runs.
+- 22 trophies, two of them secret. They belong to your computer and stay between runs.
 - The Hats & Pets store by the campfire sells five hats and three pets. Everyone can wear any hat the crew owns.
 - **Duckling:** longer to hook a bite. **Hermit Crab:** finds coins. **Otter:** sometimes brings a second fish.
 
@@ -66,7 +67,30 @@ Win on day 5 and day 6 starts week 2. You get a lantern back, quotas go up, and 
 - From day 6 the Undertow surfaces for part of each day. Stay clear of its tentacles, or get within 46 metres, aim and click to hook it.
 - Each time you beat it back you earn 60 coins, and it starts day 10 one hit weaker, up to four.
 - On day 10 it comes for good. It surfaces in a new spot every 32 seconds, squirts ink when hurt, and at half health opens a whirlpool that drags boats in.
-- After that the weeks keep going, with the two bosses taking turns.
+
+## Week 3: the Night Heron
+Day 11 starts week 3. The heron is as tall as the lighthouse, and it hunts by sight.
+
+- A white circle means it has picked you. Get out of it. When the beak lands, it sticks for about nine seconds.
+- While it's stuck, get within 42 metres, aim at its head and click to hook it. Each hit shakes it loose.
+- It drops by for part of each day from day 11. Driving it off pays 60 coins and takes one hit off the day 15 fight, up to four.
+- At half health it strikes faster, and giant feathers start falling.
+
+## Free play
+Beat the Night Heron on day 15 and the story is over, but the game isn't. Day 16 starts free play, which goes on for as long as you like.
+
+- No quotas, no lanterns to lose and no bosses. You still need food and warmth. Passing out only costs your bag.
+- One day rolls straight into the next, with nobody moved back home. The weather keeps changing, and the stores stay open.
+- The red cooler pays coins. The Fish Market still pays its own rate, and double for the wanted fish.
+- **Boss lures** are sold at Lures & Bait once free play starts. Press **B** (D-pad up) during the day to throw one. The crew can hold one at a time.
+
+| Boss lure | Price | Calls | Prize |
+|---|---|---|---|
+| Thunder Fly | 150 | The Big One | 300 |
+| Drowned Bell | 200 | The Undertow | 400 |
+| Silver Minnow | 250 | The Night Heron | 500 |
+
+Win or lose, you go back to the same day afterwards. Free play saves at every new day, after every boss you call, and when you leave to the menu.
 
 ## What to do with a fish
 - **Red cooler:** counts toward the day's quota.
@@ -81,7 +105,7 @@ Six stores with shopkeepers stand around the home island. Walk up to something o
 | Store | Sells |
 |---|---|
 | Fish Market | Buys your fish |
-| Lures & Bait | Five lures. Everyone in the crew can use the ones you own, one at a time each |
+| Lures & Bait | Boss lures in free play, and five lures. Everyone in the crew can use the ones you own, one at a time each |
 | Rod Shop | Four rods, plus line and reel upgrades |
 | Boatyard | Five boats and a motor upgrade |
 | Hats & Pets | Five hats and three pets |
@@ -149,6 +173,7 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - Fish, upgrades, quotas, rods, lures, boats and stores: tables at the top of `scripts/kit.gd`
 - Day length, lanterns, crew size: top of `scripts/game.gd`
 - The story: `STORY` in `scripts/kit.gd` for the journal, and `scripts/cast.gd` for Nell and the props
+- Boss lures and free-play weather: `CALLS` and `FREE_DAYS` in `scripts/kit.gd`. Boss toughness: `_boss_size` in `scripts/game.gd`
 - Cutscenes: camera moves, captions and timing are all in `_write` in `scripts/cutscene.gd`
 - Reeling difficulty: `_fight` in `scripts/player.gd`
 - Colours and weather for each day: `LOOKS` in `scripts/world.gd`

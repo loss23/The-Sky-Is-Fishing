@@ -15,6 +15,7 @@ const LAST_DAY: int = 5
 const DAY_TIME: float = 300.0
 const BOSS_TIME: float = 240.0
 const VAULT_TIME: float = 150.0
+const BEAK_STUCK: float = 9.0  # seconds the heron's beak stays in the ground
 const JACKPOT: int = 1000000
 const PIG_COINS: int = 2500
 ## How much slower hunger, cold and the campfire run, to suit the longer days.
@@ -87,6 +88,11 @@ var _visited: Dictionary = {}
 var _luck_until: float = 0.0
 var _offerings: int = 0
 var _slam_t: float = 0.0
+var _stab_t: float = 5.0
+var beak_at: Vector3 = Vector3.ZERO
+var beak_wait: float = 0.0  # until the beak lands
+var beak_left: float = 0.0  # until it pulls free
+var heron_show: bool = false  # a scene wants the heron
 var _touch_t: float = 0.0
 var _was_up: bool = false
 var _known: Dictionary = {}  # lower-case name -> what KEPT remembers
@@ -292,6 +298,8 @@ func _open_lobby(alone: bool) -> void:
 
 func leave(message: String = "") -> void:
 	_finish_cut()
+	if hosting() and free_play() and playing() and _srv.has(1):
+		_srv_save()
 	phase = "menu"
 	paused = false
 	solo = false
@@ -502,6 +510,8 @@ func ware_price(kind: String, id: Variant) -> int:
 			return Kit.LOGS_PRICE
 		"pot":
 			return Kit.POT_PRICE
+		"call":
+			return int(Kit.CALLS[int(id) - 1][2])
 	return 0
 
 
@@ -559,6 +569,15 @@ func ware_info(index: int, pid: int) -> Array:
 			if maxed(id):
 				return [title, up[1], "Fully upgraded", "up_" + str(id), true]
 			return [title, up[1], act, "up_" + str(id), rich]
+		"call":
+			var lure: Array = Kit.CALLS[int(id) - 1]
+			if not free_play():
+				return ["Locked drawer", "Something in here is humming", "Opens after week 3", "call_%d" % id, false]
+			if int(crew.call) == int(id):
+				return [lure[0], lure[1], "You have it. B throws it", "call_%d" % id, true]
+			if int(crew.call) > 0:
+				return [lure[0], lure[1], "One boss lure at a time", "call_%d" % id, false]
+			return [lure[0], lure[1], act, "call_%d" % id, rich]
 		"meal":
 			return ["Hot Chowder", "Fills you up and warms you through", act, "food", rich]
 		"logs":
@@ -578,6 +597,8 @@ func _tag_wares() -> void:
 		var tag: Label3D = w.tag
 		if w.kind == "sell":
 			tag.text = "SELL FISH HERE"
+		elif w.kind == "call" and not free_play():
+			tag.text = "LOCKED"
 		elif owns(w.kind, w.id):
 			tag.text = "OWNED" if w.kind != "up" else "MAX"
 		else:
@@ -704,27 +725,46 @@ func level(key: String) -> int:
 
 ## Which of the five kinds of day this is. Endless runs go round again.
 func kind_of_day() -> int:
+	if free_play():
+		# Four kinds of weather, plus whatever a boss lure brings.
+		return LAST_DAY if phase == "boss" else (int(crew.day) - LAST_DAY * 3 - 1) % (LAST_DAY - 1) + 1
 	return (int(crew.day) - 1) % LAST_DAY + 1
 
 
 func lap() -> int:
-	return (int(crew.day) - 1) / LAST_DAY
+	return mini((int(crew.day) - 1) / LAST_DAY, 3)
 
 
-## Odd laps belong to the sky, even ones to the Undertow.
+## Three weeks, three bosses, and after that the lake is yours.
+func free_play() -> bool:
+	return not crew.is_empty() and int(crew.day) > LAST_DAY * 3
+
+
+## Whose week it is: 0 the Big One, 1 the Undertow, 2 the Night Heron.
+## In free play it's -1 for nobody, unless a boss lure has called one in.
+func foe() -> int:
+	if crew.is_empty():
+		return 0
+	if free_play():
+		return int(crew.foe) if phase == "boss" else -1
+	return mini(lap(), 2)
+
+
 func undertow_week() -> bool:
-	return not crew.is_empty() and lap() % 2 == 1
+	return foe() == 1
 
 
 ## [name, hint] for today.
 func day_row() -> Array:
-	return Kit.WEEK_TWO[kind_of_day() - 1] if undertow_week() else Kit.DAYS[kind_of_day() - 1]
+	if free_play():
+		return [boss_name(), "You asked for this."] if phase == "boss" else Kit.FREE_DAYS[kind_of_day() - 1]
+	return [Kit.DAYS, Kit.WEEK_TWO, Kit.WEEK_THREE][foe()][kind_of_day() - 1]
 
 
 func boss_name() -> String:
 	if phase == "vault":
 		return "Captain Oinkbeard"
-	return "The Undertow" if undertow_week() else "The Big One"
+	return ["The Big One", "The Undertow", "The Night Heron"][maxi(foe(), 0)]
 
 
 ## The Undertow comes and goes by the clock, so every screen agrees without extra messages.
@@ -734,11 +774,16 @@ func _undertow_turn() -> int:
 
 
 func undertow_up() -> bool:
-	if not playing() or not undertow_week():
+	if not undertow_week() or not playing():
 		return false
 	if phase == "boss":
 		var age: float = fmod(BOSS_TIME - time_left, 32.0)
 		return int(crew.boss) > 0 and age > 1.5 and age < 26.0
+	return _visiting()
+
+
+## On ordinary days the week's boss drops by for part of every 80 seconds, unless it's been beaten back.
+func _visiting() -> bool:
 	var age2: float = fmod(DAY_TIME - time_left, 80.0)
 	return kind_of_day() < LAST_DAY and age2 > 32.0 and age2 < 68.0 and _undertow_turn() != int(crew.sunk)
 
@@ -748,11 +793,42 @@ func undertow_spot() -> Vector3:
 	return Vector3(sin(a) * 43.0, 0, cos(a) * 43.0)
 
 
+func heron_up() -> bool:
+	if foe() != 2 or not playing():
+		return false
+	return int(crew.boss) > 0 if phase == "boss" else _visiting()
+
+
+func beak_stuck() -> bool:
+	return heron_up() and beak_wait <= 0.0 and beak_left > 0.0
+
+
+## Everyone counts the strike down on their own clock, starting from the same warning.
+func _tick_beak(delta: float) -> void:
+	if beak_wait > 0.0:
+		beak_wait -= delta
+		return
+	for pid: int in players:
+		if foe() == 2 and players[pid].line_mode == Player.LINE_BOSS:
+			# It can't pull free with a line on it.
+			beak_left = maxf(beak_left, 1.0)
+			return
+	beak_left = maxf(beak_left - delta, 0.0)
+
+
+func start_beak(at: Vector3, seconds: float) -> void:
+	beak_at = at
+	beak_wait = seconds
+	beak_left = BEAK_STUCK
+
+
 func boss_in_reach(pos: Vector3) -> bool:
 	if phase == "vault":
 		return int(crew.pig) > 0
 	if undertow_week():
 		return undertow_up() and Vector2(pos.x - undertow_spot().x, pos.z - undertow_spot().z).length() < 46.0
+	if foe() == 2:
+		return beak_stuck() and Vector2(pos.x - beak_at.x, pos.z - beak_at.z).length() < 42.0
 	return phase == "boss"
 
 
@@ -760,6 +836,8 @@ func boss_in_reach(pos: Vector3) -> bool:
 func boss_anchor() -> Vector3:
 	if phase == "vault":
 		return world.piggy.hold_point()
+	if foe() == 2:
+		return world.heron.hold_point()
 	return world.undertow.hold_point() if undertow_week() else world.angler.global_position + Vector3(0, -2.0, 0)
 
 
@@ -823,10 +901,12 @@ func _command(what: String, value: int = 0) -> void:
 			elif hosting():
 				if phase == "lobby":
 					srv_start_run()
-				elif phase == "day" and int(crew.banked) >= int(crew.quota):
+				elif phase == "day" and not free_play() and int(crew.banked) >= int(crew.quota):
 					_srv_finish_day()
 		"pot":
 			ask("pot", 0)
+		"call":
+			ask("call", 0)
 		"ping":
 			if controls_on() and my_player() != null:
 				_ping.rpc(my_player().look_spot())
@@ -875,6 +955,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_command("go")
 			KEY_G:
 				_command("pot")
+			KEY_B:
+				_command("call")
 			KEY_T:
 				_command("ping")
 			KEY_P:
@@ -888,7 +970,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_BACK:
 				_command("journal")
 			JOY_BUTTON_DPAD_UP:
-				_command("go")
+				_command("call" if free_play() and phase == "day" else "go")
 			JOY_BUTTON_RIGHT_SHOULDER:
 				_command("pot")
 			JOY_BUTTON_DPAD_LEFT:
@@ -913,20 +995,25 @@ func _scene_for(from: String, new_phase: String, seconds: float) -> String:
 		"day":
 			if from == "vault":
 				return "page" if crew.pig_done else ""
+			if from == "boss":
+				return ""
 			var day: int = crew.day
 			if fresh and seconds > DAY_TIME - 1.0:
 				if day == 1:
 					return "intro"
 				if day == LAST_DAY + 1:
 					return "wakes"
-				# The story is told once. Later weeks go straight to the fishing.
-				if day < LAST_DAY * 2:
+				if day == LAST_DAY * 2 + 1:
+					return "arrives"
+				if day == LAST_DAY * 3 + 1:
+					return "free"
+				if day < LAST_DAY * 3:
 					return "tale_%d" % day
 		"boss":
 			if fresh and seconds > BOSS_TIME - 1.0:
-				return "deep_comes" if undertow_week() else "sky_comes"
+				return ["sky_comes", "deep_comes", "heron_comes"][maxi(foe(), 0)]
 		"won":
-			return "deep_falls" if undertow_week() else "sky_falls"
+			return ["sky_falls", "deep_falls", "heron_falls"][maxi(foe(), 0)]
 		"lost":
 			return "lost"
 		"vault":
@@ -953,10 +1040,14 @@ func chapters() -> int:
 	if crew.is_empty() or phase == "lobby":
 		return 0
 	var day: int = crew.day
-	if day > LAST_DAY * 2 or (day == LAST_DAY * 2 and phase == "won"):
-		return LAST_DAY * 2 + 1
+	if free_play() or (day == LAST_DAY * 3 and phase == "won"):
+		return Kit.STORY.size()
+	if day == LAST_DAY * 2 and phase == "won":
+		return day + 1
+	# Weeks 2 and 3 have an extra page between them.
+	var page: int = 1 if day > LAST_DAY * 2 else 0
 	# At the market the next day hasn't happened yet.
-	return day - 1 if phase == "shop" and int(crew.tries) == 0 else day
+	return day + page - (1 if phase == "shop" and int(crew.tries) == 0 else 0)
 
 
 func _start_cut(scene: String) -> void:
@@ -985,6 +1076,7 @@ func skip_asked() -> bool:
 
 func _run_cut(delta: float) -> void:
 	_cut_age += delta
+	_tick_beak(delta)
 	if not prefs.scenes:
 		skip_cut()
 	if hosting():
@@ -1004,6 +1096,9 @@ func _finish_cut() -> void:
 		return
 	cut = ""
 	deep_show = false
+	heron_show = false
+	beak_wait = 0.0
+	beak_left = 0.0
 	world.undertow.peek = false
 	director.stop()
 	hud.end_cut()
@@ -1036,7 +1131,9 @@ func _process(delta: float) -> void:
 		_menu_cam.look_at(Vector3(0, 8.5, 0))
 		world.set_progress(0.6)
 	elif phase == "day":
-		world.set_progress(1.0 - time_left / DAY_TIME)
+		# Free days go up and then down, so the sun never jumps from one to the next.
+		var gone: float = 1.0 - time_left / DAY_TIME
+		world.set_progress(1.0 - gone if free_play() and int(crew.day) % 2 == 1 else gone)
 	elif phase == "boss":
 		world.set_progress(1.0 - time_left / BOSS_TIME)
 
@@ -1062,17 +1159,18 @@ func _steer_angler(focus: Vector3) -> void:
 			world.splash(undertow_spot(), 5.0)
 			if phase == "day" and cut == "":
 				hud.toast("The Undertow has surfaced! Hook it for coins, or keep clear", 1)
+	_steer_heron()
 	if cut != "" and director.steers:
 		beast.diving = false
 		beast.gape = 0.3
 		beast.goal = director.beast_goal
-	elif phase == "won" and not undertow_week() and not sky_home:
+	elif phase == "won" and foe() == 0 and not sky_home:
 		beast.diving = true
 		# Falls outward, so it always lands in the lake.
 		var outward: Vector3 = Vector3(beast.position.x, 0, beast.position.z)
 		outward = outward.normalized() if outward.length() > 0.5 else Vector3(0, 0, 1)
 		beast.goal = outward * 44.0 + Vector3(0, -16, 0)
-	elif phase == "boss" and not undertow_week():
+	elif phase == "boss" and foe() == 0:
 		var a: float = time_left * 0.11
 		var hp: float = float(crew.boss) / maxf(float(crew.boss_max), 1.0)
 		beast.goal = Vector3(sin(a) * 17.0, 12.5 + hp * 6.5, cos(a) * 17.0)
@@ -1087,6 +1185,30 @@ func _steer_angler(focus: Vector3) -> void:
 		beast.gape = 0.6 if focus.y > 8.0 else 0.2
 
 
+func _steer_heron() -> void:
+	var bird: Node3D = world.heron
+	var was: bool = bird.here
+	bird.here = heron_up() or heron_show
+	bird.furious = phase == "boss" and bool(crew.rage)
+	bird.poised = bird.here and beak_wait > 0.0
+	bird.down = bird.here and beak_wait < 0.2 and beak_left > 0.0
+	bird.aim = beak_at
+	if bird.poised or bird.down:
+		# Close enough to reach, but never on top of the island.
+		var out: Vector3 = Vector3(beak_at.x, 0, beak_at.z)
+		var far: float = out.length()
+		out = out / far if far > 0.5 else Vector3(0, 0, 1)
+		bird.stand = out * maxf(far + 13.0, 20.0)
+	elif cut != "":
+		bird.stand = Vector3(5, 0, 38)
+	else:
+		var a: float = time_left * 0.05 + (0.0 if crew.is_empty() else float(crew.day))
+		bird.stand = Vector3(sin(a) * 35.0, 0, cos(a) * 35.0)
+	if bird.here and not was and phase == "day" and cut == "":
+		sfx.play("gull", 0.45)
+		hud.toast("The Night Heron is here! Dodge the beak, then hook it while it's stuck", 1)
+
+
 func _physics_process(delta: float) -> void:
 	if frozen():
 		return
@@ -1095,10 +1217,11 @@ func _physics_process(delta: float) -> void:
 		_run_cut(delta)
 		return
 	_clock += delta
+	_tick_beak(delta)
 	if phase == "day" and not surprise.is_empty():
 		surprise.left = maxf(float(surprise.left) - delta, 0.0)
 	if playing():
-		if time_left > 30.0 and time_left - delta <= 30.0:
+		if time_left > 30.0 and time_left - delta <= 30.0 and not (free_play() and phase == "day"):
 			sfx.play("horn")
 			if phase == "day":
 				hud.toast("30 seconds left. Time to bring your catch home", 1)
@@ -1118,6 +1241,7 @@ func _physics_process(delta: float) -> void:
 		_srv_wood(delta)
 		_srv_shark(delta)
 		_srv_undertow(delta)
+		_srv_heron(delta)
 		_srv_crabs(delta)
 		_srv_pots(delta)
 		_srv_events(delta)
@@ -1197,7 +1321,7 @@ func _srv_save() -> void:
 		shared.day = int(shared.day) + 1
 		shared.tries = 0
 		shared.lanterns = mini(int(shared.lanterns) + 1, int(level_row()[3]))
-		shared.note = "Welcome back. A new week starts today."
+		shared.note = "Welcome back. No more quotas from here on." if int(shared.day) > LAST_DAY * 3 else "Welcome back. A new week starts today."
 	var data: Dictionary = {
 		"solo": solo, "crew": shared, "people": book, "host": str(_srv[1].name),
 		"scrap_day": _scrap_day, "saved_at": int(Time.get_unix_time_from_system()),
@@ -1234,7 +1358,7 @@ func _forget_save() -> void:
 
 func _reset_crew() -> void:
 	crew = {
-		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0,
+		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0, "foe": -1, "call": 0,
 		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
 	}
 	_crew_dirty = true
@@ -1263,11 +1387,15 @@ func _srv_begin_day() -> void:
 	var day: int = kind_of_day()
 	var row: Array = Kit.DAYS[day - 1]
 	crew.sunk = -1
+	crew.foe = -1
 	_slam_t = 3.0
+	_stab_t = 6.0
 	_touch_t = 0.0
 	crew.banked = 0
 	crew.note = ""
 	crew.quota = int(int(row[2]) * (1.0 + 0.75 * (_srv.size() - 1)) * float(level_row()[1]) * (1.0 + 0.7 * lap()))
+	if free_play():
+		crew.quota = 0
 	crew.rage = false
 	_srv_set_market()
 	_kinds.clear()
@@ -1286,7 +1414,7 @@ func _srv_begin_day() -> void:
 	_mark_t = 14.0
 	_spot_t = 10.0
 	if day == LAST_DAY:
-		crew.boss_max = maxi(4 + 2 * _srv.size() + 2 * lap() + (2 if int(crew.diff) == 2 else 0) + (2 if undertow_week() else 0) - int(crew.weak), 3)
+		crew.boss_max = _boss_size(mini(lap(), 2)) - int(crew.weak)
 		crew.boss = crew.boss_max
 	_flush()
 	_set_phase.rpc("boss" if day == LAST_DAY else "day", BOSS_TIME if day == LAST_DAY else DAY_TIME)
@@ -1314,7 +1442,18 @@ func _srv_clear_lake(keep_bags: bool = false) -> void:
 	_dirty = true
 
 
+## How many times a boss has to be hooked.
+func _boss_size(which: int) -> int:
+	return 4 + 2 * _srv.size() + (2 if int(crew.diff) == 2 else 0) + int([0, 4, 2][which])
+
+
 func _srv_finish_day() -> void:
+	if free_play():
+		if phase == "boss":
+			_srv_end_call(int(crew.boss) <= 0)
+		else:
+			_srv_roll_day()
+		return
 	var day: int = kind_of_day()
 	var passed: bool = int(crew.banked) >= int(crew.quota) if day < LAST_DAY else int(crew.boss) <= 0
 	_srv_clear_lake(true)
@@ -1345,7 +1484,7 @@ func _srv_finish_day() -> void:
 	_set_phase.rpc("shop", 0.0)
 
 
-## After a finale: on to the next week, with the other boss waiting at the end of it.
+## After a finale: on to the next week, or to free play once all three bosses are beaten.
 func srv_endless() -> void:
 	if phase != "won":
 		return
@@ -1353,10 +1492,89 @@ func srv_endless() -> void:
 	crew.tries = 0
 	# Winning a week relights a lantern.
 	crew.lanterns = mini(int(crew.lanterns) + 1, int(level_row()[3]))
-	crew.note = "Week %d. Something under the lake is awake, and quotas are higher." % (lap() + 1) if undertow_week() else "Week %d. The sky is fishing again, and quotas are higher." % (lap() + 1)
+	crew.weak = 0
+	crew.note = "No more quotas. Fish, explore, and stay as long as you like." if free_play() else ["", "Week 2. Something under the lake is awake, and quotas are higher.", "Week 3. Something saw the light, and quotas are higher."][lap()]
 	_srv_launch()
 	_flush()
 	_set_phase.rpc("shop", 0.0)
+
+
+# ------------------------------------------------------------------ host: free play
+
+## One day runs into the next. Nobody gets moved, and nothing is taken away.
+func _srv_roll_day() -> void:
+	crew.day = int(crew.day) + 1
+	crew.tries = 0
+	_srv_set_market()
+	_kinds.clear()
+	_srv_pick_jobs()
+	_visited.clear()
+	_offerings = 0
+	_srv_stock_isles()
+	time_left = DAY_TIME
+	_flush()
+	_new_day.rpc(int(crew.day))
+	_srv_save()
+
+
+## Throws the crew's boss lure. The day waits, just as it does for the vault.
+func _srv_call(pid: int) -> void:
+	if not free_play() or phase != "day":
+		return
+	if int(crew.call) <= 0:
+		_note.rpc_id(pid, "You need a boss lure. Lures & Bait sells them", "tick")
+		return
+	_held_time = clampf(time_left, 20.0, DAY_TIME - 2.0)
+	crew.foe = int(crew.call) - 1
+	crew.call = 0
+	crew.rage = false
+	crew.boss_max = _boss_size(int(crew.foe))
+	crew.boss = crew.boss_max
+	_baits.clear()
+	_marks.clear()
+	_send_baits()
+	_srv_end_event()
+	for each: int in _srv:
+		srv_cancel(each)
+		_srv_unseat(each)
+		var p: Dictionary = _srv[each]
+		p.gull = false
+		p.down = 0.0
+		p.hp = 100.0
+	_srv_launch()
+	_mark_t = 8.0
+	_stab_t = 6.0
+	_flush()
+	_send_vitals()
+	_set_phase.rpc("boss", BOSS_TIME)
+
+
+## Win or lose, it's back to the same day. Nobody loses a lantern over a friendly match.
+func _srv_end_call(won: bool) -> void:
+	var which: int = crew.foe
+	var pay: int = int(Kit.CALLS[which][2]) * 2 if won else 0
+	_marks.clear()
+	for pid: int in _srv:
+		srv_cancel(pid)
+		_srv[pid].down = 0.0
+		_srv[pid].hp = maxf(_srv[pid].hp, 60.0)
+	crew.rage = false
+	crew.wallet = int(crew.wallet) + pay
+	_flush()
+	_send_vitals()
+	_set_phase.rpc("day", _held_time)
+	_call_over.rpc(which, won, pay)
+	_srv_save()
+
+
+## Passing out far from home shouldn't strand anyone, so empty boats come back too.
+func _srv_fetch_boats(pid: int) -> void:
+	for other: int in _srv:
+		if not seat_of(other).is_empty():
+			return
+		if other != pid and players.has(other) and players[other].global_position.length() > 30.0:
+			return
+	_srv_launch()
 
 
 # ------------------------------------------------------------------ host: bounties
@@ -1541,6 +1759,13 @@ func _srv_shop(pid: int, index: int) -> void:
 	if owns(kind, id):
 		_note.rpc_id(pid, "Already yours", "tick")
 		return
+	if kind == "call":
+		if not free_play():
+			_note.rpc_id(pid, "Boss lures are for after week 3", "tick")
+			return
+		if int(crew.call) > 0:
+			_note.rpc_id(pid, "One boss lure at a time. B throws it", "tick")
+			return
 	var cost: int = ware_price(kind, id)
 	if int(crew.wallet) < cost:
 		_note.rpc_id(pid, "Not enough coins. Sell some fish at the Fish Market", "tick")
@@ -1569,6 +1794,9 @@ func _srv_shop(pid: int, index: int) -> void:
 			data.append(_berth(crew.fleet.size() - 1, int(id)))
 			_launch.rpc(data)
 			title = Kit.BOATS[id][0]
+		"call":
+			crew.call = int(id)
+			title = Kit.CALLS[int(id) - 1][0]
 		"up":
 			crew.up[id] = level(str(id)) + 1
 			title = Kit.UPGRADES[id][0]
@@ -2059,7 +2287,7 @@ func _srv_drop_wood(at_wreck: bool = false) -> void:
 
 ## Hunger, cold and health. Returns false if the run just ended.
 func _srv_survive(delta: float) -> bool:
-	var harsh: float = float(level_row()[5]) * (1.0 + 0.15 * lap())
+	var harsh: float = float(level_row()[5]) * (1.0 + (0.0 if free_play() else 0.15 * lap()))
 	var land: Dictionary = Kit.MAPS[world.map_index]
 	var day: int = kind_of_day()
 	fire = maxf(fire - (1.25 if day == 3 else 0.75) * CALM * pow(0.75, level("pit")) * delta, 0.0)
@@ -2135,7 +2363,8 @@ func _srv_black_out(pid: int) -> bool:
 	p.hp = 60.0
 	p.food = maxf(p.food, 50.0)
 	p.warm = 70.0
-	crew.lanterns = int(crew.lanterns) - 1
+	if not free_play():
+		crew.lanterns = int(crew.lanterns) - 1
 	_dirty = true
 	if int(crew.lanterns) <= 0:
 		_srv_clear_lake()
@@ -2144,6 +2373,8 @@ func _srv_black_out(pid: int) -> bool:
 		_set_phase.rpc("lost", 0.0)
 		return false
 	_srv_unseat(pid)
+	if free_play() and phase == "day":
+		_srv_fetch_boats(pid)
 	_flush()
 	_send_vitals()
 	var spot: Vector3 = world.fire_pos() * 0.72
@@ -2339,6 +2570,10 @@ func _srv_bank(pid: int) -> void:
 		_tell(pid, "fuse", 0)
 	_srv_job("haul", amount, true)
 	crew.banked = before + amount
+	if free_play():
+		# With no quota to fill, the cooler just pays.
+		crew.wallet = int(crew.wallet) + amount
+		_crew_dirty = true
 	p.wanted = 0
 	_dirty = true
 	_banked.rpc(pid, amount)
@@ -2442,7 +2677,7 @@ func _srv_result(pid: int, won: bool) -> void:
 			return
 		if phase == "day":
 			# Beaten back for now: coins, and less of it to face at the end of the week.
-			if good and undertow_week():
+			if good and foe() > 0:
 				crew.sunk = _undertow_turn()
 				crew.weak = mini(int(crew.weak) + 1, 4)
 				crew.wallet = int(crew.wallet) + 60
@@ -2462,8 +2697,9 @@ func _srv_result(pid: int, won: bool) -> void:
 			if int(crew.boss) <= 0:
 				_srv_finish_day()
 		elif randf() < 0.4 and _held_bait(pid) == 0:
-			if undertow_week():
-				var tug: Vector3 = undertow_spot() - players[pid].global_position
+			if foe() > 0:
+				# The Undertow drags you in. The heron flings you away.
+				var tug: Vector3 = undertow_spot() - players[pid].global_position if undertow_week() else players[pid].global_position - beak_at
 				tug.y = 0.0
 				_srv_unseat(pid)
 				_srv_hurt(pid, 12.0)
@@ -2597,7 +2833,7 @@ func _srv_hotspot(delta: float) -> void:
 
 func _srv_marks(delta: float) -> void:
 	var day: int = kind_of_day()
-	if day < 3 and lap() > 0:
+	if day < 3 and lap() > 0 and not free_play():
 		day = 3
 	if day >= 3:
 		_mark_t -= delta
@@ -2620,7 +2856,10 @@ func _srv_land_marks() -> void:
 ## Aims near someone who is standing on the island or a dock.
 ## On the Undertow's own day its tentacles do the hitting, with lightning once it's furious.
 func _srv_pick_mark(day: int) -> void:
-	if phase == "boss" and undertow_week():
+	if phase == "boss" and foe() == 2:
+		if crew.rage:
+			_srv_aim_mark(5)
+	elif phase == "boss" and undertow_week():
 		if crew.rage and randf() < 0.4:
 			_srv_aim_mark(0)
 		elif undertow_up():
@@ -2654,6 +2893,28 @@ func _srv_undertow(delta: float) -> void:
 			_srv_unseat(pid)
 			_srv_hurt(pid, 18.0)
 			_yank.rpc_id(pid, away.normalized() * 15.0 + Vector3(0, 9.0, 0))
+
+
+## The Night Heron picks someone, warns them, and strikes. Then its beak is stuck for a while.
+func _srv_heron(delta: float) -> void:
+	if not heron_up():
+		_stab_t = 6.0
+		return
+	if beak_wait > 0.0 or beak_left > 0.0:
+		return
+	_stab_t -= delta
+	if _stab_t > 0.0:
+		return
+	_stab_t = randf_range(3.5, 6.0) * float(level_row()[2]) * (0.6 if crew.rage else 1.0)
+	var a: float = randf() * TAU
+	var at: Vector3 = Vector3(sin(a) * 7.0, 0.6, cos(a) * 7.0)
+	var ids: Array = players.keys().filter(func(who_id: int) -> bool: return _srv.has(who_id) and _srv[who_id].down <= 0.0 and _held_bait(who_id) == 0 and players[who_id].global_position.length() < 75.0)
+	if not ids.is_empty():
+		at = players[ids[randi() % ids.size()]].global_position + Vector3(randf_range(-1.2, 1.2), 0, randf_range(-1.2, 1.2))
+	at.y = 0.6
+	var seconds: float = 2.6 if crew.rage else 3.2
+	_marks.append({"pos": at, "at": _clock + seconds, "type": 4})
+	_mark.rpc(at, seconds, 4)
 
 
 func _srv_aim_mark(type: int) -> void:
@@ -2951,6 +3212,8 @@ func _req(what: String, value: int) -> void:
 				_cut_votes[pid] = true
 		"pot":
 			_srv_drop_pot(pid)
+		"call":
+			_srv_call(pid)
 		"let_go":
 			_srv_let_go(pid)
 		"throw":
@@ -3017,7 +3280,9 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 	var from: String = phase
 	phase = new_phase
 	sky_home = false
-	director.troupe.settle(nell_is_back(), kind_of_day() if not crew.is_empty() else 1, world.height(3.1, 8.1))
+	beak_wait = 0.0
+	beak_left = 0.0
+	director.troupe.settle(nell_is_back(), Kit.NELL_SAYS[mini(maxi(lap() - 1, 0) * 5 + kind_of_day() - 1, Kit.NELL_SAYS.size() - 1)] if not crew.is_empty() else "", world.height(3.1, 8.1))
 	world.set_lamp(lamp_lit())
 	time_left = seconds
 	paused = false
@@ -3032,11 +3297,8 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 			players[pid].teleport(_home_spot(pid))
 	var free_mouse: bool = new_phase == "won" or new_phase == "lost"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free_mouse else Input.MOUSE_MODE_CAPTURED
-	var look: int = 0 if new_phase == "lobby" else kind_of_day() - 1
-	if new_phase != "lobby" and undertow_week() and (kind_of_day() == 1 or kind_of_day() == LAST_DAY):
-		look = 5
-	world.set_look(look)
-	sfx.set_mood("tense" if new_phase == "boss" or new_phase == "vault" or (new_phase == "day" and (kind_of_day() >= 3 or undertow_week())) else "calm")
+	world.set_look(0 if new_phase == "lobby" else _sky_today())
+	sfx.set_mood("tense" if new_phase == "boss" or new_phase == "vault" or (new_phase == "day" and (foe() > 0 or (kind_of_day() >= 3 and not free_play()))) else "calm")
 	if new_phase != "lobby":
 		_write_best()
 	match new_phase:
@@ -3049,6 +3311,8 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 		"boss":
 			sfx.play("roar")
 			hud.announce_day(int(crew.day))
+			if foe() == 2:
+				hud.toast("Get out of the white circle, then hook the beak while it's stuck", 0)
 		"vault":
 			sfx.play("roar", 1.6)
 			hud.announce("???", "The map folds itself shut. You smell bacon and gunpowder.", 6.0)
@@ -3059,7 +3323,7 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 			world.set_progress(0.35)
 			hud.announce("The market is open", crew.note, 6.0)
 		"won":
-			trophy("deep" if undertow_week() else "sky")
+			trophy(["sky", "deep", "heron"][maxi(foe(), 0)])
 			if int(crew.diff) == 2:
 				trophy("nightmare")
 			if hosting():
@@ -3075,6 +3339,36 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 	var scene: String = _scene_for(from, new_phase, seconds)
 	if scene != "":
 		_start_cut(scene)
+
+
+## Weeks 2 and 3 open and close under skies of their own.
+func _sky_today() -> int:
+	var day: int = kind_of_day()
+	if foe() > 0 and (day == 1 or day == LAST_DAY):
+		return 4 + foe()
+	return day - 1
+
+
+@rpc("authority", "call_local", "reliable")
+func _new_day(day: int) -> void:
+	crew.day = day
+	time_left = DAY_TIME
+	world.set_look(_sky_today())
+	director.troupe.settle(nell_is_back(), Kit.NELL_SAYS[mini(9 + kind_of_day(), Kit.NELL_SAYS.size() - 1)], world.height(3.1, 8.1))
+	hud.announce_day(day)
+	sfx.play("horn")
+	_write_best()
+
+
+@rpc("authority", "call_local", "reliable")
+func _call_over(which: int, won: bool, pay: int) -> void:
+	var title: String = ["The Big One", "The Undertow", "The Night Heron"][which]
+	if won:
+		trophy("called")
+		sfx.play("win")
+		hud.announce("Good match!", "%s goes home.   +%d coins" % [title, pay], 6.0)
+	else:
+		hud.announce("It got bored", "%s wanders off. Bring another lure any time." % title, 6.0)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -3210,7 +3504,7 @@ func _woke(pid: int, at: Vector3, saved: bool) -> void:
 		return
 	if players.has(pid):
 		players[pid].teleport(at)
-	hud.toast("%s by the fire. A lantern went out" % ("You wake" if is_me(pid) else who(pid) + " wakes"), 1)
+	hud.toast("%s by the fire. %s" % ["You wake" if is_me(pid) else who(pid) + " wakes", "The bag is gone" if free_play() else "A lantern went out"], 1)
 
 
 @rpc("authority", "call_local", "unreliable_ordered")
@@ -3256,7 +3550,7 @@ func _job_done(text: String, pay: int) -> void:
 func _enraged() -> void:
 	sfx.play("roar", 0.7)
 	world.bolt(Vector3(0, 0, 34))
-	hud.toast("IT'S FURIOUS! Watch the whirlpool and the lightning" if undertow_week() else "IT'S FURIOUS! Lightning and hooks together now", 1)
+	hud.toast("IT'S FURIOUS! " + ["Lightning and hooks together now", "Watch the whirlpool and the lightning", "Faster strikes, and falling feathers"][maxi(foe(), 0)], 1)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -3268,8 +3562,10 @@ func _set_hotspot(at: Vector3, on: bool) -> void:
 func _mark(at: Vector3, seconds: float, type: int) -> void:
 	world.add_mark(at, seconds, type)
 	sfx.play("tick", 0.6)
+	if type == 4:
+		start_beak(at, seconds)
 	await get_tree().create_timer(seconds).timeout
-	sfx.play(["thunder", "grab", "boom", "boom"][type], 0.6 if type == 1 else randf_range(0.8, 1.1))
+	sfx.play(["thunder", "grab", "boom", "boom", "boom", "snap"][type], 0.6 if type == 1 else randf_range(0.8, 1.1))
 	var me: Node3D = my_player()
 	if me != null and me.global_position.distance_to(at) < 14.0:
 		me.shake = maxf(me.shake, 0.4)
@@ -3383,14 +3679,14 @@ func _zapped(pid: int, lost: int, type: int) -> void:
 		if type == 3:
 			hud.toast("Crushed by loose change!", 1)
 			return
-		hud.toast(("Flattened by a tentacle! Dropped %d" if type == 2 else "Struck by lightning! Dropped %d") % lost, 1)
+		hud.toast({2: "Flattened by a tentacle! Dropped %d", 4: "Pecked! Dropped %d", 5: "Pinned by a feather the size of a door! Dropped %d"}.get(type, "Struck by lightning! Dropped %d") % lost, 1)
 
 
 @rpc("authority", "call_local", "reliable")
 func _banked(pid: int, amount: int) -> void:
 	if is_me(pid):
 		sfx.play("bank")
-		hud.toast("Banked %d" % amount, 2)
+		hud.toast(("The cooler pays %d coins" if free_play() else "Banked %d") % amount, 2)
 		if amount >= 150:
 			trophy("haul")
 	else:
@@ -3508,9 +3804,13 @@ func _pig_escapes() -> void:
 @rpc("authority", "call_local", "reliable")
 func _beaten_back(pid: int, weak: int) -> void:
 	sfx.play("win")
-	world.undertow.hurt()
-	hud.splat()
-	hud.toast("%s beat the Undertow back!  +60 coins" % ("You" if is_me(pid) else who(pid)), 2)
+	if undertow_week():
+		world.undertow.hurt()
+		hud.splat()
+	else:
+		world.heron.hurt()
+		beak_left = 0.0
+	hud.toast("%s beat back %s!  +60 coins" % ["You" if is_me(pid) else who(pid), boss_name()], 2)
 	hud.toast("It will be %d weaker on the last day of the week" % weak, 0)
 
 
@@ -3520,13 +3820,17 @@ func _boss_hit(pid: int, left: int) -> void:
 	if undertow_week():
 		world.undertow.hurt()
 		hud.splat()
+	elif foe() == 2:
+		world.heron.hurt()
+		# Every hit shakes it loose, so each hook has to be earned with another dodge.
+		beak_left = minf(beak_left, 0.5)
 	else:
 		world.angler.hurt()
 	var me: Node3D = my_player()
 	if me != null:
 		me.shake = 0.7
 	if left > 0:
-		hud.toast(("%s tore a hold loose! %d to go" if undertow_week() else "%s dragged it lower! %d to go") % ["You" if is_me(pid) else who(pid), left], 2)
+		hud.toast(["%s dragged it lower! %d to go", "%s tore a hold loose! %d to go", "%s bent the beak! %d to go"][maxi(foe(), 0)] % ["You" if is_me(pid) else who(pid), left], 2)
 
 
 # ------------------------------------------------------------------ local bits

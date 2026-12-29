@@ -136,7 +136,7 @@ const BOATS: Array = [
 ## name, icon, where it stands around the island, awning colour, goods as [kind, id]
 const STORES: Array = [
 	["FISH MARKET", "food", 1.07, Color(0.25, 0.62, 0.75), [["sell", ""]]],
-	["LURES & BAIT", "up_lure", 1.98, Color(0.3, 0.72, 0.55), [["lure", 1], ["lure", 2], ["lure", 3], ["lure", 4], ["lure", 5]]],
+	["LURES & BAIT", "up_lure", 1.98, Color(0.3, 0.72, 0.55), [["lure", 1], ["lure", 2], ["lure", 3], ["lure", 4], ["lure", 5], ["call", 1], ["call", 2], ["call", 3]]],
 	["OUTFITTER", "up_coat", 2.74, Color(0.92, 0.7, 0.28), [["up", "coat"], ["up", "boots"], ["up", "knife"], ["up", "lunch"], ["up", "pit"], ["meal", ""], ["logs", ""], ["pot", ""]]],
 	["ROD SHOP", "up_rod", 5.12, Color(0.85, 0.36, 0.32), [["rod", 1], ["rod", 2], ["rod", 3], ["rod", 4], ["up", "line"], ["up", "reel"]]],
 	["BOATYARD", "store_boat", 5.88, Color(0.42, 0.45, 0.8), [["boat", 1], ["boat", 2], ["boat", 3], ["boat", 4], ["boat", 5], ["up", "motor"]]],
@@ -179,6 +179,8 @@ const TROPHIES: Dictionary = {
 	"contest": ["Best in Show", "Win a weigh-in", false],
 	"sky": ["Sky Catcher", "Beat the boss of week 1", false],
 	"deep": ["Deep Trouble", "Beat the boss of week 2", false],
+	"heron": ["Moonstruck", "Beat the boss of week 3", false],
+	"called": ["One More Round", "Beat a boss you called with a lure", false],
 	"nightmare": ["Wide Awake", "Beat any boss on Nightmare", false],
 	"pig": ["Bringing Home the Bacon", "Break Captain Oinkbeard", true],
 	"hog": ["Money to Burn", "Buy The Gilded Hog", true],
@@ -218,7 +220,34 @@ const WEEK_TWO: Array = [
 ]
 
 
-## The story so far, one row for each day and one for the ending: [title, what happened].
+## Week three belongs to the Night Heron.
+const WEEK_THREE: Array = [
+	["Two Moons", "One of them is an eye. Keep moving, and hook the beak when it sticks."],
+	["Long Legs in the Fog", "Every time you drive the heron off, it's weaker on day 15."],
+	["White Thunder", "Lightning above, and a beak in between."],
+	["Feeding Night", "Falling hooks, and something wading closer."],
+	["The Night Heron", "It strikes, it sticks, you hook it."],
+]
+
+
+## Free play goes round these four for as long as you like. Quotas never come back.
+const FREE_DAYS: Array = [
+	["Golden Evening", "No quota. The lake is yours."],
+	["Ghost Fog", "Fog Ghosts are biting. Take the boat somewhere quiet."],
+	["Thunderhead", "Fast bites and Volt Eels. Watch for the glowing circles."],
+	["Red Moon", "Blood Snappers, richer bait and hooks falling from above."],
+]
+
+
+## Boss lures, for free play only: [name, about, price]. In the order of the bosses.
+const CALLS: Array = [
+	["Thunder Fly", "One use. B calls down the Big One", 150],
+	["Drowned Bell", "One use. B wakes the Undertow", 200],
+	["Silver Minnow", "One use. B brings back the Night Heron", 250],
+]
+
+
+## The story so far, one row for each day and one after each of the last two weeks: [title, what happened].
 const STORY: Array = [
 	["The Letter", "Nell Marrow, the last keeper, vanished 30 years ago. Last week she wrote asking for someone with a rod."],
 	["The First Bottle", "A line came down through the fog with a note on it. The sky took Nell the night her lamp went dark."],
@@ -231,6 +260,31 @@ const STORY: Array = [
 	["It Takes Two", "It's too hurt to lift the Undertow alone. But you can fish."],
 	["The Undertow", "Nell lit the lighthouse again, and the Undertow came up to put it out."],
 	["No Hook", "The Undertow sank. A line came down with no hook on it, just to say hello."],
+	["Two Moons", "Something saw the light. One of the two moons over the lake blinked."],
+	["What Eats Fish", "The Night Heron finds a full lake, empties it and moves on."],
+	["The Biggest Fish", "The Big One is hiding. A bird that size isn't here for minnows."],
+	["Standing Still", "It strikes so hard that its beak gets stuck. Nell has a plan. You're the bait."],
+	["The Night Heron", "It came for the Big One, and you were in the way."],
+	["Nobody's Counting", "The heron left for an easier lake. No more quotas. Just fishing."],
+]
+
+
+## What Nell says beside the lighthouse: five days of week 2, five of week 3, then free play.
+const NELL_SAYS: Array[String] = [
+	"Thirty years, and nobody painted the door.",
+	"Stay where the light can see you.",
+	"Storm's good. It hates the lightning too.",
+	"One more day. Eat something.",
+	"I'll keep the light on. Go!",
+	"Only trust the moon that isn't looking at you.",
+	"If you hear one big footstep, run.",
+	"The Big One's hiding. I would too.",
+	"Remember: stand still, then don't.",
+	"Watch the beak!",
+	"Nice evening for it.",
+	"Fog's in. No hurry, though.",
+	"I'd fish under the roof today. If we had one.",
+	"Red moon. Just the one, thankfully.",
 ]
 
 
