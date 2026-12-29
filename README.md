@@ -70,7 +70,7 @@ Press **Space**, click, or press any controller button to skip. In co-op a scene
 **Controller:** left stick moves, right stick looks, right trigger casts and reels, left trigger runs, A jumps, X uses, Y throws a line, B cancels, LB cooks, RB drops a pot, Start pauses, Back opens the journal. D-pad: up is Enter, left points something out, right waves, down dances.
 
 ## Trophies, hats and pets
-- 25 trophies, two of them secret. They belong to your computer and stay between runs.
+- 26 trophies, three of them secret. They belong to your computer and stay between runs.
 - The Hats & Pets store by the campfire sells five hats and three pets. Everyone can wear any hat the crew owns.
 - **Duckling:** longer to hook a bite. **Hermit Crab:** finds coins. **Otter:** sometimes brings a second fish.
 
@@ -208,6 +208,14 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - If he wins, he takes one scrap back. He can be broken once per run.
 - To test it quickly, enter the name **Oink** on the start screen. The run begins with all three scraps, and you still have to sail to the chest.
 
+## SPOILER: the other secret
+- Deep Sea Adventure only. Three black stones stand on the sea floor and aren't on the map. They hum when you swim close. **E** touches one, and each one tells you roughly where the next is. An offering at the shrine gives the first hint.
+- With all three lit, something appears on the map. It's 38 m down, so bring Pressure Suit level 2, then knock with **E**.
+- Cthulhu: harpoon either eye while they're yellow. "LOOK AWAY!" means turn the camera away from him before his eyes go red. Swim out of the purple spheres before the claws close. From half health he also breathes in: swim away and hold Shift.
+- The day's clock stops while you're in there. If the whole crew falls asleep or time runs out, you wake up at the dock and can knock again.
+- The first win pays 5,000 coins, a hat and a trophy. Later wins pay 500.
+- To try it quickly, set your name to `fhtagn` before starting: the Deep Sea button opens, the stones are already lit and you have 5,000 coins for gear.
+
 ## SPOILER: trying the deep sea early
 Type **Nell** as your name on the start screen and the Deep Sea Adventure button unlocks without beating week 3.
 
@@ -223,7 +231,8 @@ Type **Nell** as your name on the start screen and the Deep Sea Adventure button
 - The story: `STORY` in `scripts/kit.gd` for the journal, and `scripts/cast.gd` for Nell and the props
 - Boss lures and free-play weather: `CALLS` and `FREE_DAYS` in `scripts/kit.gd`. Boss toughness: `_boss_size` in `scripts/game.gd`
 - Animations: `_animate` and `CLIPS` in `scripts/player.gd` for anglers, `_tend`, `_sway` and `_scuttle` in `scripts/world.gd` for shopkeepers, the cooler and crabs
-- Octagon intro: timing is in `CUTS` at the top of `scripts/intro.gd`
+- Octagon intro: timing is in `CUTS` at the top of `scripts/intro.gd`. The logo is `art/octagon.png`, with `art/octagon_asleep.png` for before the eyes open
+- The other secret: rules and rewards are at the top of `scripts/dream.gd`, his model is `scripts/sleeper.gd`, and the stones are in `_build_secrets()` in `scripts/reef.gd`
 - Backpack: rules in `scripts/pack.gd`, the screen in `scripts/backpack.gd`
 - Cutscenes: camera moves, captions and timing are all in `_write` in `scripts/cutscene.gd`
 - Reeling difficulty: `_fight` in `scripts/player.gd`

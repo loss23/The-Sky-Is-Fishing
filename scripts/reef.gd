@@ -8,6 +8,9 @@ const REACH: float = 200.0
 var world: Node3D
 var sites: Dictionary = {}  # ship, bell, town, light, garden, kelp, whale
 var vents: Array[Vector3] = []  # air for anyone who can find one
+var secrets: Array[Vector3] = []  # three stones and a door, which nothing on the map mentions
+var _glyphs: Array[StandardMaterial3D] = []
+var _marks: Array[StandardMaterial3D] = []
 var folk: Array[Vector3] = []  # where each character stands
 var talking: String = ""  # who has something to say right now
 
@@ -36,6 +39,7 @@ func _ready() -> void:
 	_build_vents()
 	_build_schools()
 	_build_folk()
+	_build_secrets()
 
 
 func _floor(angle: float, far: float) -> Vector3:
@@ -365,6 +369,67 @@ func _build_schools() -> void:
 		add_child(node)
 		node.position = sites[key] + Vector3(0, 6.5, 0)
 		_schools.append(node)
+
+
+## Black stones that were here before the sea was, and what they're for.
+func _build_secrets() -> void:
+	secrets = [_floor(3.02, 84.0), _floor(0.42, 166.0), _floor(5.05, 150.0), _floor(3.5, 166.0)]
+	var black: Color = Color(0.07, 0.09, 0.11)
+	for i in 3:
+		var stone: Node3D = Node3D.new()
+		add_child(stone)
+		stone.position = secrets[i]
+		stone.rotation = Vector3(0.08, i * 1.9, -0.07)
+		Kit.add(stone, Kit.lathe([Vector2(0.95, -0.6), Vector2(0.8, 1.4), Vector2(0.55, 3.3), Vector2(0.02, 3.9)], 8), black, Vector3.ZERO)
+		_solid(world._drum(0.9, 4.0), secrets[i] + Vector3(0, 1.8, 0))
+		var glow: StandardMaterial3D = Kit.material(Color(0.12, 0.3, 0.26), 0.3)
+		for k in 3:
+			for side in 4:
+				var a: float = PI * 0.5 * side + PI / 8.0
+				var mark: MeshInstance3D = Kit.add_mat(stone, Kit.ring(0.1, 0.16) if (k + i) % 2 == 0 else Kit.box(Vector3(0.3, 0.05, 0.05)), glow, Vector3(sin(a), 0, cos(a)) * (0.82 - k * 0.08) + Vector3(0, 0.8 + k * 0.7, 0))
+				mark.rotation = Vector3(PI * 0.5, a, 0) if (k + i) % 2 == 0 else Vector3(0, a, 0.5)
+		_glyphs.append(glow)
+	# An eight-sided door, lying in a frame, going down.
+	var door: Node3D = Node3D.new()
+	add_child(door)
+	door.position = secrets[3]
+	Kit.add(door, Kit.lathe([Vector2(8.2, -1.5), Vector2(7.6, 0.7), Vector2(6.2, 0.9), Vector2(6.0, 0.35), Vector2(0.02, 0.35)], 8), black.lightened(0.05), Vector3.ZERO)
+	var face: Texture2D = Kit.art("octagon_asleep")
+	if face != null:
+		var sign_board: Sprite3D = Sprite3D.new()
+		sign_board.texture = face
+		sign_board.pixel_size = 11.4 / 768.0
+		sign_board.axis = Vector3.AXIS_Y
+		sign_board.shaded = true
+		sign_board.modulate = Color(0.55, 0.65, 0.65)
+		door.add_child(sign_board)
+		sign_board.position.y = 0.42
+	for i in 3:
+		var a: float = TAU * i / 3.0
+		var lit: StandardMaterial3D = Kit.material(Color(0.12, 0.3, 0.26), 0.3)
+		Kit.add_mat(door, Kit.ball(0.5), lit, Vector3(sin(a) * 7.0, 1.0, cos(a) * 7.0))
+		_marks.append(lit)
+	for i in 8:
+		var a: float = TAU * (i + 0.5) / 8.0
+		var pillar: MeshInstance3D = Kit.add(door, Kit.lathe([Vector2(0.9, -1.0), Vector2(0.65, 3.0 + i % 3), Vector2(0.8, 3.4 + i % 3), Vector2(0.02, 4.0 + i % 3)], 8), black, Vector3(sin(a) * 11.0, 0, cos(a) * 11.0))
+		pillar.rotation = Vector3(cos(a) * 0.12, 0, -sin(a) * 0.12)
+	_solid(world._drum(7.6, 1.2), secrets[3] + Vector3(0, 0.1, 0))
+	_glow(secrets[3] + Vector3(0, 4.0, 0), Color(0.3, 1.0, 0.7), 16.0, 1.2)
+
+
+func light_stones(lit: Array) -> void:
+	var count: int = 0
+	for i in 3:
+		var on: bool = lit[i]
+		count += int(on)
+		_kindle(_glyphs[i], on)
+	for i in 3:
+		_kindle(_marks[i], i < count)
+
+
+func _kindle(mat: StandardMaterial3D, on: bool) -> void:
+	mat.emission = Color(0.35, 1.0, 0.7) if on else Color(0.12, 0.3, 0.26)
+	mat.emission_energy_multiplier = 3.5 + sin(_t * 3.0) if on else 0.4
 
 
 # ------------------------------------------------------------------ people

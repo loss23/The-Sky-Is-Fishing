@@ -27,6 +27,8 @@ var _line: MeshInstance3D
 var _hat: Node3D
 var _paint: Control
 var _font: SystemFont
+var _logo: Texture2D  # the studio's own, and the same one with its eyes shut
+var _asleep: Texture2D
 var _done: Dictionary = {}  # sounds and splashes that have already happened
 
 
@@ -59,6 +61,8 @@ func _ready() -> void:
 	_paint.mouse_filter = Control.MOUSE_FILTER_STOP
 	layer.add_child(_paint)
 	_paint.draw.connect(_on_draw)
+	_logo = Kit.art("octagon")
+	_asleep = Kit.art("octagon_asleep")
 	_font = SystemFont.new()
 	_font.font_names = PackedStringArray(["Avenir Next", "Century Gothic", "Trebuchet MS", "Ubuntu", "Verdana", "sans-serif"])
 	_font.font_weight = 800
@@ -296,9 +300,9 @@ func _on_draw() -> void:
 func _draw_logo(view: Vector2, age: float) -> void:
 	var mid: Vector2 = Vector2(view.x * 0.5, view.y * 0.4)
 	var r: float = view.y * 0.19
-	if _at("ding", float(CUTS.logo) + 0.95):
+	if _at("ding", float(CUTS.logo) + 1.75):
 		main.sfx.play("horn", 0.75)
-		main.sfx.play("bank", 0.5)
+		main.sfx.play("roar", 0.5)
 	# Ripples with corners.
 	for i in 4:
 		var k: float = age * 0.55 - i * 0.16 + 0.25
@@ -306,43 +310,19 @@ func _draw_logo(view: Vector2, age: float) -> void:
 			_ring(mid, r * (0.25 + k * 2.6), 1.0, Color(TEAL.r, TEAL.g, TEAL.b, (1.0 - k) * 0.4), 2.0 + (1.0 - k) * 3.0)
 	if age < 0.0:
 		return
-	var land: float = smoothstep(0.0, 0.95, age)
-	# A small bounce as the last side closes.
-	var big: float = r * (1.0 + sin(clampf((age - 0.95) * 4.0, 0.0, 1.0) * PI) * 0.06)
-	var full: float = smoothstep(0.9, 1.25, age)
-	if full > 0.0:
-		var plate: PackedVector2Array = PackedVector2Array()
-		var water: PackedVector2Array = PackedVector2Array()
-		for i in 8:
-			plate.append(_corner(mid, big * 0.86, i))
-		_paint.draw_colored_polygon(plate, Color(0.07, 0.2, 0.28, full))
-		# The bottom of the badge is lake, and the lake moves.
-		var inner: float = big * 0.86 * cos(PI / 8.0)
-		var low: float = big * 0.86 * sin(PI / 8.0)
-		for i in 17:
-			var x: float = lerpf(-inner, inner, i / 16.0)
-			water.append(mid + Vector2(x, big * 0.2 + sin(i * 0.9 + _t * 3.0) * big * 0.022))
-		water.append(mid + Vector2(inner, low))
-		water.append(mid + Vector2(low, inner))
-		water.append(mid + Vector2(-low, inner))
-		water.append(mid + Vector2(-inner, low))
-		_paint.draw_colored_polygon(water, Color(TEAL.r, TEAL.g, TEAL.b, full))
-	_ring(mid, big, land, CREAM, big * 0.085)
-	if land > 0.0:
-		# Rounds off the corner where the outline starts and ends.
-		_paint.draw_circle(_corner(mid, big, 0), big * 0.0425, CREAM)
-	# A line comes down through the top, with a hook on it.
-	var drop: float = smoothstep(1.0, 1.5, age)
-	if drop > 0.0:
-		var sway: float = sin(_t * 1.8) * big * 0.02
-		var eye: Vector2 = mid + Vector2(sway, lerpf(-big * 0.8, -big * 0.12, drop))
-		var thick: float = big * 0.055
-		_paint.draw_line(mid + Vector2(0, -big * 0.86), eye, Color(1, 1, 1, 0.85), maxf(big * 0.016, 1.5), true)
-		_paint.draw_line(eye, eye + Vector2(0, big * 0.38), CREAM, thick, true)
-		_paint.draw_arc(eye + Vector2(-big * 0.14, big * 0.38), big * 0.14, 0.0, PI, 24, CREAM, thick, true)
-		_paint.draw_line(eye + Vector2(-big * 0.28, big * 0.39), eye + Vector2(-big * 0.28, big * 0.24), CREAM, thick, true)
-		_paint.draw_line(eye + Vector2(-big * 0.28, big * 0.24), eye + Vector2(-big * 0.2, big * 0.31), CREAM, thick * 0.7, true)
-		_paint.draw_arc(eye + Vector2(0, -big * 0.04), big * 0.045, 0.0, TAU, 20, CREAM, thick * 0.6, true)
+	# The outline draws itself, the face surfaces inside it, and then the eyes open.
+	var land: float = smoothstep(0.0, 0.8, age)
+	var up: float = smoothstep(0.7, 1.35, age)
+	var big: float = r * 1.12 * (1.0 + sin(clampf((age - 1.75) * 3.5, 0.0, 1.0) * PI) * 0.07)
+	_ring(mid, big, land, Color(CREAM.r, CREAM.g, CREAM.b, 1.0 - up * 0.85), big * 0.05)
+	var wake: float = smoothstep(1.7, 1.85, age)
+	# The picture's octagon touches its own edges, so half its width is the flat-to-flat distance.
+	var half: float = big * cos(PI / 8.0)
+	var box: Rect2 = Rect2(mid - Vector2(half, half - (1.0 - up) * half * 0.12), Vector2(half, half) * 2.0)
+	if _asleep != null and wake < 1.0:
+		_paint.draw_texture_rect(_asleep, box, false, Color(1, 1, 1, up))
+	if _logo != null and wake > 0.0:
+		_paint.draw_texture_rect(_logo, box, false, Color(1, 1, 1, wake))
 	# The name, one letter at a time.
 	var size: int = int(view.y * 0.095)
 	var gap: float = size * 0.24
@@ -355,7 +335,7 @@ func _draw_logo(view: Vector2, age: float) -> void:
 		_paint.draw_string(_font, Vector2(x_at, view.y * 0.77 + (1.0 - k) * size * 0.5), NAME[i], HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(CREAM.r, CREAM.g, CREAM.b, k))
 		x_at += _font.get_string_size(NAME[i], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + gap
 	var after: float = smoothstep(2.1, 2.7, age)
-	var words: String = "PRESENTS"
+	var words: String = "S T U D I O S"
 	var small: int = int(view.y * 0.026)
 	var long: float = _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x
 	_paint.draw_string(_font, Vector2(mid.x - long * 0.5, view.y * 0.84), words, HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(TEAL.r, TEAL.g, TEAL.b, after))

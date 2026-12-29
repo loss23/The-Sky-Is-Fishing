@@ -230,6 +230,7 @@ const HATS: Array = [
 	["Top Hat", "The Mayor approves", 120, Color(0.1, 0.1, 0.14)],
 	["Viking Helm", "For serious fishing", 180, Color(0.62, 0.65, 0.72)],
 	["Crown", "Heavy, and worth it", 100000, Color(1.0, 0.8, 0.25)],
+	["The Dreamer", "It isn't for sale. It whispers prices anyway", 0, Color(0.36, 0.765, 0.74)],
 ]
 
 ## name, about, price, main colour
@@ -264,6 +265,7 @@ const TROPHIES: Dictionary = {
 	"abyss": ["Pressure Test", "Dive below 40 metres", false],
 	"wonders": ["Marine Biologist", "Catch every kind of deep-sea fish", false],
 	"beacon": ["Beacon Keeper", "Finish every quest in the deep sea", false],
+	"woken": ["Unspeakable", "Put something back to sleep", true],
 	"nightmare": ["Wide Awake", "Beat any boss on Nightmare", false],
 	"pig": ["Bringing Home the Bacon", "Break Captain Oinkbeard", true],
 	"hog": ["Money to Burn", "Buy The Gilded Hog", true],
@@ -370,7 +372,7 @@ const NELL_SAYS: Array[String] = [
 	"I'd fish under the roof today. If we had one.",
 	"Red moon. Just the one, thankfully.",
 ]
-const NELL_DEEP: Array[String] = ["Calm out. Good day for a long swim.", "Fog on top, clear underneath.", "It's only wet up here. It's always wet down there.", "Red moon. The deep ones come up for a look."]
+const NELL_DEEP: Array[String] = ["Calm out. Good day for a long swim.", "Fog on top, clear underneath.", "It's only wet up here. It's always wet down there.", "Red moon. If a stone hums at you down there, leave it be. Ask the shrine if you must."]
 
 
 static func item_name(kind: int) -> String:
@@ -765,6 +767,19 @@ static func make_hat(id: int, coat: Color) -> Node3D:
 				var a: float = TAU * i / 6.0
 				add(hat, tube(0.0, 0.08, 0.2), tone, Vector3(sin(a) * 0.28, 0.22, cos(a) * 0.28), 0.35)
 				add(hat, ball(0.035), Color(0.95, 0.2, 0.35) if i % 2 == 0 else Color(0.3, 0.85, 1.0), Vector3(sin(a) * 0.31, 0.08, cos(a) * 0.31), 1.2)
+		6:
+			# He's sitting on your head. He seems comfortable.
+			var navy: Color = Color(0.062, 0.157, 0.227)
+			add(hat, ball(0.36), tone, Vector3(0, 0.16, 0)).scale = Vector3(1.0, 0.86, 1.0)
+			for side: float in [-1.0, 1.0]:
+				add(hat, ball(0.085), Color(1.0, 0.89, 0.36), Vector3(0.14 * side, 0.12, -0.3), 1.2).scale = Vector3(1.2, 0.75, 0.6)
+				add(hat, ball(0.04), navy, Vector3(0.14 * side, 0.12, -0.345)).scale = Vector3(0.4, 1.3, 0.6)
+				add(hat, box(Vector3(0.24, 0.05, 0.06)), navy, Vector3(0.15 * side, 0.2, -0.31)).rotation.z = 0.5 * side
+				fin(hat, [Vector3(0.3 * side, 0.28, 0.02), Vector3(0.36 * side, 0.5, 0.04), Vector3(0.6 * side, 0.26, 0.08), Vector3(0.5 * side, 0.1, 0.06), Vector3(0.32 * side, 0.06, 0.02)], Color(0.105, 0.5, 0.535))
+			for i in 8:
+				var a: float = TAU * (i + 0.5) / 8.0
+				for k in 4:
+					add(hat, ball(0.075 - k * 0.013), tone, Vector3(sin(a) * (0.3 + k * 0.06), 0.02 - k * 0.055 + 0.07 * float(k == 3), cos(a) * (0.3 + k * 0.06)))
 		_:
 			# Sou'wester in the colour of the raincoat, with a long back brim.
 			var brim: MeshInstance3D = add(hat, lathe([Vector2(0.28, 0.06), Vector2(0.5, -0.03), Vector2(0.51, 0.0), Vector2(0.28, 0.1)]), coat.lightened(0.08), Vector3(0, 0, 0.04))

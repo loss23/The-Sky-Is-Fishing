@@ -168,6 +168,12 @@ func _cue(what: String) -> void:
 			world.add_mark(Vector3(0, 0.6, 23.0), 1.4, 4)
 		"blink":
 			troupe.blink()
+		"eyes":
+			world.sleeper.awake = true
+		"sink":
+			world.sleeper.reset()
+			world.sleeper.awake = true
+			world.sleeper.sinking = true
 		"surge":
 			main.sfx.play("boom", 0.8)
 			world.splash(Vector3(0, 0, 44), 5.0)
@@ -397,6 +403,22 @@ func _write(scene: String) -> Array[Dictionary]:
 				{"t": 5.4, "a": deepest + Vector3(-10, 13, 9), "b": deepest + Vector3(-9, 12, 11), "la": deepest + Vector3(0, 11, 0), "fov": 55.0, "words": "The Big One wasn't only guarding you."},
 				_with(by_dock, {"words": "“Well,” says Nell. “That explains the drawing of the small fish.”"}),
 				{"t": 6.0, "a": Vector3(-42, 12, -40), "b": Vector3(-34, 15, -46), "la": Vector3(0, 5, 0), "beast": Vector3(0, 26, 20), "title": "All of Them Accounted For", "words": "One light above and one below. You can visit either any time.", "cues": [[0.2, "win"]]},
+			]
+		"dream":
+			var gate: Vector3 = world.reef.secrets[3]
+			var him: Vector3 = Vector3(0, -300, 0)
+			shots = [
+				{"t": 5.0, "a": gate + Vector3(9, 9, 14), "b": gate + Vector3(4, 13, 8), "la": gate, "fov": 60.0, "words": "The door was never locked. It was waiting for somebody to knock.", "cues": [[2.8, "deep_roar"]]},
+				{"t": 5.0, "a": him + Vector3(0, 13, -33), "b": him + Vector3(0, 14, -29), "la": him + Vector3(0, 16, 0), "fov": 62.0, "words": "You find that you can breathe down here. That isn't good news."},
+				{"t": 5.2, "a": him + Vector3(-5, 15, -25), "b": him + Vector3(3, 16, -22), "la": him + Vector3(0, 17, 0), "fov": 60.0, "title": "Cthulhu", "words": "Harpoon his eyes. Look away when they turn red.", "cues": [[0.5, "eyes"], [0.9, "deep_roar"]]},
+				{"t": 2.6, "a": him + Vector3(0, 18, -30), "la": him + Vector3(0, 17, 0), "home": true},
+			]
+		"slept":
+			var bed: Vector3 = Vector3(0, -300, 0)
+			shots = [
+				{"t": 5.4, "a": bed + Vector3(4, 16, -27), "b": bed + Vector3(2, 18, -31), "la": bed + Vector3(0, 14, 0), "fov": 62.0, "words": "He settles. One eye stays open a little longer than the other.", "cues": [[0.0, "sink"]]},
+				_with(by_dock, {"words": "“You look terrible,” says Nell. “What was down there?”"}),
+				_with(glide, {"words": "You tell her it was a big squid."}),
 			]
 		"lost":
 			shots = [

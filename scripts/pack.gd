@@ -311,7 +311,7 @@ func _srv_use(pid: int, which: int) -> void:
 			main._gesture.rpc(pid, "reach")
 			main._note.rpc_id(pid, "The fire roars up", "fire")
 		return
-	if which < 0 or which >= SUPPLIES.size() or not (main.playing() or main.phase == "shop"):
+	if which < 0 or which >= SUPPLIES.size() or not (main.playing() or main.phase == "shop" or main.phase == "dream"):
 		return
 	var what: String = SUPPLIES[which]
 	if int(p.stuff[what]) < 1:

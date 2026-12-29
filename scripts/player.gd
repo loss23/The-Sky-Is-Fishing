@@ -144,6 +144,12 @@ func teleport(p: Vector3) -> void:
 	diving = false
 
 
+func look_along(yaw: float) -> void:
+	_yaw = yaw
+	_pitch = 0.0
+	_pivot.rotation = Vector3(_pitch, _yaw, 0)
+
+
 func net_move(p: Vector3, y: float) -> void:
 	_net_pos = p
 	_net_yaw = y
@@ -559,7 +565,7 @@ func _move_local(delta: float) -> void:
 		flat = flat.normalized() * 16.6
 		global_position.x = flat.x
 		global_position.z = flat.y
-	if global_position.y < (-90.0 if main.world.deep else -12.0):
+	if global_position.y < (-400.0 if main.world.deep else -12.0):
 		teleport(Vector3(4, 2, 4))
 	if act != "idle":
 		_body.rotation.y = lerp_angle(_body.rotation.y, _yaw, clampf(delta * 12.0, 0.0, 1.0))
@@ -590,6 +596,21 @@ func _swim_down(delta: float, stick: Vector2) -> void:
 		flat = flat.normalized() * main.world.brink
 		global_position.x = flat.x
 		global_position.z = flat.y
+	if main.phase == "dream":
+		# The dream has edges.
+		if flat.length() > 34.0:
+			global_position.x *= 34.0 / flat.length()
+			global_position.z *= 34.0 / flat.length()
+		global_position.y = clampf(global_position.y, -299.6, -266.0)
+		# Close enough to see your own face in his eye, and no closer.
+		var middle: Vector3 = Vector3(0, -282.0, 0)
+		if global_position.distance_to(middle) < 10.5:
+			global_position = middle + (global_position - middle).normalized() * 10.5
+		var waist: Vector2 = Vector2(global_position.x, global_position.z)
+		if global_position.y < -289.0 and waist.length() < 10.0:
+			waist = waist.normalized() * 10.0
+			global_position.x = waist.x
+			global_position.z = waist.y
 	if global_position.y > -0.8 and not sinking:
 		# Head's out. Back to bobbing.
 		diving = false
@@ -607,13 +628,16 @@ func _hunt(delta: float, on: bool, fire_now: bool) -> void:
 	var look: Vector3 = -cam.global_transform.basis.z
 	var far: float = main.voyage.reach()
 	# Measured from the camera, which sits a little way behind.
-	prey_id = main.world.reef.aimed(from, look, far + 5.0)
+	if main.phase == "dream":
+		prey_id = -2 if main.dream.aimed(from, look, far) else 0
+	else:
+		prey_id = main.world.reef.aimed(from, look, far + 5.0)
 	var shark: Node3D = main.world.shark
-	if shark.visible:
+	if shark.visible and main.phase == "day":
 		var to: Vector3 = shark.global_position - from
 		if to.length() < far + 7.0 and look.angle_to(to) < 0.2:
 			prey_id = -1
-	if on and Input.is_action_just_pressed("grab"):
+	if on and Input.is_action_just_pressed("grab") and main.phase != "dream":
 		main.ask("use", 0)
 	if not on or not fire_now or spear_t > 0.0:
 		return

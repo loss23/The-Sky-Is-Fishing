@@ -5,6 +5,7 @@ const Kit := preload("res://scripts/kit.gd")
 const Angler := preload("res://scripts/angler.gd")
 const Heron := preload("res://scripts/heron.gd")
 const Undertow := preload("res://scripts/undertow.gd")
+const Sleeper := preload("res://scripts/sleeper.gd")
 const Reef := preload("res://scripts/reef.gd")
 const Piggy := preload("res://scripts/piggy.gd")
 
@@ -37,6 +38,7 @@ var angler: Node3D
 var undertow: Node3D
 var heron: Node3D
 var piggy: Node3D
+var sleeper: Node3D  # best left alone
 var reef: Node3D  # everything under the deep sea, or null on the lakes
 var deep: bool = false  # the deep sea has a floor worth visiting
 var brink: float = 124.0  # how far out anyone can go
@@ -142,6 +144,8 @@ func _ready() -> void:
 		reef = Reef.new()
 		reef.world = self
 		add_child(reef)
+		sleeper = Sleeper.new()
+		add_child(sleeper)
 	_apply_look()
 
 
@@ -407,6 +411,13 @@ func _apply_depth(cam_pos: Vector3) -> void:
 	var blue: Color = Color(0.1, 0.46, 0.58).lerp(Color(0.012, 0.05, 0.12), k) * day_light
 	_env.fog_light_color = Color(blue.r, blue.g, blue.b)
 	_env.fog_density = lerpf(0.02, 0.034, k)
+	if cam_pos.y < -150.0:
+		# Somebody else's dream, in somebody else's colours.
+		_env.fog_light_color = Color(0.03, 0.13, 0.12)
+		_env.fog_density = 0.013
+		_env.ambient_light_energy = 0.75
+		_sun.light_energy = 0.3
+		return
 	_water_mat.set_shader_parameter("under_tint", Color(blue.r, blue.g, blue.b).lightened(0.25))
 	_sun.light_energy *= exp(-down / 17.0)
 	_env.ambient_light_energy = lerpf(0.95, 0.4, k)

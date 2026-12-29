@@ -53,7 +53,7 @@ func _process(delta: float) -> void:
 	main.sfx.set_under(wet)
 	if me.under():
 		deepest = maxf(deepest, -me.global_position.y)
-		if deepest > 40.0:
+		if deepest > 40.0 and main.phase == "day":
 			main.trophy("abyss")
 
 
@@ -263,6 +263,8 @@ func srv_use(pid: int, at: Vector3) -> bool:
 	if not on():
 		return false
 	if at.y < -1.6:
+		if main.dream.srv_touch(pid, at):
+			return true
 		var lid: int = main.near_loot(at)
 		if lid != 0:
 			main._srv_take(pid, lid)

@@ -9,6 +9,7 @@ const Hud := preload("res://scripts/hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Intro := preload("res://scripts/intro.gd")
 const Pack := preload("res://scripts/pack.gd")
+const Dream := preload("res://scripts/dream.gd")
 const Voyage := preload("res://scripts/voyage.gd")
 const Cutscene := preload("res://scripts/cutscene.gd")
 
@@ -110,6 +111,7 @@ var using_pad: bool = false
 var cut: String = ""  # the scene playing now
 var director: Node3D
 var pack: Node  # what everyone is carrying
+var dream: Node  # nothing to see here
 var voyage: Node  # diving and quests on the deep sea map
 var sky_home: bool = false  # beaten, but back above the clouds
 var deep_show: bool = false  # a scene wants the Undertow above water
@@ -149,6 +151,10 @@ func _ready() -> void:
 	build_world(0)
 	sfx = Sfx.new()
 	add_child(sfx)
+	dream = Dream.new()
+	dream.name = "Dream"
+	dream.main = self
+	add_child(dream)
 	pack = Pack.new()
 	pack.name = "Pack"
 	pack.main = self
@@ -446,7 +452,7 @@ func frozen() -> bool:
 
 
 func controls_on() -> bool:
-	return cut == "" and (playing() or phase == "lobby" or phase == "shop" or phase == "vault") and not paused and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	return cut == "" and (playing() or phase == "lobby" or phase == "shop" or phase == "vault" or phase == "dream") and not paused and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 
 
 func my_player() -> Node3D:
@@ -812,6 +818,8 @@ func day_row() -> Array:
 
 
 func boss_name() -> String:
+	if phase == "dream":
+		return "Cthulhu"
 	if phase == "vault":
 		return "Captain Oinkbeard"
 	return ["The Big One", "The Undertow", "The Night Heron"][maxi(foe(), 0)]
@@ -1066,7 +1074,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_DPAD_DOWN:
 				_command("emote", 2)
 	elif event is InputEventMouseButton and event.pressed and not paused and not hud.bag_open():
-		if (playing() or phase == "lobby" or phase == "shop" or phase == "vault") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		if (playing() or phase == "lobby" or phase == "shop" or phase == "vault" or phase == "dream") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -1083,6 +1091,8 @@ func _scene_for(from: String, new_phase: String, seconds: float) -> String:
 				return "page" if crew.pig_done else ""
 			if from == "boss":
 				return ""
+			if from == "dream":
+				return "slept" if dream.won else ""
 			var day: int = crew.day
 			if deep_sea():
 				return "voyage" if day == 1 and seconds > DAY_TIME - 1.0 else ""
@@ -1104,6 +1114,9 @@ func _scene_for(from: String, new_phase: String, seconds: float) -> String:
 			return ["sky_falls", "deep_falls", "heron_falls"][maxi(foe(), 0)]
 		"lost":
 			return "lost"
+		"dream":
+			if seconds > dream.TIME - 1.0:
+				return "dream"
 		"vault":
 			if seconds > VAULT_TIME - 1.0:
 				return "vault"
@@ -1112,7 +1125,7 @@ func _scene_for(from: String, new_phase: String, seconds: float) -> String:
 
 ## Nell lives by the lighthouse once the first week is won.
 func nell_is_back() -> bool:
-	return not crew.is_empty() and phase != "menu" and phase != "lobby" and phase != "vault" and (lap() > 0 or deep_sea())
+	return not crew.is_empty() and phase != "menu" and phase != "lobby" and phase != "vault" and phase != "dream" and (lap() > 0 or deep_sea())
 
 
 ## Dark from the start of a run until Nell lights it on day 10.
@@ -1316,13 +1329,15 @@ func _physics_process(delta: float) -> void:
 			if phase == "day":
 				hud.toast("30 seconds left. Time to bring your catch home", 1)
 		time_left = maxf(time_left - delta, 0.0)
-	if phase == "vault":
+	if phase == "vault" or phase == "dream":
 		time_left = maxf(time_left - delta, 0.0)
 	if not hosting():
 		return
 	_srv_fishing()
 	if phase == "vault":
 		_srv_vault(delta)
+	if phase == "dream":
+		dream.srv_tick(delta)
 	if playing():
 		_srv_baits(delta)
 		_srv_marks(delta)
@@ -1458,13 +1473,17 @@ func _forget_save() -> void:
 
 func _reset_crew() -> void:
 	crew = {
-		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0, "foe": -1, "call": 0, "quests": {}, "finished": [], "kinds": [],
+		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0, "foe": -1, "call": 0, "quests": {}, "finished": [], "kinds": [], "stones": [false, false, false], "slept": false,
 		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
 	}
 	if map_choice == Kit.DEEP_MAP:
 		# Nell lends the crew her trawler and a little spending money.
 		crew.wallet = 120
 		crew.fleet = [3] if solo else [3, 0]
+		if _my_name.to_lower() == "fhtagn":
+			# For anyone who already knows the way.
+			crew.stones = [true, true, true]
+			crew.wallet = 5000
 	_crew_dirty = true
 
 
@@ -2230,6 +2249,7 @@ func _srv_offer(pid: int) -> void:
 		_note.rpc_id(pid, "The stones want a fish", "tick")
 		return
 	_offerings += 1
+	dream.srv_whisper()
 	_dirty = true
 	match randi() % 3:
 		0:
@@ -2436,7 +2456,7 @@ func _srv_survive(delta: float) -> bool:
 
 
 func _srv_hurt(pid: int, amount: float) -> void:
-	if (playing() or phase == "vault") and _srv[pid].down <= 0.0:
+	if (playing() or phase == "vault" or phase == "dream") and _srv[pid].down <= 0.0:
 		_srv[pid].hp -= amount * float(level_row()[5])
 
 
@@ -3306,7 +3326,13 @@ func _req(what: String, value: int) -> void:
 		"cook":
 			_srv_cook(pid)
 		"spear":
-			voyage.srv_spear(pid, value)
+			if phase == "dream":
+				if value == -2:
+					dream.srv_spear(pid)
+			else:
+				voyage.srv_spear(pid, value)
+		"gazed", "bitten":
+			dream.srv_ask(pid, what)
 		"skip":
 			if cut != "":
 				_cut_votes[pid] = true
@@ -3394,14 +3420,14 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 	if me != null:
 		me.reset_fishing()
 	world.set_vault(new_phase == "vault")
-	if new_phase == "day" or new_phase == "boss" or new_phase == "shop" or new_phase == "vault":
+	if new_phase == "day" or new_phase == "boss" or new_phase == "shop" or new_phase == "vault" or new_phase == "dream":
 		for pid: int in players:
 			players[pid].seated = false
 			players[pid].teleport(_home_spot(pid))
 	var free_mouse: bool = new_phase == "won" or new_phase == "lost"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free_mouse else Input.MOUSE_MODE_CAPTURED
 	world.set_look(0 if new_phase == "lobby" else _sky_today())
-	sfx.set_mood("tense" if new_phase == "boss" or new_phase == "vault" or (new_phase == "day" and (foe() > 0 or (kind_of_day() >= 3 and not free_play()))) else "calm")
+	sfx.set_mood("tense" if new_phase == "boss" or new_phase == "dream" or new_phase == "vault" or (new_phase == "day" and (foe() > 0 or (kind_of_day() >= 3 and not free_play()))) else "calm")
 	if new_phase != "lobby":
 		_write_best()
 	match new_phase:
@@ -3416,6 +3442,13 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 			hud.announce_day(int(crew.day))
 			if foe() == 2:
 				hud.toast("Get out of the white circle, then hook the beak while it's stuck", 0)
+		"dream":
+			if world.sleeper != null:
+				world.sleeper.reset()
+			dream.won = false
+			if me != null:
+				me.look_along(PI)
+			sfx.play("roar", 0.35)
 		"vault":
 			sfx.play("roar", 1.6)
 			hud.announce("???", "The map folds itself shut. You smell bacon and gunpowder.", 6.0)
@@ -3604,6 +3637,9 @@ func _note(text: String, sound: String) -> void:
 @rpc("authority", "call_local", "reliable")
 func _fell(pid: int) -> void:
 	sfx.play("hooked", 0.7)
+	if phase == "dream":
+		hud.toast("%s asleep. In a dream. Give it nine seconds" % ("You fall" if is_me(pid) else who(pid) + " falls"), 1)
+		return
 	if phase == "vault":
 		hud.toast("%s flattened" % ("You got" if is_me(pid) else who(pid) + " got"), 1)
 		return
@@ -4002,6 +4038,8 @@ func bait_near(pos: Vector3) -> bool:
 func _home_spot(pid: int) -> Vector3:
 	var row: Array = stats_of(pid)
 	var a: float = (int(row[1]) if row.size() > 1 else 0) * PI * 0.5 + 0.4
+	if phase == "dream":
+		return Vector3(sin(a) * 6.0, -290.0, -27.0 + cos(a) * 3.0)
 	if phase == "vault":
 		return Vector3(sin(a) * 13.0, World.Piggy.FLOOR_Y + 0.6, cos(a) * 13.0)
 	return Vector3(sin(a) * 4.5, 1.2, cos(a) * 4.5)

@@ -373,7 +373,7 @@ func _deep_button(parent: Node) -> void:
 	b.custom_minimum_size.y = 40
 	var refresh: Callable = func() -> void:
 		# Typing her name is as good as beating the game.
-		var open: bool = main.deep_unlocked() or _player_name().to_lower() == "nell"
+		var open: bool = main.deep_unlocked() or _player_name().to_lower() in ["nell", "fhtagn"]
 		b.disabled = not open
 		if not open:
 			b.text = "Deep Sea Adventure: beat week 3 to unlock"
@@ -802,7 +802,7 @@ func _on_draw() -> void:
 			return
 	if main != null and _end.visible:
 		_draw_trophy(_paint.size)
-	if main == null or not (main.playing() or main.phase == "lobby" or main.phase == "shop" or main.phase == "vault") or main.crew.is_empty():
+	if main == null or not (main.playing() or main.phase == "lobby" or main.phase == "shop" or main.phase == "vault" or main.phase == "dream") or main.crew.is_empty():
 		return
 	var me: Node3D = main.my_player()
 	if me == null or me.cam == null:
@@ -871,7 +871,7 @@ func _draw_top(mid: Vector2) -> void:
 		_bar(Vector2(mid.x - 210, 60), Vector2(420, 16), float(crew.pig) / maxf(float(crew.pig_max), 1.0), Color(1.0, 0.56, 0.66))
 		_text(Vector2(mid.x, 74), main.boss_name(), 15, CREAM, true)
 		return
-	if main.phase == "boss":
+	if main.phase == "boss" or main.phase == "dream":
 		_bar(Vector2(mid.x - 210, 60), Vector2(420, 16), float(crew.boss) / maxf(float(crew.boss_max), 1.0), CORAL)
 		_text(Vector2(mid.x, 74), main.boss_name(), 15, CREAM, true)
 		return
@@ -1085,7 +1085,7 @@ func _draw_catch(mid: Vector2) -> void:
 
 ## Round map, turned so that up is where the camera looks.
 func _draw_map(me: Node3D, view: Vector2) -> void:
-	if main.phase == "vault":
+	if main.phase == "vault" or main.phase == "dream":
 		return
 	var mid: Vector2 = Vector2(view.x - 96.0, view.y - 96.0)
 	var size: float = 78.0
@@ -1109,6 +1109,8 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 		for lid: int in main.loot:
 			if int(main.loot[lid][0]) == 7:
 				_blip(mid, size, here, turn, main.loot[lid][1], 5.0, CORAL, "%s, %d m down" % [Kit.RELICS[int(main.loot[lid][2])], int(-main.loot[lid][1].y)])
+	if main.deep_sea() and main.dream.awake_stones() >= 3 and not main.crew.slept:
+		_blip(mid, size, here, turn, main.world.reef.secrets[3], 5.0, Color(0.36, 1.0, 0.75), "Something is knocking")
 	for id: int in main.pots:
 		_blip(mid, size, here, turn, main.pots[id][0], 3.0, Color(1.0, 0.45, 0.2), "")
 	for b: Dictionary in main.boats:
@@ -1224,6 +1226,8 @@ func _draw_action(me: Node3D, view: Vector2, mid: Vector2) -> void:
 				pass
 			elif main.playing() and main.bait_near(me.global_position):
 				_text(low, "E  grab the free prize (what could go wrong?)", 24, GOLD, true)
+			elif me.under() and main.dream.near_thing(me.global_position) != 0:
+				_text(low, main.dream.hint(main.dream.near_thing(me.global_position)), 24, Color(0.45, 1.0, 0.78), true)
 			elif me.under():
 				var lid: int = main.near_loot(me.global_position)
 				if lid != 0:
@@ -1262,6 +1266,9 @@ func _draw_ware(me: Node3D, low: Vector2) -> bool:
 func _draw_dive(me: Node3D, view: Vector2, mid: Vector2) -> void:
 	if not me.under() or me.fainted:
 		return
+	if main.phase == "dream":
+		_draw_dream(me, view, mid)
+		return
 	var air: float = main.vital(me.id, 5)
 	var down: float = -me.global_position.y
 	var most: int = main.voyage.limit()
@@ -1286,6 +1293,28 @@ func _draw_dive(me: Node3D, view: Vector2, mid: Vector2) -> void:
 		return
 	_paint.draw_arc(mid, 24.0, 0.0, TAU, 40, TEAL if me.spear_t <= 0.0 else SOFT, 3.0, true)
 	_text(mid + Vector2(0, 54), "Shark! Click to scare it off" if me.prey_id == -1 else main.world.reef.name_of(me.prey_id), 20, CORAL if me.prey_id == -1 else CREAM, true)
+
+
+## Down there the only things worth knowing are where he's looking and when to stop looking back.
+func _draw_dream(me: Node3D, view: Vector2, mid: Vector2) -> void:
+	var mood: String = main.dream.mood
+	var beat: float = fmod(Time.get_ticks_msec() * 0.001, 0.4)
+	if mood == "warn":
+		_text(Vector2(mid.x, 150), "LOOK AWAY!", 46 if beat < 0.2 else 40, CORAL, true)
+	elif mood == "stare":
+		if main.dream.looking():
+			# The edges close in for as long as you keep looking.
+			var red: Color = Color(0.8, 0.0, 0.05, 0.3 + 0.15 * sin(beat * 15.0))
+			_paint.draw_rect(Rect2(Vector2.ZERO, view), red)
+			_text(Vector2(mid.x, 150), "DON'T LOOK AT HIM", 46, CREAM, true)
+		else:
+			_text(Vector2(mid.x, 150), "Keep looking away ...", 26, GOLD, true)
+	elif mood == "inhale":
+		_text(Vector2(mid.x, 150), "SWIM AWAY!   (Shift is faster)", 38, CORAL, true)
+	var lined_up: bool = me.prey_id == -2
+	_paint.draw_arc(mid, 24.0 if lined_up else 14.0, 0.0, TAU, 40, (TEAL if me.spear_t <= 0.0 else SOFT) if lined_up else Color(CREAM.r, CREAM.g, CREAM.b, 0.6), 3.0 if lined_up else 2.0, true)
+	if mood == "calm" and not lined_up:
+		_text(mid + Vector2(0, 54), "Get closer and aim for an eye", 18, SOFT, true)
 
 
 ## Somebody's talking to you.
