@@ -191,7 +191,7 @@ There are 12 quests. The last one opens when Jo, Moss and Dr. Fathom have nothin
 When the day ends, whatever is still in your bag can be sold during the market, but it spoils when the next day starts.
 
 ## Stores
-Seven stores with shopkeepers stand around the home island. Walk up to something on a counter and press **E**. They're open all day, and between days there's an untimed market. Press **Enter** when you're done.
+Seven stores with shopkeepers stand around the home island. Walk up to a shopkeeper and press **E** to open their shop. Everything they sell stands on a 3D shelf: point at something to spin it, click it to see it up close, then buy or use it. The Fish Market shows your own fish, so you can sell them one at a time or all together. **E**, **I** or **Esc** leaves the counter. They're open all day, and between days there's an untimed market. Press **Enter** when you're done.
 
 | Store | Sells |
 |---|---|
@@ -278,6 +278,7 @@ Type **Nell** as your name on the start screen and the Deep Sea Adventure button
 - Cooler: throwing range, the gold ring and what counts as a hit are in `scripts/cooler.gd`
 - Looks: every choice and colour is in `FIELDS` in `scripts/looks.gd`, with the models below it. The screen is `scripts/mirror.gd`
 - Tools: names and prices are in `TOOLS` in `scripts/kit.gd`. Reload times, reach and what they do are in `scripts/tools.gd`
+- Shops: the screen is `scripts/shop.gd`, and the 3D model of every item is in `scripts/goods.gd`
 - Fish, upgrades, quotas, rods, lures, boats and stores: tables at the top of `scripts/kit.gd`
 - Day length, lanterns, crew size: top of `scripts/game.gd`
 - The story: `STORY` in `scripts/kit.gd` for the journal, and `scripts/cast.gd` for Nell and the props

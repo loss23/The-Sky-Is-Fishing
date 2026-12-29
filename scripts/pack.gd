@@ -234,8 +234,7 @@ func srv_request(pid: int, what: String, value: int) -> void:
 				main._gesture.rpc(pid, "reach")
 				main._note.rpc_id(pid, "Grilled and packed for later", "fire")
 		"sell_one":
-			var ware: int = main.near_ware(at)
-			if ware < 0 or main.world.wares[ware].kind != "sell":
+			if not main.at_market(at):
 				return
 			var pay: int = price_of(item)
 			srv_pull(pid, value)

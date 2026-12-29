@@ -1,6 +1,7 @@
 extends Node3D
 ## Island, lake, scenery and weather. Purely visual apart from the solid shapes and is_water().
 
+const Goods := preload("res://scripts/goods.gd")
 const Kit := preload("res://scripts/kit.gd")
 const Angler := preload("res://scripts/angler.gd")
 const Heron := preload("res://scripts/heron.gd")
@@ -49,7 +50,7 @@ var _map: Dictionary = {}
 var _boats: Array[Node3D] = []
 var _loot: Dictionary = {}
 var _pots: Dictionary = {}
-var wares: Array[Dictionary] = []  # kind, id, pos, tag
+var stores: Array[Vector3] = []  # where a customer stands at each counter
 var _keepers: Array[Node3D] = []
 var _cheer: Array[float] = []  # seconds of celebrating left for each shopkeeper
 var _greeted: Array[float] = []  # how pleased each one is to see you, 0 to 1
@@ -1972,14 +1973,20 @@ func _build_store(row: Array, index: int) -> void:
 	for k in 8:
 		Kit.add(store, Kit.box(Vector3(0.05, 0.85, 0.04)), wood.darkened(0.3), Vector3(-2.2 + k * 0.63, 0.55, 1.51))
 	Kit.add(store, Kit.box(Vector3(5.2, 0.09, 0.8)), wood.lightened(0.3), Vector3(0, 1.06, 1.2))
-	# Shelves of odds and ends.
-	for level_y: float in [1.1, 1.85]:
-		Kit.add(store, Kit.box(Vector3(4.6, 0.06, 0.4)), wood.lightened(0.12), Vector3(0, level_y, -1.22))
-		for k in 9:
-			if _rng.randf() < 0.75:
-				var tall: float = _rng.randf_range(0.16, 0.42)
-				var tone: Color = Color.from_hsv(_rng.randf(), 0.45, 0.85)
-				Kit.add(store, Kit.tube(0.1, 0.12, tall) if k % 2 == 0 else Kit.box(Vector3(0.26, tall, 0.22)), tone, Vector3(-2.0 + k * 0.5, level_y + 0.03 + tall * 0.5, -1.22))
+	# One tidy shelf behind the keeper, with a few of the things they sell.
+	Kit.add(store, Kit.box(Vector3(4.6, 0.06, 0.4)), wood.lightened(0.12), Vector3(0, 1.75, -1.22))
+	var goods: Array = row[4]
+	for k in mini(goods.size(), 5):
+		if goods[k][0] == "sell" or goods[k][0] == "call":
+			continue
+		var sample: Node3D = Goods.make(goods[k][0], goods[k][1], self)
+		store.add_child(sample)
+		sample.position = Vector3((k - (mini(goods.size(), 5) - 1) * 0.5) * 0.92, 1.79, -1.2)
+		sample.scale = Vector3.ONE * 0.52
+	# A bell to ring, and a mat that says where to stand.
+	Kit.add(store, Kit.lathe([Vector2(0.17, 0.0), Vector2(0.16, 0.05), Vector2(0.1, 0.13), Vector2(0.01, 0.15)]), Color(0.95, 0.75, 0.35), Vector3(1.9 if index != 0 else 2.35, 1.11, 1.3), 0.15)
+	Kit.add(store, Kit.box(Vector3(2.0, 0.04, 0.9)), awning.darkened(0.25), Vector3(0, 0.06, 2.2))
+	Kit.add(store, Kit.box(Vector3(1.8, 0.045, 0.7)), awning.lightened(0.25), Vector3(0, 0.062, 2.2))
 	# Sign.
 	Kit.add(store, Kit.box(Vector3(3.9, 0.72, 0.12)), wood.darkened(0.15), Vector3(0, 3.35, 1.05))
 	var words: Label3D = Label3D.new()
@@ -2002,10 +2009,12 @@ func _build_store(row: Array, index: int) -> void:
 	var turn: float = store.rotation.y
 	_solid(_crate(Vector3(5.3, 3.0, 2.1)), store.position + Vector3(0, 1.5, -0.55).rotated(Vector3.UP, turn), turn)
 	_solid(_crate(Vector3(5.1, 1.2, 0.7)), store.position + Vector3(0, 0.6, 1.2).rotated(Vector3.UP, turn), turn)
-	var goods: Array = row[4]
-	for k in goods.size():
-		var x: float = (k - (goods.size() - 1) * 0.5) * minf(0.95, 4.5 / goods.size())
-		_put_ware(store, goods[k][0], goods[k][1], x)
+	if index == 0:
+		var ice: Node3D = Node3D.new()
+		store.add_child(ice)
+		ice.position = Vector3(0, 1.12, 1.2)
+		_build_fish_counter(ice)
+	stores.append(store.to_global(Vector3(0, 0, 2.3)))
 
 
 func _picture(parent: Node3D, key: String, at: Vector3, size: float) -> Sprite3D:
@@ -2020,11 +2029,19 @@ func _picture(parent: Node3D, key: String, at: Vector3, size: float) -> Sprite3D
 
 ## Each store has its own animal behind the counter.
 func _make_keeper(store: Node3D, index: int, apron: Color) -> void:
+	var k: Node3D = make_keeper(index, apron)
+	store.add_child(k)
+	k.position = Vector3(0, 0.1, 0.35)
+	_keepers.append(k)
+	_cheer.append(0.0)
+	_greeted.append(0.0)
+
+
+## Builds one without giving them a job. The shop screen has its own copy.
+func make_keeper(index: int, apron: Color) -> Node3D:
 	var furs: Array = [Color(0.95, 0.95, 0.97), Color(0.45, 0.68, 0.35), Color(0.5, 0.35, 0.24), Color(0.92, 0.55, 0.25), Color(0.55, 0.58, 0.66), Color(0.86, 0.8, 0.76), Color(0.55, 0.58, 0.66)]
 	var fur: Color = furs[index % furs.size()]
 	var k: Node3D = Node3D.new()
-	store.add_child(k)
-	k.position = Vector3(0, 0.1, 0.35)
 	Kit.add(k, Kit.lathe([Vector2(0.4, 0), Vector2(0.48, 0.35), Vector2(0.4, 0.9), Vector2(0.24, 1.2), Vector2(0.02, 1.25)]), fur, Vector3.ZERO)
 	var bib: MeshInstance3D = Kit.add(k, Kit.lathe([Vector2(0.42, 0), Vector2(0.5, 0.35), Vector2(0.43, 0.85)]), apron, Vector3(0, 0, 0.02))
 	bib.scale = Vector3(0.94, 1.0, 1.0)
@@ -2062,109 +2079,7 @@ func _make_keeper(store: Node3D, index: int, apron: Color) -> void:
 				Kit.add(k, Kit.tube(0.05, 0.01, 0.34), Color(1.0, 0.97, 0.88), Vector3(0.09 * side, 1.18, 0.4))
 	Kit.add(k, Kit.tube(0.2, 0.24, 0.16), apron.darkened(0.2), Vector3(0, 1.85, -0.03))
 	k.set_meta("paws", paws)
-	_keepers.append(k)
-	_cheer.append(0.0)
-	_greeted.append(0.0)
-
-
-func _put_ware(store: Node3D, kind: String, id: Variant, x: float) -> void:
-	var spot: Vector3 = Vector3(x, 1.12, 1.2)
-	var show_piece: Node3D = Node3D.new()
-	store.add_child(show_piece)
-	show_piece.position = spot
-	match kind:
-		"rod":
-			var tone: Color = Kit.RODS[id][7]
-			var stick: MeshInstance3D = Kit.add(show_piece, Kit.tube(0.012, 0.035, 1.25), tone, Vector3(0, 0.6, -0.05), 0.15)
-			stick.rotation.z = 0.12
-			Kit.add(show_piece, Kit.tube(0.045, 0.045, 0.28), Color(0.45, 0.28, 0.18), Vector3(0.07, 0.12, -0.05)).rotation.z = 0.12
-			Kit.add(show_piece, Kit.tube(0.09, 0.09, 0.08), Color(0.9, 0.7, 0.3), Vector3(0.05, 0.3, 0.04)).rotation.x = PI * 0.5
-			Kit.add(show_piece, Kit.box(Vector3(0.3, 0.05, 0.25)), Color(0.35, 0.24, 0.17), Vector3(0.05, 0.02, -0.02))
-		"lure":
-			var paint: Color = Kit.LURES[id][7]
-			Kit.add(show_piece, Kit.tube(0.02, 0.02, 0.5), Color(0.35, 0.24, 0.17), Vector3(0, 0.25, -0.15))
-			var bug: MeshInstance3D = Kit.add(show_piece, Kit.lathe([Vector2(0.01, -0.2), Vector2(0.12, -0.05), Vector2(0.11, 0.1), Vector2(0.02, 0.2)], 16), paint, Vector3(0, 0.34, 0), 0.6 if int(id) == 2 else 0.1)
-			bug.rotation.x = 0.25
-			for side: float in [-1.0, 1.0]:
-				Kit.add(show_piece, Kit.ball(0.03), Color(0.05, 0.05, 0.08), Vector3(0.07 * side, 0.42, 0.09))
-			var barb: MeshInstance3D = Kit.add(show_piece, Kit.ring(0.05, 0.075), Color(0.85, 0.88, 0.95), Vector3(0, 0.1, 0))
-			barb.rotation.x = PI * 0.5
-		"call":
-			# Under a glass dome, since nobody should touch these by accident.
-			Kit.add(show_piece, Kit.tube(0.2, 0.22, 0.08), Color(0.3, 0.2, 0.16), Vector3(0, 0.04, 0))
-			_picture(show_piece, "call_%d" % int(id), Vector3(0, 0.34, 0.02), 0.0034)
-			Kit.no_shadow(Kit.add(show_piece, Kit.lathe([Vector2(0.2, 0), Vector2(0.21, 0.34), Vector2(0.15, 0.5), Vector2(0.02, 0.56)], 20), Color(0.8, 0.92, 1.0, 0.18), Vector3(0, 0.08, 0)))
-		"tool":
-			# Hung upside down on a little stand, the way a shop would.
-			Kit.add(show_piece, Kit.box(Vector3(0.34, 0.05, 0.3)), Color(0.35, 0.24, 0.17), Vector3(0, 0.02, 0))
-			var thing: Node3D = Kit.make_tool(int(id))
-			show_piece.add_child(thing)
-			for part in thing.get_children():
-				if part is OmniLight3D:
-					part.omni_range = 3.0
-			var small: float = {2: 0.62, 4: 0.42}.get(int(id), 1.0)
-			thing.scale = Vector3.ONE * small
-			thing.position.y = 0.68 if int(id) != 4 else 0.1
-			if int(id) == 4:
-				thing.rotation.x = PI
-			else:
-				Kit.add(show_piece, Kit.tube(0.012, 0.012, 0.78), Color(0.35, 0.24, 0.17), Vector3(0, 0.4, -0.13))
-				Kit.add(show_piece, Kit.box(Vector3(0.03, 0.03, 0.16)), Color(0.35, 0.24, 0.17), Vector3(0, 0.78, -0.06))
-		"boat":
-			var model: Node3D = make_boat(int(id), false)
-			show_piece.add_child(model)
-			model.scale = Vector3.ONE * 0.16
-			model.position = Vector3(0, 0.12, 0)
-			model.rotation.y = 0.9
-		"hat":
-			Kit.add(show_piece, Kit.tube(0.05, 0.12, 0.2), Color(0.35, 0.24, 0.17), Vector3(0, 0.1, 0))
-			var hat: Node3D = Kit.make_hat(int(id), Color.WHITE)
-			show_piece.add_child(hat)
-			hat.position.y = 0.2
-			hat.scale = Vector3.ONE * 0.62
-			hat.rotation.y = PI
-		"pet":
-			Kit.add(show_piece, Kit.ball(0.24), Color(0.68, 0.42, 0.72), Vector3(0, 0.04, 0)).scale = Vector3(1.0, 0.3, 1.0)
-			var pet: Node3D = Kit.make_pet(int(id))
-			show_piece.add_child(pet)
-			pet.position.y = 0.08
-			pet.scale = Vector3.ONE * 0.85
-			pet.rotation.y = PI
-		"meal":
-			Kit.add(show_piece, Kit.lathe([Vector2(0.09, 0), Vector2(0.2, 0.12), Vector2(0.23, 0.2)], 18), Color(0.85, 0.35, 0.28), Vector3.ZERO)
-			Kit.add(show_piece, Kit.tube(0.2, 0.2, 0.02), Color(1.0, 0.85, 0.55), Vector3(0, 0.17, 0))
-			show_piece.add_child(Kit.particles(8, 1.6, Color(1, 1, 1, 0.3), 0.2, Vector3(0.08, 0.02, 0.08), Vector2(0.15, 0.3), Vector3(0, 0.1, 0), 0.0))
-		"pot":
-			for level_y: float in [0.03, 0.3]:
-				for turn: float in [0.0, PI * 0.5]:
-					for side: float in [-0.18, 0.18]:
-						var slat: MeshInstance3D = Kit.add(show_piece, Kit.box(Vector3(0.42, 0.035, 0.035)), Color(0.5, 0.36, 0.24), Vector3(0, level_y, side).rotated(Vector3.UP, turn))
-						slat.rotation.y = turn
-			for k in 4:
-				Kit.add(show_piece, Kit.box(Vector3(0.035, 0.3, 0.035)), Color(0.5, 0.36, 0.24), Vector3(0.18, 0.16, 0.18).rotated(Vector3.UP, k * PI * 0.5))
-			Kit.add(show_piece, Kit.ball(0.1), Color(1.0, 0.45, 0.2), Vector3(0, 0.42, 0))
-		"kit":
-			Kit.add(show_piece, Kit.box(Vector3(0.36, 0.26, 0.2)), Color(0.96, 0.96, 0.94), Vector3(0, 0.15, 0))
-			Kit.add(show_piece, Kit.box(Vector3(0.12, 0.05, 0.05)), Color(0.85, 0.3, 0.3), Vector3(0, 0.31, 0))
-			_picture(show_piece, "health", Vector3(0, 0.15, 0.11), 0.0016)
-		"logs":
-			for k in 3:
-				var stick2: MeshInstance3D = Kit.add(show_piece, Kit.tube(0.07, 0.07, 0.5), Color(0.6, 0.45, 0.32), Vector3(0, 0.08 + 0.11 * float(k / 2), (k % 2) * 0.15 - 0.07 * float(k / 2)))
-				stick2.rotation.z = PI * 0.5
-		"sell":
-			_build_fish_counter(show_piece)
-		_:
-			Kit.add(show_piece, Kit.box(Vector3(0.42, 0.1, 0.34)), Color(0.62, 0.46, 0.3), Vector3(0, 0.05, 0))
-			_picture(show_piece, "up_" + str(id), Vector3(0, 0.38, 0.02), 0.0042)
-	var tag: Label3D = Label3D.new()
-	tag.font_size = 40
-	tag.outline_size = 12
-	tag.pixel_size = 0.0048
-	tag.modulate = Color(1.0, 0.85, 0.4)
-	store.add_child(tag)
-	# The crown's price is long, so it hangs a little lower than its neighbours.
-	tag.position = Vector3(x, 0.64 if kind == "hat" and int(id) == 5 else 0.86, 1.6)
-	wares.append({"kind": kind, "id": id, "pos": store.to_global(spot), "tag": tag})
+	return k
 
 
 ## Fish on ice, scales, and a board with today's wanted fish.

@@ -389,6 +389,11 @@ const NELL_SAYS: Array[String] = [
 const NELL_DEEP: Array[String] = ["Calm out. Good day for a long swim.", "Fog on top, clear underneath.", "It's only wet up here. It's always wet down there.", "Red moon. If a stone hums at you down there, leave it be. Ask the shrine if you must."]
 
 
+## Every store in order, with the Dive Shop after the ones on the island.
+static func store_row(index: int) -> Array:
+	return STORES[index] if index < STORES.size() else DIVE_SHOP
+
+
 static func item_name(kind: int) -> String:
 	if kind < FISH.size():
 		return FISH[kind][0]

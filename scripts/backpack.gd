@@ -111,8 +111,7 @@ func _fish() -> Array[Dictionary]:
 	var me: Node3D = main.my_player()
 	var at: Vector3 = me.global_position
 	var warm: bool = main.playing() and main.cozy(at) and (main.near_fire(at) or main.world.near_brazier(at))
-	var ware: int = main.near_ware(at)
-	var market: bool = ware >= 0 and main.world.wares[ware].kind == "sell"
+	var market: bool = main.at_market(at)
 	var friend: int = main.pack.near_friend(me.id)
 	var list: Array = main.pack.items.duplicate()
 	match _sort:

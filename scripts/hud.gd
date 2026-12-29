@@ -4,6 +4,7 @@ extends CanvasLayer
 const Kit := preload("res://scripts/kit.gd")
 const Player := preload("res://scripts/player.gd")
 const Backpack := preload("res://scripts/backpack.gd")
+const Shop := preload("res://scripts/shop.gd")
 const Mirror := preload("res://scripts/mirror.gd")
 
 const INK: Color = Color(0.05, 0.09, 0.16, 0.86)
@@ -14,7 +15,7 @@ const CORAL: Color = Color(1.0, 0.46, 0.36)
 const TEAL: Color = Color(0.34, 0.86, 0.76)
 const GOLD: Color = Color(1.0, 0.79, 0.32)
 
-const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler fills the day's quota (R takes a fish\nout, the wheel picks which, hold click and let go to throw),\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   Q uses your tool, Z or the wheel swaps it\nT points something out   1 to 4 emote   P photo   B boss lure   V first person\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot,\nand clicking the right stick uses your tool."
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler fills the day's quota (R takes a fish\nout, the wheel picks which, hold click and let go to throw),\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE at a counter opens the shop. E also boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   Q uses your tool, Z or the wheel swaps it\nT points something out   1 to 4 emote   P photo   B boss lure   V first person\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot,\nand clicking the right stick uses your tool."
 
 var main: Node3D
 var _paint: Control
@@ -33,6 +34,7 @@ var _end: Control
 var _log: Control
 var _log_title: Label
 var _backpack: Node
+var _shop: Node  # a shopkeeper's counter
 var _mirror: Node  # the "Your look" screen
 var _log_tip: Label
 var _log_story: GridContainer
@@ -90,6 +92,11 @@ func _ready() -> void:
 	_backpack.main = main
 	add_child(_backpack)
 	_backpack.build()
+	_shop = Shop.new()
+	_shop.hud = self
+	_shop.main = main
+	add_child(_shop)
+	_shop.build()
 	_mirror = Mirror.new()
 	_mirror.hud = self
 	_mirror.main = main
@@ -157,6 +164,9 @@ func show_catch(fish: int, title: String, below: String) -> void:
 
 
 func toast(text: String, kind: int) -> void:
+	if _shop != null and _shop.is_open() and text != "":
+		# The counter covers the messages, so the keeper passes them on.
+		_shop.say(text)
 	_toasts.append([text, kind, 6.0])
 	if _toasts.size() > 4:
 		_toasts.remove_at(0)
@@ -195,7 +205,11 @@ func show_menu(message: String) -> void:
 
 
 func bag_open() -> bool:
-	return _backpack != null and _backpack.is_open()
+	return _backpack != null and (_backpack.is_open() or (_shop != null and _shop.is_open()))
+
+
+func open_shop(which: int) -> void:
+	_shop.open(which)
 
 
 func open_bag() -> void:
@@ -203,6 +217,8 @@ func open_bag() -> void:
 
 
 func close_bag() -> void:
+	if _shop != null:
+		_shop.close()
 	if _mirror != null:
 		_mirror.put_away()
 	_backpack.close()
@@ -724,7 +740,7 @@ func _for_pad(text: String) -> String:
 
 ## Lets a controller into whichever panel is open. Returns true if it just picked a button.
 func pad_focus() -> bool:
-	for panel: Control in [_backpack.panel(), _mirror.panel(), _cabinet, _settings, _help, _end, _pause, _menu]:
+	for panel: Control in [_shop.panel(), _backpack.panel(), _mirror.panel(), _cabinet, _settings, _help, _end, _pause, _menu]:
 		if not panel.visible:
 			continue
 		var now: Control = get_viewport().gui_get_focus_owner()
@@ -1303,7 +1319,7 @@ func _draw_action(me: Node3D, view: Vector2, mid: Vector2) -> void:
 		"idle":
 			if main.cooler.hand != 0:
 				_draw_hand(me, low)
-			elif _draw_ware(me, low):
+			elif _draw_store(me, low):
 				pass
 			elif main.playing() and main.bait_near(me.global_position):
 				_text(low, "E  grab the free prize (what could go wrong?)", 24, GOLD, true)
@@ -1355,23 +1371,19 @@ func _draw_hand(me: Node3D, low: Vector2) -> void:
 		_text(top + Vector2(240, -16), "Hold RT to throw      Right stick click changes fish      B puts it away" if main.using_pad else "Hold click to throw      Wheel or Z changes fish      R puts it away", 17, CREAM, true)
 
 
-## The card for whatever is on the counter in front of you.
-func _draw_ware(me: Node3D, low: Vector2) -> bool:
-	var index: int = main.near_ware(me.global_position)
-	if index < 0 or me.seated:
+## Says whose counter this is.
+func _draw_store(me: Node3D, low: Vector2) -> bool:
+	var which: int = main.store_here(me)
+	if which < 0:
 		return false
-	var info: Array = main.ware_info(index, me.id)
-	var at: Vector2 = low + Vector2(-240, -44)
-	_plate(Rect2(at, Vector2(480, 108)), DEEP)
-	var pic: Texture2D = _art(info[3])
+	var row: Array = Kit.store_row(which)
+	var at: Vector2 = low + Vector2(-190, -30)
+	_plate(Rect2(at, Vector2(380, 80)), DEEP)
+	var pic: Texture2D = _art(row[1])
 	if pic != null:
-		var box: Vector2 = Vector2(84, 84)
-		var size: Vector2 = pic.get_size()
-		size *= minf(box.x / size.x, box.y / size.y)
-		_paint.draw_texture_rect(pic, Rect2(at + Vector2(14, 12) + (box - size) * 0.5, size), false)
-	_text(at + Vector2(114, 34), info[0], 23, CREAM)
-	_text(at + Vector2(114, 60), info[1], 16, SOFT)
-	_text(at + Vector2(114, 90), info[2], 19, GOLD if info[4] else CORAL)
+		_paint.draw_texture_rect(pic, Rect2(at + Vector2(14, 12), Vector2(56, 56)), false)
+	_text(at + Vector2(88, 34), str(row[0]).capitalize(), 23, CREAM)
+	_text(at + Vector2(88, 62), "E  sell your fish" if which == 0 else "E  see what's for sale", 18, GOLD)
 	return true
 
 

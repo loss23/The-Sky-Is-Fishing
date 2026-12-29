@@ -1,4 +1,3 @@
 .godot/
+*.import
 build/
-*.tmp
-__pycache__/

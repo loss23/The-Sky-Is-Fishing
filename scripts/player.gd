@@ -832,7 +832,7 @@ func _fish_local(delta: float, held: bool) -> void:
 		act = "idle"
 		return
 	if on and Input.is_action_just_pressed("grab"):
-		main.ask("use", 0)
+		main.press_use()
 	if on and Input.is_action_just_pressed("cook") and not swimming():
 		var here: Vector3 = global_position
 		if main.cooler.hand != 0:

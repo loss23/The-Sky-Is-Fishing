@@ -134,6 +134,7 @@ var _event_value: float = 0.0
 var _event_loot: Array[int] = []
 var _scrap_day: int = 0
 var _held_time: float = 0.0
+var _left_shop: int = -1000  # so the E that leaves a counter doesn't step right back up
 var _pig_t: float = 0.0
 var _pig_leap: bool = false
 var _vault_out: float = 0.0  # counts down to going home once the fight is over
@@ -534,20 +535,51 @@ func lure_of(pid: int) -> Array:
 	return Kit.LURES[int(row[8]) if row.size() > 8 else 0]
 
 
-## The thing on a counter right in front of you, or -1.
-func near_ware(pos: Vector3) -> int:
-	if not (playing() or phase == "shop"):
+## The store whose counter you're standing at, or -1.
+func near_store(pos: Vector3, reach: float = 2.5) -> int:
+	if not (playing() or phase == "shop") or pos.y < -0.35 or pos.y > 4.0:
 		return -1
 	var best: int = -1
-	var best_d: float = 1.7
-	for i in world.wares.size():
-		var at: Vector3 = world.wares[i].pos
-		var d: float = Vector2(at.x - pos.x, at.z - pos.z).length()
-		var reach: float = 2.6 if world.wares[i].kind == "sell" else 1.7
-		if d < reach and d < best_d + reach - 1.7:
-			best_d = d
+	var least: float = reach
+	for i in world.stores.size():
+		var far: float = Vector2(world.stores[i].x - pos.x, world.stores[i].z - pos.z).length()
+		if far < least:
+			least = far
 			best = i
 	return best
+
+
+## The same, unless E has something more pressing to do here.
+func store_here(me: Node3D) -> int:
+	if me.seated or me.fainted or not bait_held_by(me.id).is_empty() or near_fallen(me.id) != 0 or (playing() and (bait_near(me.global_position) or near_pot(me.global_position) != 0)):
+		return -1
+	if deep_sea() and playing() and voyage.near_folk(me.global_position) >= 0:
+		return -1
+	return near_store(me.global_position)
+
+
+## E: step up to a counter if there is one, or ask the host what's here.
+func press_use() -> void:
+	var me: Node3D = my_player()
+	if me == null:
+		return
+	var which: int = -1 if paused or cut != "" else store_here(me)
+	if which < 0:
+		ask("use", 0)
+	elif Time.get_ticks_msec() - _left_shop > 250:
+		if me.act != "idle":
+			hud.toast("Your hands are full. Reel in first", 0)
+			return
+		cooler.put_away()
+		hud.close_journal()
+		hud.open_shop(which)
+		sfx.play("bite", 0.8)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Close enough to the Fish Market to sell.
+func at_market(pos: Vector3) -> bool:
+	return near_store(pos, 4.0) == 0
 
 
 ## What the crew pays for a ware, and whether it's still for sale.
@@ -599,85 +631,76 @@ func owns(kind: String, id: Variant) -> bool:
 	return false
 
 
-## [name, what it does, what E does, picture, can afford or use it]
-func ware_info(index: int, pid: int) -> Array:
-	var w: Dictionary = world.wares[index]
-	var kind: String = w.kind
-	var id: Variant = w.id
+## Everything the shop screen says about one thing: its name, price tag, button, and whether you can press it.
+func ware_info(kind: String, id: Variant, pid: int) -> Dictionary:
 	var cost: int = ware_price(kind, id)
 	var rich: bool = int(crew.wallet) >= cost
-	var act: String = "E  buy for %s" % Kit.commas(cost) if rich else "%s coins (you have %s)" % [Kit.commas(cost), Kit.commas(int(crew.wallet))]
+	var out: Dictionary = {"name": "", "about": "", "tag": Kit.commas(cost), "can": rich, "mark": "", "pips": []}
+	out.verb = "Buy for %s" % Kit.commas(cost) if rich else "You need %s more" % Kit.commas(cost - int(crew.wallet))
+	var stats: Array = stats_of(pid)
 	match kind:
-		"rod", "lure":
-			var row: Array = Kit.RODS[id] if kind == "rod" else Kit.LURES[id]
-			var mine: String = rod_of(pid)[0] if kind == "rod" else lure_of(pid)[0]
-			if mine == row[0]:
-				return [row[0], row[1], "You're using it   (E puts it away)", "%s_%d" % [kind, id], true]
+		"rod", "lure", "hat", "pet", "tool":
+			var row: Array = {"rod": Kit.RODS, "lure": Kit.LURES, "hat": Kit.HATS, "pet": Kit.PETS, "tool": Kit.TOOLS}[kind][id]
+			var column: int = {"rod": 7, "lure": 8, "hat": 10, "pet": 11, "tool": 13}[kind]
+			out.name = row[0]
+			out.about = row[1] if kind != "tool" else "%s.\n%s." % [row[1], row[3]]
 			if owns(kind, id):
-				return [row[0], row[1], "E  use it", "%s_%d" % [kind, id], true]
-			return [row[0], row[1], act, "%s_%d" % [kind, id], rich]
-		"hat", "pet":
-			var it: Array = Kit.HATS[id] if kind == "hat" else Kit.PETS[id]
-			var stats: Array = stats_of(pid)
-			var on: int = int(stats[10 if kind == "hat" else 11]) if stats.size() > 11 else 0
-			if on == int(id):
-				return [it[0], it[1], "E  take it off" if kind == "hat" else "E  leave it at the store", "%s_%d" % [kind, id], true]
-			if owns(kind, id):
-				return [it[0], it[1], "E  put it on" if kind == "hat" else "E  bring it along", "%s_%d" % [kind, id], true]
-			return [it[0], it[1], act, "%s_%d" % [kind, id], rich]
-		"tool":
-			var gadget: Array = Kit.TOOLS[id]
-			if tools.held_by(pid) == int(id):
-				return [gadget[0], gadget[1], "%s   (E puts it away)" % gadget[3], "tool_%d" % id, true]
-			if owns(kind, id):
-				return [gadget[0], gadget[1], "E  carry it", "tool_%d" % id, true]
-			return [gadget[0], gadget[1], act, "tool_%d" % id, rich]
+				var on: bool = stats.size() > column and int(stats[column]) == int(id)
+				out.can = true
+				out.mark = "ON" if on else "OWNED"
+				out.tag = "in use" if on else "yours"
+				out.verb = {"rod": ["Use this rod", "Put it away"], "lure": ["Use this lure", "Put it away"], "hat": ["Put it on", "Take it off"], "pet": ["Bring it along", "Leave it here"], "tool": ["Carry it", "Put it away"]}[kind][1 if on else 0]
 		"boat":
 			var boat: Array = Kit.BOATS[id]
+			out.name = boat[0]
+			out.about = "%s.\nSeats %d." % [boat[1], int(boat[5])]
 			if owns(kind, id):
-				return [boat[0], boat[1], "Yours. It's tied up at the docks", "boat_%d" % id, true]
-			return [boat[0], boat[1], act, "boat_%d" % id, rich]
+				out.can = false
+				out.mark = "OWNED"
+				out.tag = "yours"
+				out.verb = "Tied up at the docks"
 		"up":
 			var up: Array = Kit.UPGRADES[id]
-			var title: String = "%s   %d / %d" % [up[0], level(id), int(up[3])]
+			out.name = up[0]
+			out.about = "%s.\nLevel %d of %d, for the whole crew." % [up[1], level(id), int(up[3])]
+			out.pips = [level(id), int(up[3])]
 			if maxed(id):
-				return [title, up[1], "Fully upgraded", "up_" + str(id), true]
-			return [title, up[1], act, "up_" + str(id), rich]
+				out.can = false
+				out.mark = "MAX"
+				out.tag = "done"
+				out.verb = "Fully upgraded"
 		"call":
 			var lure: Array = Kit.CALLS[int(id) - 1]
+			out.name = lure[0]
+			out.about = "%s." % lure[1]
 			if not free_play():
-				return ["Locked drawer", "Something in here is humming", "Opens after week 3", "call_%d" % id, false]
-			if int(crew.call) == int(id):
-				return [lure[0], lure[1], "You have it. B throws it", "call_%d" % id, true]
-			if int(crew.call) > 0:
-				return [lure[0], lure[1], "One boss lure at a time", "call_%d" % id, false]
-			return [lure[0], lure[1], act, "call_%d" % id, rich]
-		"meal":
-			return ["Hot Chowder", "Carry it with you. Press 5 to eat (you have %d)" % pack.held("chowder"), act, "chowder", rich]
-		"kit":
-			return ["First Aid Kit", "Half your health back. Press 7 to use (you have %d)" % pack.held("kit"), act, "kit", rich]
+				out.can = false
+				out.mark = "LOCKED"
+				out.name = "Locked drawer"
+				out.about = "Something in here is humming."
+				out.tag = "?"
+				out.verb = "Opens after week 3"
+			elif int(crew.call) > 0:
+				out.can = false
+				out.mark = "OWNED" if int(crew.call) == int(id) else ""
+				out.verb = "You have it. B throws it" if int(crew.call) == int(id) else "One boss lure at a time"
+		"meal", "kit":
+			var have: int = pack.held("chowder" if kind == "meal" else "kit")
+			out.name = "Hot Chowder" if kind == "meal" else "First Aid Kit"
+			out.about = ("Fills you up and warms you through. Press 5 to eat one.\nYou have %d." if kind == "meal" else "Gives back half your health. Press 7 to use one.\nYou have %d.") % have
+			if have >= pack.MAX_EACH:
+				out.can = false
+				out.verb = "You can't carry any more"
 		"logs":
-			return ["Firewood", "Two logs for the campfire", act, "warm", rich]
+			out.name = "Firewood"
+			out.about = "Two logs for the campfire.\nYou're carrying %d of %d." % [int(vital(pid, 4)), MAX_WOOD]
+			if int(vital(pid, 4)) >= MAX_WOOD:
+				out.can = false
+				out.verb = "Your arms are full"
 		"pot":
-			return ["Crab Pot", "G drops it in the water. Come back for the crabs", act, "pot", rich]
-	var pay: int = pack.sale_value()
-	var worth: int = pay
-	return ["Sell your fish", "Wanted today: %s, pays double" % Kit.FISH[int(crew.wanted)][0], "E  sell your bag for %d" % pay if worth > 0 else "Your bag is empty", "fish_%d" % int(crew.wanted), worth > 0]
-
-
-## Prices on the counters.
-func _tag_wares() -> void:
-	for w in world.wares:
-		var tag: Label3D = w.tag
-		if w.kind == "sell":
-			tag.text = "SELL FISH HERE"
-		elif w.kind == "call" and not free_play():
-			tag.text = "LOCKED"
-		elif owns(w.kind, w.id):
-			tag.text = "OWNED" if w.kind != "up" else "MAX"
-		else:
-			tag.text = Kit.commas(ware_price(w.kind, w.id))
-	world.set_wanted(int(crew.wanted), float(crew.rate))
+			out.name = "Crab Pot"
+			out.about = "Press G near water to drop it, then come back for the crabs.\nYou're carrying %d." % (int(stats[12]) if stats.size() > 12 else 0)
+	return out
 
 
 func near_boat(pos: Vector3) -> int:
@@ -1065,6 +1088,7 @@ func toggle_bag(open: bool) -> void:
 		hud.open_bag()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif hud.bag_open():
+		_left_shop = Time.get_ticks_msec()
 		hud.close_bag()
 		if not paused and phase != "won" and phase != "lost":
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1108,6 +1132,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_ESCAPE:
 				_command("pause")
+			KEY_E:
+				if hud.bag_open():
+					toggle_bag(false)
 			KEY_J:
 				_command("journal")
 			KEY_ENTER, KEY_KP_ENTER:
@@ -1132,6 +1159,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				_command("emote", int(event.keycode) - KEY_0)
 	elif event is InputEventJoypadButton and event.pressed:
 		match event.button_index:
+			JOY_BUTTON_B:
+				if hud.bag_open():
+					toggle_bag(false)
 			JOY_BUTTON_START:
 				_command("pause")
 			JOY_BUTTON_BACK:
@@ -1960,13 +1990,16 @@ func _srv_set_market() -> void:
 	crew.rate = snappedf(randf_range(0.85, 1.3), 0.05)
 
 
-func _srv_shop(pid: int, index: int) -> void:
-	var p: Dictionary = _srv[pid]
-	var kind: String = world.wares[index].kind
-	var id: Variant = world.wares[index].id
-	if kind == "sell":
-		_srv_sell(pid)
+## value is the store times 100, plus the place on its shelf. Checked here, since a client can send anything.
+func _srv_shop(pid: int, value: int) -> void:
+	if not players.has(pid) or value < 0 or near_store(players[pid].global_position, 4.0) != value / 100:
 		return
+	var goods: Array = Kit.store_row(value / 100)[4]
+	if value % 100 >= goods.size() or goods[value % 100][0] == "sell":
+		return
+	var p: Dictionary = _srv[pid]
+	var kind: String = goods[value % 100][0]
+	var id: Variant = goods[value % 100][1]
 	if ["rod", "lure", "hat", "pet", "tool"].has(kind) and owns(kind, id):
 		# E again goes back to the plain one.
 		p[kind] = 0 if int(p[kind]) == int(id) else int(id)
@@ -2612,11 +2645,6 @@ func _srv_use(pid: int) -> void:
 		else:
 			_srv_unseat(pid)
 		return
-	var ware: int = near_ware(players[pid].global_position)
-	if phase == "shop":
-		if ware >= 0:
-			_srv_shop(pid, ware)
-		return
 	if not playing():
 		return
 	var p: Dictionary = _srv[pid]
@@ -2649,9 +2677,6 @@ func _srv_use(pid: int) -> void:
 	if not seat_of(pid).is_empty():
 		srv_cancel(pid)
 		_srv_unseat(pid)
-		return
-	if ware >= 0:
-		_srv_shop(pid, ware)
 		return
 	if world.near_shrine(at):
 		_srv_offer(pid)
@@ -3446,6 +3471,11 @@ func _req(what: String, value: int) -> void:
 			_srv_result(pid, value == 1)
 		"use":
 			_srv_use(pid)
+		"buy":
+			_srv_shop(pid, value)
+		"sell_all":
+			if at_market(players[pid].global_position):
+				_srv_sell(pid)
 		"cook":
 			_srv_cook(pid)
 		"spear":
@@ -3499,7 +3529,7 @@ func _set_crew(data: Dictionary) -> void:
 	crew = data
 	if int(crew.map) != world.map_index:
 		build_world(int(crew.map))
-	_tag_wares()
+	world.set_wanted(int(crew.wanted), float(crew.rate))
 	if crew.fleet.has(1) and crew.fleet.has(2) and crew.fleet.has(3) and crew.fleet.has(4):
 		trophy("fleet")
 	if crew.fleet.has(5):
