@@ -19,9 +19,9 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Get Godot
         run: |
@@ -37,19 +37,22 @@ jobs:
           mkdir -p "$dest"
           unzip -qj "Godot_v${GODOT}-stable_export_templates.tpz" "templates/windows_*_x86_64.exe" templates/version.txt -d "$dest"
 
-      - name: Import and start the game
+      - name: Import and play through the game
         run: |
           mkdir -p build && touch build/.gdignore
           timeout 300 godot --headless --path . --import > build/log.txt 2>&1 || echo "import ended with $?" >> build/log.txt
           code=0
-          timeout 180 godot --headless --path . --quit-after 900 >> build/log.txt 2>&1 || code=$?
+          timeout 900 godot --headless --path . -s extras/tests/tour.gd >> build/log.txt 2>&1 || code=$?
           cat build/log.txt
-          # Every script error becomes a note on the run, with the file and line under it.
-          if grep -q "SCRIPT ERROR\|Parse Error" build/log.txt; then
-            grep -A2 "SCRIPT ERROR\|Parse Error" build/log.txt | grep -v '^--' | paste -sd' ' | sed 's/SCRIPT ERROR/\n&/g' | awk 'NF && !seen[$0]++' | head -9 | sed 's/^/::error::/'
+          # Every script error or failed check becomes a note on the run, with the file and line in it.
+          grep -A2 "SCRIPT ERROR\|Parse Error\|^FAIL" build/log.txt | grep -v '^--' | paste -sd' ' | sed 's/SCRIPT ERROR\|FAIL  /\n&/g' | cut -c1-420 | awk 'NF && !seen[$0]++' > build/errors.txt || true
+          if [ -s build/errors.txt ]; then
+            split -n l/8 build/errors.txt build/part_
+            for f in build/part_*; do [ -s "$f" ] && echo "::error::$(sed ':a;N;$!ba;s/\n/%0A/g' "$f" | head -c 3800)"; done
             exit 1
           fi
-          if [ "$code" != 0 ]; then echo "::error::The game stopped with code $code: $(tail -3 build/log.txt | paste -sd' ')"; exit 1; fi
+          if [ "$code" != 0 ] || ! grep -q "TOUR DONE" build/log.txt; then echo "::error::The game stopped with code $code: $(tail -6 build/log.txt | paste -sd' ')"; exit 1; fi
+          echo "::notice::$(grep -c '^ok' build/log.txt) checks passed"
 
       - name: Export
         run: |
