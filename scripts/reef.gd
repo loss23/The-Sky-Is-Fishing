@@ -9,6 +9,7 @@ var world: Node3D
 var sites: Dictionary = {}  # ship, bell, town, light, garden, kelp, whale
 var vents: Array[Vector3] = []  # air for anyone who can find one
 var folk: Array[Vector3] = []  # where each character stands
+var talking: String = ""  # who has something to say right now
 
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _prey: Dictionary = {}  # id -> [node, fish, home, radius, seed, speed]
@@ -544,6 +545,21 @@ func puff(at: Vector3, amount: int) -> void:
 	get_tree().create_timer(1.8).timeout.connect(p.queue_free)
 
 
+## Islanders turn to look at you, bounce a bit, and hop while they talk.
+func _mingle(i: int, delta: float, eye: Vector3) -> void:
+	var one: Node3D = _people[i]
+	var home: Vector3 = folk[i + 1]
+	var way: Vector3 = eye - home
+	var near: bool = Vector2(way.x, way.z).length() < 11.0 and way.y > -2.0
+	var chatty: float = 1.0 if talking == Kit.FOLK[i + 1][0] else 0.0
+	if near:
+		one.rotation.y = lerp_angle(one.rotation.y, atan2(-way.x, -way.z), clampf(delta * 3.5, 0.0, 1.0))
+	var beat: float = absf(sin(_t * 8.5)) * chatty
+	one.position.y = home.y + beat * 0.16 + absf(sin(_t * 1.7 + i)) * 0.03
+	one.scale = Vector3(1.0 - beat * 0.05, 1.0 + sin(_t * 1.8 + i * 2.0) * 0.015 + beat * 0.08, 1.0 - beat * 0.05)
+	one.rotation.z = sin(_t * 1.1 + i) * 0.035 + sin(_t * 6.0) * 0.06 * chatty
+
+
 func tick(delta: float, time: float, eye: Vector3) -> void:
 	_t += delta
 	var wet: bool = eye.y < 0.5
@@ -581,4 +597,4 @@ func tick(delta: float, time: float, eye: Vector3) -> void:
 		_young[i].position = sites.light + Vector3(cos(a) * r, 7.5 + float(i % 6) * 1.5 + sin(_t * 0.8 + i) * 0.5, sin(a) * r)
 		_young[i].rotation.y = -a + PI
 	for i in _people.size():
-		_people[i].scale.y = 1.0 + sin(_t * 1.8 + i * 2.0) * 0.015
+		_mingle(i, delta, eye)

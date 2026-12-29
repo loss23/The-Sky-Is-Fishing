@@ -209,6 +209,7 @@ Type **Nell** as your name on the start screen and the Deep Sea Adventure button
 - Day length, lanterns, crew size: top of `scripts/game.gd`
 - The story: `STORY` in `scripts/kit.gd` for the journal, and `scripts/cast.gd` for Nell and the props
 - Boss lures and free-play weather: `CALLS` and `FREE_DAYS` in `scripts/kit.gd`. Boss toughness: `_boss_size` in `scripts/game.gd`
+- Animations: `_animate` and `CLIPS` in `scripts/player.gd` for anglers, `_tend`, `_sway` and `_scuttle` in `scripts/world.gd` for shopkeepers, the cooler and crabs
 - Cutscenes: camera moves, captions and timing are all in `_write` in `scripts/cutscene.gd`
 - Reeling difficulty: `_fight` in `scripts/player.gd`
 - Colours and weather for each day: `LOOKS` in `scripts/world.gd`

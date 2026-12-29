@@ -1896,6 +1896,7 @@ func _srv_sell(pid: int) -> void:
 	_dirty = true
 	_crew_dirty = true
 	_note.rpc_id(pid, "Sold!  +%d coins" % pay, "bank")
+	_gesture.rpc(pid, "buy")
 
 
 # ------------------------------------------------------------------ host: crab pots
@@ -2249,6 +2250,7 @@ func _srv_take(pid: int, lid: int) -> void:
 	var piece: Array = loot[lid]
 	var kind: int = piece[0]
 	loot.erase(lid)
+	_gesture.rpc(pid, "eat" if kind == 1 else "reach")
 	_srv_find_scrap(kind)
 	_set_loot.rpc(loot)
 	if kind >= 5:
@@ -2506,12 +2508,14 @@ func _srv_use(pid: int) -> void:
 			return
 		wood.erase(wid)
 		p.wood += 1
+		_gesture.rpc(pid, "reach")
 		_set_wood.rpc(wood)
 		_send_vitals()
 		_note.rpc_id(pid, "", "plop")
 	elif near_fire(at) and int(p.wood) > 0:
 		p.wood -= 1
 		fire = minf(fire + WOOD_BURN, 100.0)
+		_gesture.rpc(pid, "reach")
 		_srv_job("fuel", 1)
 		_send_vitals()
 		_note.rpc_id(pid, "The fire roars up", "fire")
@@ -2543,6 +2547,7 @@ func _srv_cook(pid: int) -> void:
 	p.hp = minf(p.hp + 10.0, 100.0)
 	_dirty = true
 	_srv_job("cook", 1)
+	_gesture.rpc(pid, "eat")
 	_send_vitals()
 	_note.rpc_id(pid, "Hot fish supper!  -%d from your bag" % cost, "fire")
 
@@ -3575,6 +3580,7 @@ func _fell(pid: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _woke(pid: int, at: Vector3, saved: bool) -> void:
+	_gesture(pid, "wake")
 	sfx.play("free")
 	if saved:
 		hud.toast("You're back on your feet" if is_me(pid) else "%s is back on their feet" % who(pid), 2)
@@ -3610,6 +3616,8 @@ func _gull_over(pid: int, lost: int) -> void:
 func _chomped(pid: int, swimmer: bool, lost: int) -> void:
 	sfx.play("chomp")
 	world.splash(world.shark.position, 2.4)
+	if swimmer:
+		_gesture(pid, "hurt")
 	if is_me(pid):
 		my_player().shake = 0.6
 		hud.toast("The shark bit you! Lost %d of fish" % lost if swimmer else "The shark ate your catch right off the line", 1)
@@ -3758,6 +3766,7 @@ func _boom(pid: int, lost: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _zapped(pid: int, lost: int, type: int) -> void:
+	_gesture(pid, "hurt")
 	if is_me(pid):
 		if type == 3:
 			hud.toast("Crushed by loose change!", 1)
@@ -3767,6 +3776,8 @@ func _zapped(pid: int, lost: int, type: int) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _banked(pid: int, amount: int) -> void:
+	_gesture(pid, "reach")
+	world.clap_lid()
 	if is_me(pid):
 		sfx.play("bank")
 		hud.toast(("The cooler pays %d coins" if free_play() else "Banked %d") % amount, 2)
@@ -3782,8 +3793,18 @@ func _quota_met() -> void:
 	hud.toast("QUOTA MET! Sell the rest of your catch at the Fish Market", 2)
 
 
+## A one-off move everyone can see: picking something up, eating, flinching.
+@rpc("authority", "call_local", "reliable")
+func _gesture(pid: int, kind: String) -> void:
+	if players.has(pid) and Player.CLIPS.has(kind):
+		players[pid].act_out(kind)
+		if kind == "buy":
+			world.cheer_keeper(players[pid].global_position)
+
+
 @rpc("authority", "call_local", "reliable")
 func _bought(pid: int, title: String) -> void:
+	_gesture(pid, "buy")
 	sfx.play("buy")
 	hud.toast("%s is yours" % title if solo else "%s bought %s for the crew" % [who(pid), title], 2)
 

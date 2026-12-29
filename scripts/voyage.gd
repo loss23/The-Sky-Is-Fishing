@@ -42,6 +42,7 @@ func _process(delta: float) -> void:
 	if not on() or main.world.reef == null:
 		return
 	speech[2] = maxf(float(speech[2]) - delta, 0.0)
+	main.world.reef.talking = speech[0] if float(speech[2]) > 1.5 else ""
 	var viewer: Camera3D = get_viewport().get_camera_3d()
 	if viewer != null and not main.frozen():
 		main.world.reef.tick(delta, sea_time(), viewer.global_position)
@@ -424,6 +425,7 @@ func _speared(pid: int, id: int, left: int) -> void:
 		return
 	var to: Vector3 = reef.spot_of(id)
 	if main.players.has(pid):
+		main.players[pid].act_out("shot")
 		reef.shoot(main.players[pid].global_position + Vector3(0, 1.1, 0), to, true)
 	if left > 0:
 		reef.flinch(id)
@@ -444,6 +446,7 @@ func _shark_shot(pid: int, at: Vector3) -> void:
 func _stung() -> void:
 	main.sfx.play("snap", 1.6)
 	main.my_player().shake = 0.4
+	main.my_player().act_out("hurt")
 	main.hud.toast("Stung! Keep clear of the jellies, or harpoon them", 1)
 
 

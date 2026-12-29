@@ -48,6 +48,19 @@ var _loot: Dictionary = {}
 var _pots: Dictionary = {}
 var wares: Array[Dictionary] = []  # kind, id, pos, tag
 var _keepers: Array[Node3D] = []
+var _cheer: Array[float] = []  # seconds of celebrating left for each shopkeeper
+var _greeted: Array[float] = []  # how pleased each one is to see you, 0 to 1
+var _lid: Node3D  # the cooler's
+var _lid_t: float = 0.0
+var _boat_yaw: Array[float] = []
+var _boat_tilt: Array[float] = []
+var _boat_rock: Array[float] = []
+var _fronds: Array[Node3D] = []
+var _crabs: Array[Dictionary] = []
+var _pod: Array[Node3D] = []  # dolphins
+var _pod_t: float = 14.0
+var _pod_from: Vector3 = Vector3.ZERO
+var _pod_way: Vector3 = Vector3.FORWARD
 var _wanted_pic: Sprite3D
 var _wanted_text: Label3D
 var _snow: GPUParticles3D
@@ -268,7 +281,7 @@ func set_fire(fuel: float) -> void:
 func set_wood(pieces: Dictionary) -> void:
 	for wid: int in _logs.keys():
 		if not pieces.has(wid):
-			_logs[wid].queue_free()
+			_whisk(_logs[wid])
 			_logs.erase(wid)
 	for wid: int in pieces:
 		if _logs.has(wid):
@@ -425,8 +438,8 @@ func tick(delta: float, cam_pos: Vector3) -> void:
 		bird.get_child(1).rotation.z = -flap
 	_swim(delta)
 	for i in _keepers.size():
-		_keepers[i].position.y = 0.1 + absf(sin(_t * 1.8 + i)) * 0.05
-		_keepers[i].rotation.y = sin(_t * 0.7 + i * 2.0) * 0.35
+		_tend(i, delta, cam_pos)
+	_sway(delta)
 	piggy.tick(delta)
 	_move_shark(delta)
 	_move_thieves(delta)
@@ -435,6 +448,186 @@ func tick(delta: float, cam_pos: Vector3) -> void:
 		if _storm_t <= 0.0:
 			_storm_t = randf_range(5.0, 11.0)
 			_bolt_light.light_energy = 1.2
+
+
+## A shopkeeper leans over to look at you, waves you in, and dances when something sells.
+func _tend(i: int, delta: float, eye: Vector3) -> void:
+	var k: Node3D = _keepers[i]
+	var store: Node3D = k.get_parent()
+	var you: Vector3 = store.to_local(eye)
+	var near: bool = Vector2(you.x, you.z).length() < 10.5 and you.z > 0.0 and eye.y < 20.0
+	_greeted[i] = move_toward(_greeted[i], 1.0 if near else 0.0, delta * (0.45 if near else 0.6))
+	_cheer[i] = maxf(_cheer[i] - delta, 0.0)
+	var glad: float = clampf(_cheer[i] * 2.0, 0.0, 1.0)
+	var paws: Array[Node3D] = k.get_meta("paws")
+	var turn: float = sin(_t * 0.7 + i * 2.0) * 0.35
+	if near:
+		turn = clampf(atan2(you.x, you.z), -0.9, 0.9)
+	k.rotation.y = lerp_angle(k.rotation.y, turn + sin(_t * 13.0) * 0.4 * glad, clampf(delta * 5.0, 0.0, 1.0))
+	k.position.y = 0.1 + absf(sin(_t * 1.8 + i)) * 0.05 + absf(sin(_t * 9.0)) * 0.3 * glad
+	k.rotation.x = lerpf(k.rotation.x, 0.12 if near else 0.0, clampf(delta * 4.0, 0.0, 1.0))
+	k.rotation.z = sin(_t * 1.1 + i) * 0.03
+	# The wave lasts from noticing you until it's sure you've noticed back.
+	var wave: float = smoothstep(0.08, 0.2, _greeted[i]) * (1.0 - smoothstep(0.75, 0.95, _greeted[i])) if near else 0.0
+	paws[1].rotation.x = lerpf(paws[1].rotation.x, -2.3 * maxf(wave, glad), clampf(delta * 9.0, 0.0, 1.0))
+	paws[1].rotation.z = sin(_t * 12.0) * 0.5 * maxf(wave, glad)
+	paws[0].rotation.x = lerpf(paws[0].rotation.x, -2.3 * glad + sin(_t * 2.1 + i) * 0.12, clampf(delta * 9.0, 0.0, 1.0))
+
+
+## Something sold: the nearest shopkeeper is delighted.
+func cheer_keeper(at: Vector3) -> void:
+	var best: int = -1
+	var least: float = 7.0
+	for i in _keepers.size():
+		var far: float = _keepers[i].global_position.distance_to(at)
+		if far < least:
+			least = far
+			best = i
+	if best >= 0:
+		_cheer[best] = 1.6
+
+
+## The cooler claps its lid when it's fed.
+func clap_lid() -> void:
+	_lid_t = 1.0
+
+
+## The small things that never quite keep still.
+func _sway(delta: float) -> void:
+	_lid_t = maxf(_lid_t - delta * 1.4, 0.0)
+	_lid.rotation.x = 1.0 + sin(_lid_t * PI * 3.0) * 0.75 * _lid_t + sin(_t * 0.8) * 0.015
+	var gust: float = _look.wind
+	for i in _fronds.size():
+		_fronds[i].rotation.x = (sin(_t * 1.3 + i * 0.7) * 0.05 + sin(_t * 3.1 + i) * 0.02) * gust
+		_fronds[i].rotation.z = sin(_t * 1.7 + i * 1.3) * 0.04 * gust
+	for id: int in _pots:
+		var float_node: Node3D = _pots[id]
+		float_node.position.y = sin(_t * 1.6 + id) * 0.07
+		float_node.rotation.x = sin(_t * 1.2 + id * 2.0) * 0.12
+		float_node.rotation.z = cos(_t * 1.0 + id) * 0.12
+	_scuttle(delta)
+	if deep:
+		_leap_pod(delta)
+
+
+## Crabs on the beach. They go sideways, stop to think, and run from big feet.
+func _build_crabs() -> void:
+	for i in 7:
+		var crab: Node3D = Node3D.new()
+		add_child(crab)
+		var red: Color = Color(0.95, 0.42, 0.26).lightened(_rng.randf() * 0.15)
+		Kit.add(crab, Kit.ball(0.15), red, Vector3(0, 0.13, 0)).scale = Vector3(1.25, 0.65, 0.95)
+		var claws: Array[Node3D] = []
+		for side: float in [-1.0, 1.0]:
+			Kit.add(crab, Kit.tube(0.012, 0.012, 0.09), red, Vector3(0.05 * side, 0.24, -0.08))
+			Kit.add(crab, Kit.ball(0.03), Color(0.05, 0.04, 0.06), Vector3(0.05 * side, 0.29, -0.08))
+			var claw: Node3D = Node3D.new()
+			crab.add_child(claw)
+			claw.position = Vector3(0.16 * side, 0.15, -0.08)
+			Kit.add(claw, Kit.ball(0.07), red.darkened(0.08), Vector3(0.05 * side, 0.03, -0.07)).scale = Vector3(0.8, 0.8, 1.3)
+			claws.append(claw)
+			for k in 3:
+				Kit.add(crab, Kit.tube(0.01, 0.02, 0.17), red.darkened(0.15), Vector3(0.18 * side, 0.07, -0.05 + k * 0.07)).rotation.z = 0.9 * side
+		_crabs.append({"node": crab, "claws": claws, "a": _rng.randf() * TAU, "goal": _rng.randf() * TAU, "rest": _rng.randf() * 4.0, "r": _rng.randf_range(12.6, 13.5)})
+
+
+func _scuttle(delta: float) -> void:
+	var viewer: Camera3D = get_viewport().get_camera_3d()
+	var eye: Vector3 = viewer.global_position if viewer != null else Vector3(0, 99, 0)
+	for crab in _crabs:
+		var node: Node3D = crab.node
+		crab.rest = float(crab.rest) - delta
+		var scared: bool = Vector2(eye.x - node.position.x, eye.z - node.position.z).length() < 5.5 and eye.y < 9.0
+		if float(crab.rest) <= 0.0 or (scared and float(crab.rest) < 90.0):
+			var gap: float = wrapf(float(crab.a) - atan2(eye.x, eye.z), -PI, PI)
+			crab.goal = float(crab.a) + ((0.5 if gap > 0.0 else -0.5) if scared else randf_range(-0.45, 0.45))
+			crab.rest = 100.0
+		if float(crab.rest) > 50.0:
+			var left: float = float(crab.goal) - float(crab.a)
+			var step: float = (0.22 if scared else 0.07) * delta
+			crab.a = float(crab.a) + clampf(left, -step, step)
+			if absf(left) < 0.005:
+				crab.rest = randf_range(1.5, 6.0)
+		var moving: bool = float(crab.rest) > 50.0
+		var x: float = sin(float(crab.a)) * float(crab.r)
+		var z: float = cos(float(crab.a)) * float(crab.r)
+		node.position = Vector3(x, floor_at(Vector3(x, 1.0, z)) + (absf(sin(_t * 26.0)) * 0.03 if moving else 0.0), z)
+		# Facing out to sea, so going round the beach is going sideways.
+		node.rotation.y = float(crab.a) + PI
+		node.rotation.z = sin(_t * 26.0) * 0.08 if moving else 0.0
+		var snip: float = maxf(sin(_t * 2.3 + float(crab.r) * 9.0), 0.0) * (0.9 if scared else 0.45)
+		crab.claws[0].rotation.x = snip
+		crab.claws[1].rotation.x = snip
+
+
+## Dolphins, now and then, on their way somewhere.
+func _build_pod() -> void:
+	var gray: Color = Color(0.4, 0.5, 0.62)
+	for i in 4:
+		var one: Node3D = Node3D.new()
+		add_child(one)
+		var skin: StandardMaterial3D = Kit.material(Color.WHITE, 0.0, 0.3)
+		skin.vertex_color_use_as_albedo = true
+		skin.vertex_color_is_srgb = true
+		Kit.add_mat(one, Kit.fish_body([0.02, 0.07, 0.1, 0.27, 0.36, 0.38, 0.33, 0.24, 0.13, 0.07], 2.6, 0.9, gray, gray, 1.0, 0.0), skin, Vector3.ZERO)
+		Kit.fin(one, [Vector3(0, 0.3, 0.0), Vector3(0, 0.75, 0.42), Vector3(0, 0.3, 0.5)], gray.darkened(0.12))
+		for side: float in [-1.0, 1.0]:
+			Kit.fin(one, [Vector3(0, 0, 1.2), Vector3(0.55 * side, 0, 1.6), Vector3(0, 0, 1.45)], gray.darkened(0.12))
+			Kit.fin(one, [Vector3(0.28 * side, -0.12, -0.35), Vector3(0.75 * side, -0.35, 0.05), Vector3(0.28 * side, -0.15, 0.0)], gray.darkened(0.12))
+			Kit.add(one, Kit.ball(0.035), Color(0.04, 0.04, 0.06), Vector3(0.22 * side, 0.08, -0.72))
+		one.visible = false
+		_pod.append(one)
+
+
+func _leap_pod(delta: float) -> void:
+	_pod_t -= delta
+	if _pod_t < -13.0:
+		_pod_t = randf_range(18.0, 40.0)
+		for one in _pod:
+			one.visible = false
+	if _pod_t > 0.0:
+		return
+	if not _pod[0].visible:
+		var viewer: Camera3D = get_viewport().get_camera_3d()
+		var eye: Vector3 = viewer.global_position if viewer != null else Vector3.ZERO
+		var a: float = randf() * TAU
+		_pod_way = Vector3(sin(a + PI * 0.5), 0, cos(a + PI * 0.5))
+		_pod_from = Vector3(eye.x, 0, eye.z) + Vector3(sin(a), 0, cos(a)) * 27.0 - _pod_way * 45.0
+	for i in _pod.size():
+		var gone: float = -_pod_t - i * 0.35
+		var at: Vector3 = _pod_from + _pod_way * (gone * 8.0) + Vector3(_pod_way.z, 0, -_pod_way.x) * (i - 1.5) * 2.4
+		var leap: float = gone * 2.1
+		at.y = sin(leap) * 1.9 - 0.7
+		var clear_water: bool = gone > 0.0 and height(at.x, at.z) < -3.0
+		# A splash on the way out and another on the way in.
+		if clear_water and _pod[i].visible and (_pod[i].position.y < -0.1) != (at.y < -0.1):
+			splash(at, 1.3)
+		_pod[i].visible = clear_water or i == 0
+		_pod[i].position = at if clear_water else Vector3(at.x, -60.0, at.z)
+		_pod[i].rotation = Vector3(cos(leap) * 0.62, atan2(-_pod_way.x, -_pod_way.z), 0)
+
+
+## A little puff of sand or grass under a landing.
+func dust(at: Vector3, amount: int) -> void:
+	if at.y > 100.0 or under:
+		return
+	var p: GPUParticles3D = Kit.particles(amount, 0.6, Color(0.93, 0.86, 0.7, 0.55), 0.24, Vector3(0.22, 0.02, 0.22), Vector2(0.5, 1.3), Vector3(0, -0.8, 0), 0.0)
+	p.one_shot = true
+	p.explosiveness = 0.95
+	add_child(p)
+	p.position = at + Vector3(0, 0.08, 0)
+	p.emitting = true
+	get_tree().create_timer(1.2).timeout.connect(p.queue_free)
+
+
+## Whatever was picked up jumps, spins and is gone.
+func _whisk(node: Node3D) -> void:
+	var tw: Tween = node.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(node, "position:y", node.position.y + 1.3, 0.32).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	tw.tween_property(node, "rotation:y", node.rotation.y + 4.0, 0.32)
+	tw.tween_property(node, "scale", Vector3.ONE * 0.02, 0.32).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_BACK)
+	tw.chain().tween_callback(node.queue_free)
 
 
 func _swim(delta: float) -> void:
@@ -769,8 +962,11 @@ func _build_island() -> void:
 	var top: float = GROUND_Y
 	Kit.add(self, Kit.box(Vector3(1.9, 0.85, 1.2)), Color(0.85, 0.24, 0.2), Vector3(0, top + 0.45, 0))
 	Kit.add(self, Kit.box(Vector3(1.94, 0.1, 1.24)), Color(1.0, 0.96, 0.88), Vector3(0, top + 0.72, 0))
-	var lid: MeshInstance3D = Kit.add(self, Kit.box(Vector3(2.0, 0.14, 1.3)), Color(1.0, 0.96, 0.88), Vector3(0, top + 1.3, -0.55))
-	lid.rotation.x = 1.0
+	_lid = Node3D.new()
+	add_child(_lid)
+	_lid.position = Vector3(0, top + 0.76, -0.24)
+	_lid.rotation.x = 1.0
+	Kit.add(_lid, Kit.box(Vector3(2.0, 0.14, 1.3)), Color(1.0, 0.96, 0.88), Vector3(0, 0, -0.65))
 	Kit.add(self, Kit.box(Vector3(1.75, 0.1, 1.05)), Color(0.75, 0.93, 1.0), Vector3(0, top + 0.88, 0), 0.5)
 	for i in 5:
 		var f: Node3D = Kit.make_fish([2, 3, 6, 4, 2][i])
@@ -1025,6 +1221,7 @@ func _palm(at: Vector3, tall: float) -> void:
 		add_child(frond)
 		frond.position = last
 		frond.rotation = Vector3(0, TAU * k / 9.0, 0)
+		_fronds.append(frond)
 		var green: Color = _map.leaves[k % 3]
 		Kit.fin(frond, [Vector3(0, 0, 0), Vector3(0.36, 0.42, -0.9), Vector3(0.24, 0.1, -1.9), Vector3(0, -0.6, -2.6), Vector3(-0.24, 0.1, -1.9), Vector3(-0.36, 0.42, -0.9)], green)
 	for k in 3:
@@ -1116,6 +1313,9 @@ func _build_life() -> void:
 	add_child(_snow)
 	for i in 5:
 		_birds.append(_make_bird())
+	_build_crabs()
+	if deep:
+		_build_pod()
 	_build_shark()
 	for i in 14:
 		var f: Node3D = Kit.make_fish(1 + i % 8)
@@ -1304,7 +1504,7 @@ func _build_stacks(color: Color) -> void:
 func set_loot(pieces: Dictionary) -> void:
 	for lid: int in _loot.keys():
 		if not pieces.has(lid):
-			_loot[lid].queue_free()
+			_whisk(_loot[lid])
 			_loot.erase(lid)
 	for lid: int in pieces:
 		if _loot.has(lid):
@@ -1424,6 +1624,11 @@ func set_pots(data: Dictionary) -> void:
 			tag.position.y = 1.55
 			_pots[pid] = node
 		var words: Label3D = _pots[pid].get_node("Tag")
+		if words.text != "" and words.text != "%d / 5" % int(row[1]):
+			# Something just climbed in.
+			var bump: Tween = _pots[pid].create_tween()
+			bump.tween_property(_pots[pid], "scale", Vector3(1.25, 0.8, 1.25), 0.1)
+			bump.tween_property(_pots[pid], "scale", Vector3.ONE, 0.5).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_ELASTIC)
 		words.text = "%d / 5" % int(row[1])
 		words.modulate = Color(1.0, 0.85, 0.35) if int(row[1]) > 0 else Color(0.7, 0.78, 0.86)
 
@@ -1459,10 +1664,21 @@ func set_boats(types: Array) -> void:
 	for old in _boats:
 		old.queue_free()
 	_boats.clear()
+	_boat_yaw.clear()
+	_boat_tilt.clear()
+	_boat_rock.clear()
 	for type: int in types:
 		var boat: Node3D = make_boat(type, true)
 		add_child(boat)
 		_boats.append(boat)
+		_boat_yaw.append(0.0)
+		_boat_tilt.append(0.0)
+		_boat_rock.append(0.0)
+		var spray: GPUParticles3D = Kit.particles(26, 0.6, Color(0.95, 1.0, 1.0, 0.7), 0.3, Vector3(0.7, 0.05, 0.2), Vector2(1.5, 3.2), Vector3(0, -8.0, 0), 0.0)
+		spray.name = "Spray"
+		boat.add_child(spray)
+		spray.position = Vector3(0, 0.15, -2.1)
+		spray.emitting = false
 
 
 func place_boat(index: int, at: Vector3, yaw: float, speed: float, hover: bool) -> void:
@@ -1472,7 +1688,23 @@ func place_boat(index: int, at: Vector3, yaw: float, speed: float, hover: bool) 
 	var bob: float = float(_look.swell)
 	var ride: float = maxf(height(at.x, at.z), 0.0) + 0.12 if hover else 0.04
 	boat.position = Vector3(at.x, ride + sin(_t * 1.2 + index) * 0.05 * bob, at.z)
-	boat.rotation = Vector3(speed * 0.009 + sin(_t * 0.9 + index) * 0.025 * bob, yaw, sin(_t * 1.1 + index) * 0.035 * bob)
+	# Leans into turns, lifts its nose at speed, and rocks when somebody jumps in.
+	var delta: float = get_process_delta_time()
+	var turned: float = wrapf(yaw - _boat_yaw[index], -PI, PI) / maxf(delta, 0.001)
+	_boat_yaw[index] = yaw
+	_boat_tilt[index] = lerpf(_boat_tilt[index], clampf(turned * speed * 0.022, -0.26, 0.26), clampf(delta * 5.0, 0.0, 1.0))
+	_boat_rock[index] = maxf(_boat_rock[index] - delta * 0.7, 0.0)
+	var rock: float = sin(_boat_rock[index] * 17.0) * _boat_rock[index]
+	boat.rotation = Vector3(speed * 0.011 + sin(_t * 0.9 + index) * 0.025 * bob + rock * 0.05, yaw, sin(_t * 1.1 + index) * 0.035 * bob + _boat_tilt[index] + rock * 0.13)
+	var spray: GPUParticles3D = boat.get_node("Spray")
+	spray.emitting = absf(speed) > 5.0 and height(at.x, at.z) < 0.0
+	for prop: Node3D in boat.get_meta("props", []):
+		prop.rotation.z += speed * delta * 5.0
+
+
+func rock_boat(index: int, hard: float) -> void:
+	if index < _boat_rock.size():
+		_boat_rock[index] = hard
 
 
 ## lit = false makes the little model that stands on the boatyard counter.
@@ -1520,6 +1752,16 @@ func _outboard(boat: Node3D, at: Vector3, paint: Color) -> void:
 	Kit.add(boat, Kit.box(Vector3(0.32, 0.42, 0.34)), Color(0.18, 0.2, 0.26), at)
 	Kit.add(boat, Kit.box(Vector3(0.33, 0.08, 0.35)), paint, at + Vector3(0, 0.05, 0))
 	Kit.add(boat, Kit.tube(0.06, 0.06, 1.0), Color(0.25, 0.27, 0.32), at + Vector3(0, -0.65, 0.05))
+	var prop: Node3D = Node3D.new()
+	boat.add_child(prop)
+	prop.position = at + Vector3(0, -1.12, 0.16)
+	Kit.add(prop, Kit.ball(0.06), Color(0.85, 0.65, 0.3), Vector3.ZERO)
+	for i in 3:
+		var blade: MeshInstance3D = Kit.add(prop, Kit.box(Vector3(0.09, 0.22, 0.02)), Color(0.85, 0.65, 0.3), Vector3(0, 0.13, 0).rotated(Vector3.BACK, TAU * i / 3.0))
+		blade.rotation.z = TAU * i / 3.0
+	var props: Array = boat.get_meta("props", [])
+	props.append(prop)
+	boat.set_meta("props", props)
 
 
 func _make_dinghy() -> Node3D:
@@ -1758,9 +2000,15 @@ func _make_keeper(store: Node3D, index: int, apron: Color) -> void:
 	var snout: MeshInstance3D = Kit.add(k, Kit.ball(0.17), fur.lerp(Color.WHITE, 0.5), Vector3(0, 1.38, 0.29))
 	snout.scale = Vector3(1.2, 0.8, 1.0)
 	Kit.add(k, Kit.ball(0.05), Color(0.12, 0.08, 0.1), Vector3(0, 1.44, 0.45))
+	var paws: Array[Node3D] = []
 	for side: float in [-1.0, 1.0]:
 		Kit.add(k, Kit.ball(0.045), Color(0.05, 0.04, 0.07), Vector3(0.14 * side, 1.56, 0.31))
-		Kit.add(k, Kit.ball(0.1), fur, Vector3(0.44 * side, 0.95, 0.24))
+		var paw: Node3D = Node3D.new()
+		k.add_child(paw)
+		paw.position = Vector3(0.36 * side, 1.08, 0.08)
+		Kit.add(paw, Kit.tube(0.075, 0.09, 0.3), fur, Vector3(0.05 * side, -0.1, 0.1)).rotation.x = -0.6
+		Kit.add(paw, Kit.ball(0.1), fur, Vector3(0.08 * side, -0.16, 0.2))
+		paws.append(paw)
 		match index:
 			0:  # pelican
 				Kit.fin(k, [Vector3(0, 1.45, 0.3), Vector3(0.13 * side, 1.42, 0.35), Vector3(0, 1.3, 0.95)], Color(1.0, 0.65, 0.2))
@@ -1778,7 +2026,10 @@ func _make_keeper(store: Node3D, index: int, apron: Color) -> void:
 			_:  # walrus
 				Kit.add(k, Kit.tube(0.05, 0.01, 0.34), Color(1.0, 0.97, 0.88), Vector3(0.09 * side, 1.18, 0.4))
 	Kit.add(k, Kit.tube(0.2, 0.24, 0.16), apron.darkened(0.2), Vector3(0, 1.85, -0.03))
+	k.set_meta("paws", paws)
 	_keepers.append(k)
+	_cheer.append(0.0)
+	_greeted.append(0.0)
 
 
 func _put_ware(store: Node3D, kind: String, id: Variant, x: float) -> void:

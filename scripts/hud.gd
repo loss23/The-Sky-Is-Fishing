@@ -18,6 +18,14 @@ var main: Node3D
 var _paint: Control
 var _font: SystemFont
 var _menu: Control
+var _menu_art: TextureRect
+var _logo: TextureRect
+var _shown_coins: float = -1.0
+var _shown_bag: float = 0.0
+var _purse_pop: float = 0.0
+var _bag_pop: float = 0.0
+var _gauges: Array[float] = [100.0, 100.0, 100.0]
+var _banner_age: float = 0.0
 var _pause: Control
 var _end: Control
 var _log: Control
@@ -82,6 +90,18 @@ func _process(delta: float) -> void:
 		# Messages wait until the scene is over.
 		_paint.queue_redraw()
 		return
+	if _menu.visible:
+		# The painting drifts, and the logo rides the swell.
+		var t: float = Time.get_ticks_msec() * 0.001
+		_menu_art.pivot_offset = _menu_art.size * 0.5
+		_menu_art.scale = Vector2.ONE * (1.045 + sin(t * 0.13) * 0.025)
+		_menu_art.rotation = sin(t * 0.17) * 0.004
+		if _logo != null:
+			_logo.pivot_offset = _logo.size * 0.5
+			_logo.rotation = sin(t * 0.9) * 0.018
+	_purse_pop = maxf(_purse_pop - delta * 3.0, 0.0)
+	_bag_pop = maxf(_bag_pop - delta * 3.0, 0.0)
+	_banner_age += delta
 	for i in range(_toasts.size() - 1, -1, -1):
 		_toasts[i][2] -= delta
 		if _toasts[i][2] <= 0.0:
@@ -131,11 +151,13 @@ func toast(text: String, kind: int) -> void:
 func announce(title: String, below: String, seconds: float) -> void:
 	if float(_banner[2]) < 0.5:
 		_banner = [title, below, seconds]
+		_banner_age = 0.0
 
 
 func announce_day(day: int) -> void:
 	var row: Array = main.day_row()
 	_banner = ["Day %d   %s" % [day, row[0]], row[1], 5.0]
+	_banner_age = 0.0
 
 
 func show_menu(message: String) -> void:
@@ -149,6 +171,7 @@ func show_menu(message: String) -> void:
 	_note.text = message
 	_note.visible = message != ""
 	_toasts.clear()
+	_shown_coins = -1.0
 
 
 func show_pause(on: bool) -> void:
@@ -191,6 +214,18 @@ func _panel(width: float) -> Array:
 	var col: VBoxContainer = VBoxContainer.new()
 	col.add_theme_constant_override("separation", 12)
 	card.add_child(col)
+	# Cards spring open instead of just being there.
+	full.visibility_changed.connect(func() -> void:
+		if not full.is_visible_in_tree():
+			return
+		card.pivot_offset = card.size * 0.5
+		card.scale = Vector2.ONE * 0.9
+		card.modulate.a = 0.0
+		var tw: Tween = card.create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(card, "scale", Vector2.ONE, 0.32).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		tw.tween_property(card, "modulate:a", 1.0, 0.14)
+	)
 	return [full, col]
 
 
@@ -229,8 +264,22 @@ func _button(parent: Node, text: String, color: Color, action: Callable) -> Butt
 		b.add_theme_color_override(item, Color(0.06, 0.1, 0.18))
 	b.add_theme_color_override("font_disabled_color", SOFT)
 	b.pressed.connect(action)
+	b.mouse_entered.connect(_nudge.bind(b, 1.035))
+	b.mouse_exited.connect(_nudge.bind(b, 1.0))
+	b.focus_entered.connect(_nudge.bind(b, 1.035))
+	b.focus_exited.connect(_nudge.bind(b, 1.0))
+	b.button_down.connect(_nudge.bind(b, 0.96))
+	b.button_up.connect(_nudge.bind(b, 1.0))
 	parent.add_child(b)
 	return b
+
+
+## Buttons lean toward you when you point at them and give when pressed.
+func _nudge(b: Button, size: float) -> void:
+	if not b.is_inside_tree():
+		return
+	b.pivot_offset = b.size * 0.5
+	b.create_tween().tween_property(b, "scale", Vector2.ONE * (size if not b.disabled else 1.0), 0.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 
 
 func _edit(parent: Node, text: String, hint: String, limit: int) -> LineEdit:
@@ -260,7 +309,8 @@ func _build_menu() -> void:
 	_menu = Control.new()
 	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_menu)
-	_picture(_menu, "title", Vector2.ZERO, true).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_menu_art = _picture(_menu, "title", Vector2.ZERO, true)
+	_menu_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var made: Array = _panel(560.0)
 	var holder: Control = made[0]
 	remove_child(holder)
@@ -270,7 +320,7 @@ func _build_menu() -> void:
 	var col: VBoxContainer = made[1]
 	col.add_theme_constant_override("separation", 9)
 	if _art("logo") != null:
-		_picture(col, "logo", Vector2(0, 96), false)
+		_logo = _picture(col, "logo", Vector2(0, 96), false)
 	else:
 		_label(col, "The Sky Is Fishing", 42, CREAM)
 	_name_edit = _edit(col, "Angler", "Your name", 14)
@@ -776,7 +826,8 @@ func _draw_top(mid: Vector2) -> void:
 	var clock: String = "%d:%02d" % [left / 60, left % 60]
 	_plate(Rect2(mid.x - 230, 12, 460, 78))
 	_text(Vector2(mid.x - 212, 42), "Deep sea" if main.deep_sea() else "Free play" if main.free_play() else "Week %d   Day %d" % [main.lap() + 1, int(crew.day)], 18, SOFT)
-	_text(Vector2(mid.x, 44), clock, 30, CORAL if left <= 30 else CREAM, true)
+	var tick_pop: float = absf(1.0 - fmod(main.time_left, 1.0) * 2.0) if left <= 10 and not main.free_play() else 0.0
+	_text(Vector2(mid.x, 44), clock, 30 + int(tick_pop * 8.0), CORAL if left <= 30 else CREAM, true)
 	# Nothing puts the lanterns out in free play, so there's nothing to count.
 	for i in 0 if main.free_play() else 3:
 		var at: Vector2 = Vector2(mid.x + 150 + i * 28, 35)
@@ -825,8 +876,12 @@ func _draw_banner(mid: Vector2) -> void:
 	if seconds <= 0.0:
 		return
 	var a: float = clampf(minf(seconds, 1.0), 0.0, 1.0)
-	_text(Vector2(mid.x, mid.y - 120), _banner[0], 46, Color(CREAM.r, CREAM.g, CREAM.b, a), true)
-	_text(Vector2(mid.x, mid.y - 84), _banner[1], 21, Color(GOLD.r, GOLD.g, GOLD.b, a), true)
+	# Lands big and settles. The line below slides in after it.
+	var land: float = 1.0 - pow(1.0 - clampf(_banner_age * 2.6, 0.0, 1.0), 3.0)
+	var size: int = int(lerpf(68.0, 46.0, land))
+	_text(Vector2(mid.x, mid.y - 120 + (1.0 - land) * 14.0), _banner[0], size, Color(CREAM.r, CREAM.g, CREAM.b, a * land), true)
+	var late: float = smoothstep(0.25, 0.6, _banner_age)
+	_text(Vector2(mid.x + (1.0 - late) * 60.0, mid.y - 84), _banner[1], 21, Color(GOLD.r, GOLD.g, GOLD.b, a * late), true)
 
 
 func _draw_toasts(mid: Vector2) -> void:
@@ -844,12 +899,22 @@ func _draw_bag(me: Node3D, view: Vector2) -> void:
 	if row.size() < 5:
 		return
 	var bag: int = row[3]
+	var coins: float = float(main.crew.wallet)
+	if _shown_coins < 0.0:
+		_shown_coins = coins
+	# Numbers roll to where they're going, and jump when they go up.
+	if coins > _shown_coins + 0.5 and _purse_pop <= 0.0:
+		_purse_pop = 1.0
+	if bag > int(_shown_bag) and _bag_pop <= 0.0:
+		_bag_pop = 1.0
+	_shown_coins = lerpf(_shown_coins, coins, 0.14) if absf(coins - _shown_coins) > 0.6 else coins
+	_shown_bag = float(bag)
 	_plate(Rect2(16, view.y - 92, 330, 76))
 	var purse: Texture2D = _art("coin")
 	if purse != null:
 		_paint.draw_texture_rect(purse, Rect2(236, view.y - 50, 26, 26), false)
-	_text(Vector2(266, view.y - 30), Kit.commas(int(main.crew.wallet)), 20 if int(main.crew.wallet) < 100000 else 15, GOLD)
-	_text(Vector2(34, view.y - 54), "Bag  %d" % bag, 28, GOLD if bag > 0 else CREAM)
+	_text(Vector2(266, view.y - 30), Kit.commas(int(round(_shown_coins))), (20 if coins < 100000.0 else 15) + int(sin(_purse_pop * PI) * 7.0), GOLD)
+	_text(Vector2(34, view.y - 54), "Bag  %d" % bag, 28 + int(sin(_bag_pop * PI) * 9.0), GOLD if bag > 0 else CREAM)
 	_text(Vector2(190, view.y - 56), "%d fish" % int(row[4]), 17, SOFT)
 	_text(Vector2(34, view.y - 29), "Cooler, market or campfire" if bag > 0 else "Go catch something", 15, SOFT)
 	if me.fuse > 0.0:
@@ -882,17 +947,20 @@ func _draw_vitals(me: Node3D, view: Vector2) -> void:
 	for i in 3:
 		var value: float = main.vital(me.id, i)
 		var low: bool = value < 25.0
+		_gauges[i] = lerpf(_gauges[i], value, 0.12)
 		var y: float = top + 24.0 + i * 23.0
 		var icon: Texture2D = _art(icons[i])
 		var left: float = 64.0
 		if icon != null:
-			_paint.draw_texture_rect(icon, Rect2(32, y - 18, 24, 24), false)
+			# An icon beats faster the worse things are.
+			var beat: float = absf(sin(Time.get_ticks_msec() * 0.007)) * 5.0 if low else 0.0
+			_paint.draw_texture_rect(icon, Rect2(32 - beat * 0.5, y - 18 - beat * 0.5, 24 + beat, 24 + beat), false)
 		else:
 			left = 110.0
 			_text(Vector2(34, y), names[i], 15, CORAL if low else SOFT)
 		var tint: Color = CORAL if low and fmod(Time.get_ticks_msec() * 0.001, 0.6) < 0.3 else tints[i]
 		_paint.draw_rect(Rect2(left, y - 11, 328.0 - left, 11), Color(0.16, 0.22, 0.32))
-		_paint.draw_rect(Rect2(left, y - 11, (328.0 - left) * clampf(value / 100.0, 0.0, 1.0), 11), tint)
+		_paint.draw_rect(Rect2(left, y - 11, (328.0 - left) * clampf(_gauges[i] / 100.0, 0.0, 1.0), 11), tint)
 	var burn: int = ceili(main.fire)
 	_text(Vector2(34, top + 95), "Campfire %d%%" % burn if burn > 0 else "Campfire is out!", 15, CORAL if burn < 20 else SOFT)
 	_text(Vector2(200, top + 95), "Wood %d / 3    Pots %d" % [int(main.vital(me.id, 4)), _my_pots(me)], 15, SOFT)

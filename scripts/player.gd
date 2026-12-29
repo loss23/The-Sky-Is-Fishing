@@ -22,6 +22,8 @@ const LINE_FRIEND: int = 2
 const LINE_BITE: int = 3
 const LINE_FIGHT: int = 4
 const LINE_BOSS: int = 5
+## Seconds each one-off move takes
+const CLIPS: Dictionary = {"cast": 0.5, "hook": 0.45, "reach": 0.5, "eat": 1.5, "hurt": 0.45, "buy": 0.8, "shot": 0.35, "wake": 0.9}
 
 var main: Node3D
 var id: int = 0
@@ -87,6 +89,7 @@ var _line_pos: Vector3 = Vector3.ZERO
 var _line_target: int = 0
 var _prize: Node3D
 var _prize_t: float = 0.0
+var _prize_size: Vector3 = Vector3.ONE
 
 var _net_pos: Vector3 = Vector3.ZERO
 var _net_yaw: float = 0.0
@@ -95,6 +98,18 @@ var _walk_t: float = 0.0
 var _last_pos: Vector3 = Vector3.ZERO
 var _was_wet: bool = false
 var _was_down: bool = true
+var _head: Node3D  # everything above the collar, so it can look around
+var _crank: Node3D  # the handle on the reel
+var _gun: Node3D
+var _bang: Label3D
+var _bang_t: float = 0.0
+var _clip: String = ""  # a short one-off move: see CLIPS
+var _clip_k: float = 0.0  # 0 at the start of the move, 1 at the end
+var _still: float = 0.0  # seconds spent standing about
+var _fidget: int = 0
+var _fidget_t: float = 0.0
+var _hop: float = 1.0  # climbing into a boat, 0 to 1
+var _hop_from: Vector3 = Vector3.ZERO
 var _squash: float = 0.0
 var _blink: float = 2.0
 var _ripple_t: float = 0.0
@@ -146,6 +161,12 @@ func set_line(mode: int, p: Vector3, target: int) -> void:
 		_line_pos = p
 	line_mode = mode
 	_line_target = target
+	if mode == LINE_WAIT or mode == LINE_BOSS or mode == LINE_FRIEND:
+		act_out("cast")
+	elif mode == LINE_FIGHT:
+		act_out("hook")
+	elif mode == LINE_BITE:
+		_bang_t = 1.1
 
 
 func show_prize(index: int, big: float) -> void:
@@ -153,9 +174,11 @@ func show_prize(index: int, big: float) -> void:
 		_prize.queue_free()
 	_prize = Kit.make_fish(index)
 	_prize.scale *= big
+	_prize_size = _prize.scale
 	add_child(_prize)
 	_prize.position.y = 2.6
 	_prize_t = 2.4
+	_clip = ""
 	if line_mode != LINE_NONE:
 		main.world.splash(_line_pos, 1.4)
 
@@ -177,17 +200,20 @@ func _build_look(color: Color) -> void:
 	Kit.add(_body, Kit.ring(0.15, 0.29), color.lightened(0.2), Vector3(0, 1.22, 0))
 	for i in 3:
 		Kit.add(_body, Kit.ball(0.035), Color(1.0, 0.9, 0.6), Vector3(0, 0.62 + i * 0.2, -0.43 + i * 0.045))
-	# Face.
-	Kit.add(_body, Kit.ball(0.3), skin, Vector3(0, 1.5, 0))
-	Kit.add(_body, Kit.ball(0.06), skin.darkened(0.12), Vector3(0, 1.47, -0.3))
+	# Face, on a neck that turns.
+	_head = Node3D.new()
+	_body.add_child(_head)
+	_head.position.y = 1.3
+	Kit.add(_head, Kit.ball(0.3), skin, Vector3(0, 0.2, 0))
+	Kit.add(_head, Kit.ball(0.06), skin.darkened(0.12), Vector3(0, 0.17, -0.3))
 	for side: float in [-1.0, 1.0]:
 		var eye: Node3D = Node3D.new()
-		_body.add_child(eye)
-		eye.position = Vector3(0.115 * side, 1.55, -0.265)
+		_head.add_child(eye)
+		eye.position = Vector3(0.115 * side, 0.25, -0.265)
 		Kit.add(eye, Kit.ball(0.05), Color(0.06, 0.05, 0.09), Vector3.ZERO)
 		Kit.add(eye, Kit.ball(0.016), Color.WHITE, Vector3(0.015, 0.02, -0.043), 0.5)
 		_eyes.append(eye)
-		var cheek: MeshInstance3D = Kit.add(_body, Kit.ball(0.05), Color(1.0, 0.55, 0.5), Vector3(0.19 * side, 1.46, -0.22))
+		var cheek: MeshInstance3D = Kit.add(_head, Kit.ball(0.05), Color(1.0, 0.55, 0.5), Vector3(0.19 * side, 0.16, -0.22))
 		cheek.scale = Vector3(1, 0.7, 0.4)
 	_coat = color
 	_wear(0)
@@ -215,6 +241,28 @@ func _build_look(color: Color) -> void:
 		Kit.add(_rod, Kit.ring(0.02, 0.035), Color(0.9, 0.75, 0.4), Vector3(0, 0.8 + i * 0.45, -0.03)).rotation.x = PI * 0.5
 	var reel: MeshInstance3D = Kit.add(_rod, Kit.tube(0.09, 0.09, 0.09), Color(0.85, 0.65, 0.3), Vector3(0, 0.32, 0.09))
 	reel.rotation.z = PI * 0.5
+	_crank = Node3D.new()
+	_rod.add_child(_crank)
+	_crank.position = Vector3(-0.08, 0.32, 0.09)
+	Kit.add(_crank, Kit.box(Vector3(0.02, 0.16, 0.025)), Color(0.8, 0.82, 0.88), Vector3(0, 0.06, 0))
+	Kit.add(_crank, Kit.ball(0.03), Color(0.75, 0.25, 0.2), Vector3(-0.03, 0.13, 0))
+	# The harpoon gun lies along the right arm.
+	_gun = Node3D.new()
+	_arm_r.add_child(_gun)
+	_gun.position = Vector3(0, -0.52, -0.06)
+	Kit.add(_gun, Kit.tube(0.035, 0.035, 0.7), Color(0.35, 0.4, 0.48), Vector3(0, -0.2, 0))
+	Kit.add(_gun, Kit.box(Vector3(0.07, 0.24, 0.12)), Color(0.85, 0.3, 0.25), Vector3(0, 0.08, 0.02))
+	Kit.add(_gun, Kit.tube(0.05, 0.0, 0.18), Color(0.9, 0.94, 1.0), Vector3(0, -0.62, 0), 0.2)
+	_gun.visible = false
+	_bang = Label3D.new()
+	_bang.text = "!"
+	_bang.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bang.font_size = 160
+	_bang.outline_size = 40
+	_bang.pixel_size = 0.006
+	_bang.modulate = Color(1.0, 0.85, 0.3)
+	add_child(_bang)
+	_bang.visible = false
 	_tip = Node3D.new()
 	_rod.add_child(_tip)
 	_tip.position.y = 2.3
@@ -257,8 +305,8 @@ func _wear(id_hat: int) -> void:
 	if _hat != null:
 		_hat.queue_free()
 	_hat = Kit.make_hat(id_hat, _coat)
-	_body.add_child(_hat)
-	_hat.position = Vector3(0, 1.66, 0.02)
+	_head.add_child(_hat)
+	_hat.position = Vector3(0, 0.36, 0.02)
 
 
 func _adopt(id_pet: int) -> void:
@@ -359,6 +407,8 @@ func _physics_process(delta: float) -> void:
 		global_position = main.world.landing_spot(global_position)
 	if not seat.is_empty() and not seated:
 		_boat_yaw = main.boats[seat[0]].view_yaw
+		_hop = 0.0
+		_hop_from = global_position
 	seated = not seat.is_empty()
 	driving = seated and int(seat[1]) == 0
 	if held:
@@ -442,6 +492,14 @@ func _ride(delta: float, seat: Array) -> void:
 	if int(boat.type) == 4:
 		spot.y += maxf(main.world.height(boat.view.x, boat.view.z), 0.0)
 	global_position = boat.view + spot.rotated(Vector3.UP, boat.view_yaw)
+	if _hop < 1.0:
+		# A hop over the side instead of appearing in the seat.
+		_hop = minf(_hop + delta * 2.8, 1.0)
+		if _hop_from.distance_to(global_position) < 8.0:
+			global_position = _hop_from.lerp(global_position, smoothstep(0.0, 1.0, _hop)) + Vector3(0, sin(_hop * PI) * 0.9, 0)
+		if _hop >= 1.0:
+			_squash = 0.25
+			main.world.rock_boat(index, 1.0)
 	_net_pos = global_position
 	velocity = Vector3.ZERO
 	var turned: float = wrapf(boat.view_yaw - _boat_yaw, -PI, PI)
@@ -561,6 +619,7 @@ func _hunt(delta: float, on: bool, fire_now: bool) -> void:
 		return
 	spear_t = main.voyage.SPEAR_REST
 	main.sfx.play("cast", 0.6)
+	act_out("shot")
 	if prey_id != 0:
 		main.ask("spear", prey_id)
 	else:
@@ -787,10 +846,18 @@ func _find_lock() -> int:
 
 # ------------------------------------------------------------------ animation
 
+## Starts a one-off move. Anything already going gives way to it.
+func act_out(kind: String) -> void:
+	_clip = kind
+	_clip_k = 0.0
+	_still = 0.0
+
+
 func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	var moved: Vector3 = global_position - _last_pos
 	_last_pos = global_position
 	var pace: float = Vector2(moved.x, moved.z).length() / maxf(delta, 0.001)
+	var rise: float = moved.y / maxf(delta, 0.001)
 	if seated:
 		pace = 0.0
 	_walk_t += delta * pace * 1.7
@@ -798,75 +865,235 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	var swing: float = sin(_walk_t) * stride
 	var time: float = Time.get_ticks_msec() * 0.001
 	var ease_in: float = clampf(delta * 12.0, 0.0, 1.0)
-	var down: bool = is_on_floor() or not is_local
+	var deep_down: bool = under()
+	var wet: bool = swimming() and not deep_down
+	var airborne: bool = not seated and not held and not wet and not deep_down and (not is_on_floor() if is_local else absf(rise) > 2.2)
+	var down: bool = not airborne
 	if down and not _was_down:
 		_squash = 0.22
+		if not swimming():
+			main.world.dust(global_position, 9)
 	_was_down = down
 	_squash = lerpf(_squash, 0.0, clampf(delta * 9.0, 0.0, 1.0))
 	var breathe: float = sin(time * 2.2 + id) * 0.012
 	_body.scale = Vector3(1.0 + _squash * 0.6, 1.0 - _squash + breathe, 1.0 + _squash * 0.6)
-	_body.position.y = absf(cos(_walk_t)) * 0.07 * stride
-	_leg_l.rotation.x = swing * 0.9
-	_leg_r.rotation.x = -swing * 0.9
+	_body.position.y = absf(cos(_walk_t)) * 0.09 * stride
+	var fighting: bool = line_mode == LINE_FIGHT or line_mode == LINE_BOSS or line_mode == LINE_FRIEND
+	# Where everything wants to be. The rest of this function changes its mind a few times.
+	var left: Vector2 = Vector2(-swing * 1.0, 0.0)  # forward, outward
+	var right: Vector2 = Vector2(1.1 + swing * 0.12, 0.0)
+	var legs: Vector2 = Vector2(swing * 0.95, -swing * 0.95)
+	var lean: float = -0.06 * stride - 0.16 * smoothstep(0.8, 1.3, pace / 6.0)
+	var roll: float = sin(_walk_t) * 0.05 * stride
+	var nod: Vector2 = Vector2.ZERO  # head: up, sideways
+	var snap: float = ease_in  # how quickly limbs get there
+	if is_local:
+		nod = Vector2(clampf(_pitch * 0.6, -0.45, 0.5), clampf(wrapf(_yaw - _body.rotation.y, -PI, PI), -1.0, 1.0))
+	else:
+		nod = Vector2(sin(time * 0.6 + id) * 0.08, sin(time * 0.43 + id * 2.0) * 0.35)
 	if seated:
-		_leg_l.rotation.x = 1.3
-		_leg_r.rotation.x = 1.3
-	var lean: float = -0.12 * stride
+		legs = Vector2(1.3, 1.3)
+		if driving and line_mode == LINE_NONE:
+			left = Vector2(1.0 + sin(time * 3.0) * 0.04, -0.15)
 	if held:
 		var kick: float = sin(time * 18.0)
-		_arm_l.rotation.x = PI
-		_arm_r.rotation.x = PI
-		_leg_l.rotation.x = kick * 0.8
-		_leg_r.rotation.x = -kick * 0.8
+		left = Vector2(PI, 0.0)
+		right = Vector2(PI, 0.0)
+		legs = Vector2(kick * 0.8, -kick * 0.8)
 		lean = kick * (0.35 if int(bait.phase) == 4 else 0.08)
-	else:
-		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 1.15 if line_mode >= LINE_BITE else -swing * 0.9, ease_in)
-		_arm_r.rotation.x = 1.1
-		if line_mode == LINE_FIGHT or line_mode == LINE_BOSS or line_mode == LINE_FRIEND:
-			lean = 0.22 + sin(time * 9.0) * 0.05
-		if under() and not fainted:
-			# Flat out, legs kicking.
-			lean = -1.25 if pace > 0.6 else -0.5
-			var beat: float = sin(time * (9.0 if pace > 0.6 else 3.5)) * 0.5
-			_leg_l.rotation.x = beat
-			_leg_r.rotation.x = -beat
-			_body.position.y = 0.5
-		if fainted:
-			lean = -1.5
-			_body.position.y = 0.3
-		elif main.vital(id, 1) < 20.0:
-			_body.rotation.z = sin(time * 45.0) * 0.02
+		nod = Vector2(0.6, 0.0)
+		snap = 1.0
+	elif deep_down and not fainted:
+		# Flat out. The free arm sweeps, the other points the harpoon.
+		var hurry: float = 1.0 if pace + absf(rise) > 0.6 else 0.35
+		var stroke: float = fmod(time * (0.4 + hurry * 0.75), 1.0)
+		var sweep: float = smoothstep(0.0, 0.45, stroke) * (1.0 - smoothstep(0.55, 1.0, stroke))
+		left = Vector2(PI - sweep * 2.5, 0.25 + sin(stroke * PI) * 0.9)
+		right = Vector2(2.75 + sin(time * 1.7) * 0.05, 0.05)
+		var beat: float = sin(time * (9.5 if hurry > 0.5 else 3.5)) * (0.55 if hurry > 0.5 else 0.3)
+		legs = Vector2(beat, -beat)
+		lean = lerpf(-0.55, clampf(-1.3 + rise * 0.09, -1.75, -0.6), hurry)
+		roll = sin(time * 2.4) * 0.09
+		nod = Vector2(0.75 * hurry + 0.15, 0.0)
+		_body.position.y = 0.5
+	elif wet and not fainted:
+		if pace > 0.6:
+			# Front crawl.
+			left = Vector2(fposmod(-time * 5.5, TAU), 0.1)
+			right = Vector2(fposmod(-time * 5.5 + PI, TAU), 0.1)
+			var beat: float = sin(time * 14.0) * 0.45
+			legs = Vector2(beat, -beat)
+			lean = -0.95
+			roll = sin(time * 5.5) * 0.2
+			nod = Vector2(0.55, 0.0)
+			_body.position.y = 0.35
+			snap = 1.0
 		else:
-			_body.rotation.z = 0.0
-	if _emote_t > 0.0:
-		_emote_t -= delta
-		if held or fainted or seated or pace > 1.5 or line_mode != LINE_NONE:
-			_emote_t = 0.0
-		else:
-			_pose(time)
-		if _emote_t <= 0.0:
-			_arm_l.rotation.z = 0.0
-			_arm_r.rotation.z = 0.0
-	_body.rotation.x = lerpf(_body.rotation.x, lean, ease_in)
-	_rod.visible = not held and not fainted and _emote_t <= 0.0 and not under()
+			# Treading water.
+			left = Vector2(0.7 + sin(time * 3.2) * 0.3, 0.95 + cos(time * 3.2) * 0.25)
+			right = Vector2(0.7 - sin(time * 3.2) * 0.3, 0.95 + cos(time * 3.2) * 0.25)
+			legs = Vector2(sin(time * 4.0) * 0.5, -sin(time * 4.0) * 0.5)
+			_body.position.y = sin(time * 2.0) * 0.05
+	elif fighting:
+		# Leaning back on the rod and winding for all it's worth.
+		var wind: float = time * (15.0 if not is_local or Input.is_action_pressed("cast") else 3.0)
+		left = Vector2(1.2 + sin(wind) * 0.24, -0.28 + cos(wind) * 0.12)
+		right = Vector2(1.35 + sin(time * 9.0) * 0.06, 0.0)
+		lean = 0.24 + sin(time * 9.0) * 0.05 + (0.1 if surging else 0.0)
+		roll = sin(time * 4.3) * 0.06
+		legs = Vector2(0.35, -0.25) if not seated else legs
+		_crank.rotation.x = -wind
+	elif line_mode == LINE_BITE:
+		left = Vector2(1.15, -0.2)
+		lean = 0.1
+	elif airborne:
+		var up: float = clampf(rise / 5.0, -1.0, 1.0)
+		left = Vector2(1.5 + up * 0.9, 0.55)
+		legs = Vector2(0.75, -0.35) if up > 0.0 else Vector2(0.35, 0.15)
+		lean = -0.12 * up
+	elif is_local and act == "charge":
+		# Winding up.
+		right = Vector2(1.1 + charge * 1.5, 0.0)
+		left = Vector2(0.9, -0.1)
+		lean = charge * 0.2
+	elif main.vital(id, 1) < 20.0 and pace < 1.5 and line_mode == LINE_NONE:
+		# Hugging itself to keep warm.
+		left = Vector2(1.35, -0.55)
+		right = Vector2(1.25, -0.55)
+		roll = sin(time * 45.0) * 0.02
+		nod.x = -0.25
+	var idle: bool = down and pace < 0.3 and line_mode == LINE_NONE and act == "idle" and not seated and not held and not swimming() and not fainted
+	_still = _still + delta if idle and _emote_t <= 0.0 and _clip == "" and _prize_t <= 0.0 else 0.0
+	if _still > 5.0:
+		_fidget_t -= delta
+		if _fidget_t <= 0.0:
+			_fidget = randi_range(0, 4)
+			_fidget_t = 2.6
+		var k: float = sin(clampf(1.0 - _fidget_t / 2.6, 0.0, 1.0) * PI)
+		match _fidget:
+			0:
+				nod.y += sin(_fidget_t * 2.4) * 0.8 * k
+			1:
+				# A good stretch.
+				left = left.lerp(Vector2(PI - 0.1, 0.2), k)
+				lean += 0.16 * k
+				nod.x += 0.4 * k
+			2:
+				legs.x = maxf(sin(time * 11.0), 0.0) * 0.35 * k
+			3:
+				# Something itches.
+				left = left.lerp(Vector2(2.55 + sin(time * 22.0) * 0.12, -0.35), k)
+				nod.y -= 0.2 * k
+			_:
+				roll += sin(time * 1.8) * 0.12 * k
+	if fainted:
+		lean = -1.5
+		_body.position.y = 0.3
+		left = Vector2(0.4, 0.9)
+		right = Vector2(0.4, 0.9)
+		legs = Vector2(0.15, -0.1)
+		nod = Vector2.ZERO
 	var bend: float = -0.75 + sin(time * 1.6) * 0.02
 	if is_local and act == "charge":
 		bend = -0.75 + charge * 1.4
+	elif line_mode == LINE_BITE:
+		bend = -0.95 + sin(time * 30.0) * 0.13
 	elif line_mode == LINE_FIGHT or line_mode == LINE_BOSS:
 		bend = -0.45 + sin(time * 40.0) * 0.06 * (3.0 if surging else 1.0)
 	_rod.rotation.x = lerpf(_rod.rotation.x, bend, ease_in)
+	if _prize_t > 0.0 and not held and not fainted and not deep_down and not wet:
+		# Both hands up: look at that!
+		left = Vector2(PI - 0.25, 0.12)
+		right = Vector2(PI - 0.25, 0.12)
+		nod = Vector2(0.35, 0.0)
+		lean = 0.08
+		if not seated:
+			_body.position.y += absf(sin(_prize_t * 7.0)) * 0.12 * clampf(_prize_t - 0.9, 0.0, 1.0)
+	if _clip != "":
+		_clip_k += delta / float(CLIPS[_clip])
+		if _clip_k >= 1.0 or held or fainted:
+			_clip = ""
+		else:
+			snap = clampf(delta * 26.0, 0.0, 1.0)
+			var k: float = _clip_k
+			var hump: float = sin(k * PI)
+			match _clip:
+				"cast":
+					var throw: float = smoothstep(0.0, 0.35, k)
+					right.x = lerpf(2.7, 0.75, throw) if k < 0.6 else 1.1
+					left.x = lerpf(-0.4, 0.6, throw)
+					lean = lerpf(0.2, -0.28, throw) * (1.0 - smoothstep(0.6, 1.0, k))
+					_rod.rotation.x = lerpf(lerpf(0.7, -1.75, throw), -0.75, smoothstep(0.5, 1.0, k))
+				"hook":
+					lean = 0.42 * hump
+					right.x = 1.1 + 1.0 * hump
+					left.x = 1.4
+					_rod.rotation.x = -0.75 + 1.25 * hump
+				"reach":
+					left = Vector2(1.0 + hump * 0.4, -0.15)
+					lean = -0.75 * hump
+					legs = Vector2(0.25, -0.35) * hump if not seated else legs
+				"eat":
+					left = Vector2(2.25 + sin(time * 16.0) * 0.14, -0.62)
+					nod = Vector2(0.12 + sin(time * 16.0) * 0.08, 0.0)
+				"hurt":
+					left = Vector2(1.7, 1.1) * hump
+					lean = 0.5 * hump
+					roll = sin(k * 30.0) * 0.16 * (1.0 - k)
+					nod = Vector2(0.4 * hump, 0.0)
+				"buy":
+					left = Vector2(PI - 0.2, 0.15)
+					_body.position.y += absf(sin(k * TAU)) * 0.25
+				"shot":
+					right = Vector2(2.75 + 0.55 * (1.0 - k), 0.05)
+					lean += 0.22 * (1.0 - k)
+				"wake":
+					nod.y = sin(k * 34.0) * 0.5 * (1.0 - k)
+					left = Vector2(2.4, -0.3)
+	if _emote_t > 0.0:
+		_emote_t -= delta
+		if held or fainted or seated or pace > 1.5 or line_mode != LINE_NONE or swimming():
+			_emote_t = 0.0
+	if _emote_t > 0.0:
+		_body.rotation.z = 0.0
+		_pose(time)
+	else:
+		# Angles go the short way round, so an arm never spins through the body.
+		_arm_l.rotation = Vector3(lerp_angle(_arm_l.rotation.x, left.x, snap), 0, lerpf(_arm_l.rotation.z, -left.y, snap))
+		_arm_r.rotation = Vector3(lerp_angle(_arm_r.rotation.x, right.x, snap), 0, lerpf(_arm_r.rotation.z, right.y, snap))
+		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, legs.x, maxf(snap, clampf(delta * 22.0, 0.0, 1.0)))
+		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, legs.y, maxf(snap, clampf(delta * 22.0, 0.0, 1.0)))
+		_body.rotation.z = lerpf(_body.rotation.z, roll, clampf(delta * 14.0, 0.0, 1.0))
+	_body.rotation.x = lerpf(_body.rotation.x, lean, maxf(ease_in, snap if _clip != "" else 0.0))
+	_head.rotation.x = lerpf(_head.rotation.x, nod.x, clampf(delta * 9.0, 0.0, 1.0))
+	_head.rotation.y = lerpf(_head.rotation.y, nod.y, clampf(delta * 9.0, 0.0, 1.0))
+	_rod.visible = not held and not fainted and _emote_t <= 0.0 and not deep_down and not (wet and pace > 0.6) and _prize_t <= 0.0
+	_gun.visible = deep_down and not fainted
 	_blink -= delta
 	if _blink < -0.12:
 		_blink = randf_range(1.5, 5.0)
 	for eye in _eyes:
-		eye.scale.y = 0.1 if _blink < 0.0 or fainted else (1.4 if held else 1.0)
+		eye.scale.y = 0.1 if _blink < 0.0 or fainted else (1.4 if held or _prize_t > 0.6 or line_mode == LINE_BITE else 1.0)
+	_bang_t = maxf(_bang_t - delta, 0.0)
+	_bang.visible = _bang_t > 0.0 and line_mode == LINE_BITE
+	if _bang.visible:
+		var age: float = 1.1 - _bang_t
+		_bang.position.y = 2.55 + absf(sin(age * 9.0)) * 0.22
+		_bang.scale = Vector3.ONE * (1.0 + 0.7 * maxf(1.0 - age * 6.0, 0.0))
 	_animate_water(delta, pace)
 	_animate_pet(delta)
 	if _prize_t > 0.0:
 		_prize_t -= delta
 		if is_instance_valid(_prize):
-			_prize.rotation.y += delta * 3.5
-			_prize.position.y = 2.6 + sin(_prize_t * 4.0) * 0.1
+			var age: float = 2.4 - _prize_t
+			# Bursts out of the water, flaps about, then goes into the basket.
+			var pop: float = 1.0 + 0.45 * sin(minf(age * 5.0, PI)) if age > 0.15 else age / 0.15
+			var away: float = smoothstep(0.45, 0.0, _prize_t)
+			_prize.scale = _prize_size * maxf(pop * (1.0 - away * 0.8), 0.05)
+			_prize.rotation.y += delta * 2.6
+			_prize.rotation.z = sin(age * 26.0) * 0.4 * (1.0 - away) * (1.0 - smoothstep(0.8, 2.0, age) * 0.7)
+			var basket: Vector3 = Vector3(0, 1.0, 0.42).rotated(Vector3.UP, _body.rotation.y)
+			_prize.position = (Vector3(0, 2.35 + sin(_prize_t * 4.0) * 0.08, 0)).lerp(basket, away)
 			if _prize_t <= 0.0:
 				_prize.queue_free()
 	var stats: Array = main.stats_of(id)
