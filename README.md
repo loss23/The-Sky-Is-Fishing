@@ -10,7 +10,7 @@ A 3D fishing run for one player or a co-op crew of 2 to 4. Needs Godot 4.3 or ne
 Same house: use the address on the host's screen and allow Godot through the firewall.
 Over the internet: forward **UDP 7777** to the host, or put everyone on a VPN such as Tailscale.
 Testing alone: Debug > Customize Run Instances, 2 instances, join 127.0.0.1.
-Slow computer: press Escape and switch Graphics to low.
+Sound, mouse speed, fullscreen, screen shake and graphics quality are under Settings. On a slow computer, switch Graphics to low.
 
 ## The run
 | Day | Weather | What changes |
@@ -28,6 +28,16 @@ Slow computer: press Escape and switch Graphics to low.
 - Fusefish are valuable, but bank or sell them within 30 seconds.
 - Sky prizes grow while you hold on. Yellow line: let go. Red line: you're hooked.
 
+## Saving
+The game saves by itself at every market between days, and again whenever you buy something there. **Continue** on the start screen picks up the most recent run. If you quit in the middle of a day, that day starts over from its market.
+
+There is one solo save and one co-op save, and a new run replaces the old one at its first market. In co-op the host keeps the save. Friends who rejoin with the same name get their rod, hat, pet and bag back. Losing your last lantern deletes the save.
+
+## Trophies, hats and pets
+- 18 trophies, two of them secret. They belong to your computer and stay between runs.
+- The Hats & Pets store by the campfire sells five hats and three pets. Everyone can wear any hat the crew owns.
+- **Duckling:** longer to hook a bite. **Hermit Crab:** finds coins. **Otter:** sometimes brings a second fish.
+
 ## Week 2: the Undertow
 Win on day 5 and day 6 starts week 2. You get a lantern back, quotas go up, and something wakes under the lake.
 
@@ -44,7 +54,7 @@ Win on day 5 and day 6 starts week 2. You get a lantern back, quotas go up, and 
 When the day ends, whatever is still in your bag can be sold during the market, but it spoils when the next day starts.
 
 ## Stores
-Five stores with shopkeepers stand around the home island. Walk up to something on a counter and press **E**. They're open all day, and between days there's an untimed market. Press **Enter** when you're done.
+Six stores with shopkeepers stand around the home island. Walk up to something on a counter and press **E**. They're open all day, and between days there's an untimed market. Press **Enter** when you're done.
 
 | Store | Sells |
 |---|---|
@@ -52,6 +62,7 @@ Five stores with shopkeepers stand around the home island. Walk up to something 
 | Lures & Bait | Five lures. Everyone in the crew can use the ones you own, one at a time each |
 | Rod Shop | Four rods, plus line and reel upgrades |
 | Boatyard | Five boats and a motor upgrade |
+| Hats & Pets | Five hats and three pets |
 | Outfitter | Coat, boots, knife, lunch box, fire pit, hot chowder and firewood |
 
 ## Boats
@@ -108,6 +119,7 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - To test it quickly, enter the name **Oink** on the start screen. The run begins with all three scraps, and you still have to sail to the chest.
 
 ## Where to change things
+- Hats, pets and trophies: `HATS`, `PETS` and `TROPHIES` in `scripts/kit.gd`
 - Maps, their colours and where the islands sit: `MAPS` in `scripts/kit.gd`
 - Boat handling: `drive` in `scripts/game.gd`
 - Survival: `CHILL` in `scripts/kit.gd`, `HUNGER` and friends at the top of `scripts/game.gd`

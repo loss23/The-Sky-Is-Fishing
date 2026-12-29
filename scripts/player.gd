@@ -8,7 +8,7 @@ const SPRINT: float = 8.0
 const SWIM: float = 3.2
 const JUMP: float = 7.0
 const GRAVITY: float = 18.0
-const SENS: float = 0.0025
+const SENS: float = 0.0025  # scaled by the mouse setting
 const HOLD_OFFSET: float = 1.9
 const LOCK_RANGE: float = 42.0
 
@@ -64,6 +64,12 @@ var _leg_l: Node3D
 var _leg_r: Node3D
 var _rod: Node3D
 var _tip: Node3D
+var _coat: Color = Color.WHITE
+var _hat: Node3D
+var _hat_id: int = -1
+var _pet: Node3D
+var _pet_id: int = 0
+var _pet_t: float = 0.0
 var _stick: StandardMaterial3D
 var _eyes: Array[Node3D] = []
 var _tails: Array[Node3D] = []
@@ -175,12 +181,8 @@ func _build_look(color: Color) -> void:
 		_eyes.append(eye)
 		var cheek: MeshInstance3D = Kit.add(_body, Kit.ball(0.05), Color(1.0, 0.55, 0.5), Vector3(0.19 * side, 1.46, -0.22))
 		cheek.scale = Vector3(1, 0.7, 0.4)
-	# Sou'wester hat with a long back brim.
-	var brim: MeshInstance3D = Kit.add(_body, Kit.lathe([Vector2(0.28, 0.06), Vector2(0.5, -0.03), Vector2(0.51, 0.0), Vector2(0.28, 0.1)]), color.lightened(0.08), Vector3(0, 1.66, 0.06))
-	brim.rotation.x = 0.14
-	brim.scale = Vector3(0.95, 1, 1.12)
-	Kit.add(_body, Kit.lathe([Vector2(0.31, 0), Vector2(0.3, 0.12), Vector2(0.2, 0.25), Vector2(0.02, 0.3)]), color, Vector3(0, 1.68, 0.02))
-	Kit.add(_body, Kit.ring(0.27, 0.33), color.darkened(0.4), Vector3(0, 1.71, 0.02))
+	_coat = color
+	_wear(0)
 	# Creel on the back. Tails poke out as it fills.
 	Kit.add(_body, Kit.lathe([Vector2(0.18, 0), Vector2(0.25, 0.12), Vector2(0.24, 0.42), Vector2(0.2, 0.44)], 14), Color(0.62, 0.43, 0.26), Vector3(0, 0.62, 0.42))
 	for i in 5:
@@ -234,6 +236,58 @@ func _build_look(color: Color) -> void:
 	line.top_level = true
 	line.global_transform = Transform3D.IDENTITY
 	Kit.no_shadow(line)
+
+
+func _wear(id_hat: int) -> void:
+	if id_hat == _hat_id:
+		return
+	_hat_id = id_hat
+	if _hat != null:
+		_hat.queue_free()
+	_hat = Kit.make_hat(id_hat, _coat)
+	_body.add_child(_hat)
+	_hat.position = Vector3(0, 1.66, 0.02)
+
+
+func _adopt(id_pet: int) -> void:
+	if id_pet == _pet_id:
+		return
+	_pet_id = id_pet
+	if _pet != null:
+		_pet.queue_free()
+		_pet = null
+	if id_pet > 0:
+		_pet = Kit.make_pet(id_pet)
+		add_child(_pet)
+		_pet.top_level = true
+		_pet.global_position = global_position
+
+
+## Trots along behind, hops into the boat, and sits when you stand still.
+func _animate_pet(delta: float) -> void:
+	if _pet == null:
+		return
+	var back: Vector3 = Vector3(0.75, 0, 0.7).rotated(Vector3.UP, _body.rotation.y)
+	var goal: Vector3 = global_position + back
+	var here: Vector3 = _pet.global_position
+	if seated:
+		goal = global_position + Vector3(0.45, 0.15, -0.35).rotated(Vector3.UP, _boat_yaw)
+		_pet.global_position = here.lerp(goal, clampf(delta * 14.0, 0.0, 1.0))
+		_pet.rotation.y = _boat_yaw
+		return
+	if Vector2(goal.x - here.x, goal.z - here.z).length() > 14.0 or absf(global_position.y - here.y) > 40.0:
+		here = goal
+	var flat: Vector3 = Vector3(goal.x - here.x, 0, goal.z - here.z)
+	var going: bool = flat.length() > 0.45
+	if going:
+		var step: float = minf(flat.length() - 0.4, delta * maxf(flat.length() * 2.6, 1.5))
+		here += flat.normalized() * step
+		_pet_t += delta * 11.0
+		_pet.rotation.y = lerp_angle(_pet.rotation.y, atan2(-flat.x, -flat.z), clampf(delta * 9.0, 0.0, 1.0))
+	var level_y: float = main.world.floor_at(Vector3(here.x, global_position.y, here.z))
+	here.y = lerpf(here.y, level_y, clampf(delta * 12.0, 0.0, 1.0)) if absf(here.y - level_y) < 6.0 else level_y
+	_pet.global_position = here + Vector3(0, absf(sin(_pet_t)) * 0.02 if going else 0.0, 0)
+	_pet.rotation.z = sin(_pet_t) * 0.12 if going else 0.0
 
 
 func _make_limb(at: Vector3, sleeve: Color, length: float, end_color: Color, boot: bool) -> Node3D:
@@ -425,8 +479,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion: InputEventMouseMotion = event
-		_yaw = wrapf(_yaw - motion.relative.x * SENS, -PI, PI)
-		_pitch = clampf(_pitch - motion.relative.y * SENS, -1.2, 1.2)
+		_yaw = wrapf(_yaw - motion.relative.x * SENS * float(main.prefs.mouse), -PI, PI)
+		_pitch = clampf(_pitch - motion.relative.y * SENS * float(main.prefs.mouse), -1.2, 1.2)
 		_pivot.rotation = Vector3(_pitch, _yaw, 0)
 
 
@@ -564,6 +618,8 @@ func fish_event(kind: String, value: int) -> void:
 		"bite":
 			act = "bite"
 			main.sfx.play("bite")
+			if _pet_id == 1:
+				main.sfx.play("quack")
 		"fight":
 			act = "fight"
 			fish = value
@@ -679,6 +735,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	for eye in _eyes:
 		eye.scale.y = 0.1 if _blink < 0.0 or fainted else (1.4 if held else 1.0)
 	_animate_water(delta, pace)
+	_animate_pet(delta)
 	if _prize_t > 0.0:
 		_prize_t -= delta
 		if is_instance_valid(_prize):
@@ -690,6 +747,9 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	if stats.size() > 4:
 		var bag: int = stats[3]
 		_stick.albedo_color = main.rod_of(id)[7]
+		if stats.size() > 11:
+			_wear(int(stats[10]))
+			_adopt(int(stats[11]))
 		_name_tag.text = title if bag == 0 else "%s\n%d in bag" % [title, bag]
 		if fainted:
 			_name_tag.text = "%s\nPASSED OUT" % title
@@ -697,8 +757,9 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 			_tails[i].visible = i < int(stats[4])
 	if is_local:
 		shake = maxf(shake - delta * 0.9, 0.0)
-		cam.h_offset = randf_range(-1.0, 1.0) * shake * 0.25
-		cam.v_offset = randf_range(-1.0, 1.0) * shake * 0.25
+		var rattle: float = shake * 0.25 if main.prefs.shake else 0.0
+		cam.h_offset = randf_range(-1.0, 1.0) * rattle
+		cam.v_offset = randf_range(-1.0, 1.0) * rattle
 		var wide: float = 78.0 if pace > 7.5 else 72.0
 		cam.fov = lerpf(cam.fov, 64.0 if act == "fight" else wide, clampf(delta * 4.0, 0.0, 1.0))
 	_draw_line(time)

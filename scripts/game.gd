@@ -21,6 +21,10 @@ const CALM: float = 0.62
 const HANG_Y: float = 2.5
 const EATEN_Y: float = 27.0
 const RESCUE_PAY: int = 15
+const SAVE_SOLO: String = "user://save_solo.dat"
+const SAVE_CREW: String = "user://save_crew.dat"
+## What is remembered about each angler between sessions
+const KEPT: Array[String] = ["score", "rescues", "caught", "rod", "lure", "hat", "pet", "food", "hp", "bag", "bag_n", "wanted"]
 const GULL_TIME: float = 3.8
 const MAX_WOOD: int = 3
 const WOOD_BURN: float = 30.0
@@ -57,6 +61,7 @@ var boats: Array[Dictionary] = []  # seats, pos, yaw, speed, view, view_yaw
 var loot: Dictionary = {}  # id -> [0 crate / 1 berries, position]
 var map_choice: int = 0
 var difficulty: int = 1  # chosen on the menu; the host's choice counts
+var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true}
 var journal: Dictionary = {}  # fish name -> [times caught, heaviest kg]
 
 var _my_name: String = "Angler"
@@ -82,6 +87,9 @@ var _offerings: int = 0
 var _slam_t: float = 0.0
 var _touch_t: float = 0.0
 var _was_up: bool = false
+var _known: Dictionary = {}  # lower-case name -> what KEPT remembers
+var _crab_t: float = 40.0
+var _places: Dictionary = {}
 var _scrap_day: int = 0
 var _held_time: float = 0.0
 var _pig_t: float = 0.0
@@ -107,8 +115,10 @@ func _ready() -> void:
 	sfx = Sfx.new()
 	add_child(sfx)
 	hud = Hud.new()
+	_load_prefs()
 	hud.main = self
 	add_child(hud)
+	apply_prefs()
 	_menu_cam = Camera3D.new()
 	_menu_cam.far = 420.0
 	_menu_cam.fov = 60.0
@@ -195,8 +205,43 @@ func start_join(player_name: String, address: String) -> void:
 	hud.show_menu("Connecting to %s ..." % address)
 
 
+## Picks up the most recent run at the market it was saved in.
+func continue_run(player_name: String) -> void:
+	var save: Dictionary = latest_save()
+	if save.is_empty():
+		return
+	_my_name = player_name
+	if save.solo:
+		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	else:
+		var peer: ENetMultiplayerPeer = ENetMultiplayerPeer.new()
+		if peer.create_server(PORT, MAX_PLAYERS - 1) != OK:
+			hud.show_menu("Couldn't open port 7777. Is another copy already hosting?")
+			return
+		multiplayer.multiplayer_peer = peer
+		local_ip = _find_ip()
+	solo = save.solo
+	phase = "lobby"
+	map_choice = clampi(int(save.crew.map), 0, Kit.MAPS.size() - 1)
+	difficulty = clampi(int(save.crew.diff), 0, Kit.LEVELS.size() - 1)
+	_reset_crew()
+	# Anything a newer version added keeps its starting value.
+	crew.merge(save.crew.duplicate(true), true)
+	crew.ready = 0
+	_known = save.people.duplicate(true)
+	_scrap_day = int(save.get("scrap_day", 0))
+	_srv_add(1, _my_name)
+	# The host gets their own things back even under a new name.
+	_restore(1, str(save.host))
+	_flush()
+	_srv_launch()
+	_send_vitals()
+	_set_phase.rpc("shop", 0.0)
+
+
 func _open_lobby(alone: bool) -> void:
 	solo = alone
+	_known.clear()
 	phase = "lobby"
 	_srv_add(1, _my_name)
 	_reset_crew()
@@ -229,6 +274,7 @@ func leave(message: String = "") -> void:
 	world.set_wood(wood)
 	world.set_fire(0.7)
 	_srv.clear()
+	_known.clear()
 	_baits.clear()
 	_marks.clear()
 	for bid: int in views:
@@ -274,6 +320,7 @@ func _on_peer_left(pid: int) -> void:
 		_drop_tethers(bid, false)
 		_baits.erase(bid)
 	_drop_helpers(pid)
+	_remember(pid)
 	_srv_unseat(pid)
 	_srv.erase(pid)
 	_dirty = true
@@ -350,6 +397,11 @@ func rod_of(pid: int) -> Array:
 	return Kit.RODS[int(row[7]) if row.size() > 7 else 0]
 
 
+func pet_of(pid: int) -> int:
+	var row: Array = roster.get(pid, [])
+	return int(row[11]) if row.size() > 11 else 0
+
+
 func lure_of(pid: int) -> Array:
 	var row: Array = roster.get(pid, [])
 	return Kit.LURES[int(row[8]) if row.size() > 8 else 0]
@@ -380,6 +432,10 @@ func ware_price(kind: String, id: Variant) -> int:
 			return int(Kit.LURES[id][2])
 		"boat":
 			return int(Kit.BOATS[id][2])
+		"hat":
+			return int(Kit.HATS[id][2])
+		"pet":
+			return int(Kit.PETS[id][2])
 		"up":
 			return price(str(id))
 		"meal":
@@ -397,6 +453,10 @@ func owns(kind: String, id: Variant) -> bool:
 			return crew.lures.has(id)
 		"boat":
 			return crew.fleet.has(id)
+		"hat":
+			return crew.hats.has(id)
+		"pet":
+			return crew.pets.has(id)
 		"up":
 			return maxed(str(id))
 	return false
@@ -419,6 +479,15 @@ func ware_info(index: int, pid: int) -> Array:
 			if owns(kind, id):
 				return [row[0], row[1], "E  use it", "%s_%d" % [kind, id], true]
 			return [row[0], row[1], act, "%s_%d" % [kind, id], rich]
+		"hat", "pet":
+			var it: Array = Kit.HATS[id] if kind == "hat" else Kit.PETS[id]
+			var stats: Array = stats_of(pid)
+			var on: int = int(stats[10 if kind == "hat" else 11]) if stats.size() > 11 else 0
+			if on == int(id):
+				return [it[0], it[1], "E  take it off" if kind == "hat" else "E  leave it at the store", "%s_%d" % [kind, id], true]
+			if owns(kind, id):
+				return [it[0], it[1], "E  put it on" if kind == "hat" else "E  bring it along", "%s_%d" % [kind, id], true]
+			return [it[0], it[1], act, "%s_%d" % [kind, id], rich]
 		"boat":
 			var boat: Array = Kit.BOATS[id]
 			if owns(kind, id):
@@ -533,6 +602,11 @@ func _watch_area() -> void:
 		return
 	_area = here
 	if here > 0:
+		if int(_places.get("map", -1)) != world.map_index:
+			_places = {"map": world.map_index}
+		_places[here] = true
+		if _places.size() > world.isles.size():
+			trophy("places")
 		var hints: Array = ["Salvage crates and driftwood", "Berries to eat, and a warm brazier", "The rarest fish swim here", "Soak to get warm and heal", "Offer a fish for a blessing", "Dig where X marks the spot"]
 		hud.announce(world.isles[here - 1].name, hints[int(world.isles[here - 1].kind) - 1], 3.0)
 
@@ -766,6 +840,7 @@ func _physics_process(delta: float) -> void:
 		_srv_wood(delta)
 		_srv_shark(delta)
 		_srv_undertow(delta)
+		_srv_crabs(delta)
 		_second_t -= delta
 		if _second_t <= 0.0:
 			_second_t = 1.0
@@ -800,22 +875,93 @@ func _srv_add(pid: int, player_name: String) -> void:
 		"name": player_name, "color": color, "score": 0, "bag": 0, "bag_n": 0, "rescues": 0, "caught": 0,
 		"fs": "idle", "fish": 0, "big": 1.0, "at": 0.0, "rare": 0.0, "spot": Vector3.ZERO,
 		"tether": 0, "target": 0, "line_off": 0.0, "throw_at": 0.0, "fuse": 0.0, "ready": false, "gull": false, "bubbly": false,
-		"rod": 0, "lure": 0, "wanted": 0,
+		"rod": 0, "lure": 0, "wanted": 0, "hat": 0, "pet": 0,
 		"food": 100.0, "warm": 100.0, "hp": 100.0, "down": 0.0, "wood": 0, "help": 0,
 	}
 	_dirty = true
+	_restore(pid, player_name)
+
+
+func _remember(pid: int) -> void:
+	var row: Dictionary = {}
+	for key: String in KEPT:
+		row[key] = _srv[pid][key]
+	_known[str(_srv[pid].name).to_lower()] = row
+
+
+## Hands someone their things back if this run has seen their name before.
+func _restore(pid: int, old_name: String) -> void:
+	var key: String = old_name.to_lower()
+	if not _known.has(key):
+		return
+	var row: Dictionary = _known[key]
+	_known.erase(key)
+	for field: String in KEPT:
+		if row.has(field):
+			_srv[pid][field] = row[field]
+	_dirty = true
+
+
+# ------------------------------------------------------------------ host: saving
+
+func _srv_save() -> void:
+	var book: Dictionary = _known.duplicate(true)
+	for pid: int in _srv:
+		var row: Dictionary = {}
+		for key: String in KEPT:
+			row[key] = _srv[pid][key]
+		book[str(_srv[pid].name).to_lower()] = row
+	var shared: Dictionary = crew.duplicate(true)
+	if phase == "won":
+		# Carrying on later starts at the next week's market.
+		shared.day = int(shared.day) + 1
+		shared.lanterns = mini(int(shared.lanterns) + 1, int(level_row()[3]))
+		shared.note = "Welcome back. A new week starts today."
+	var data: Dictionary = {
+		"solo": solo, "crew": shared, "people": book, "host": str(_srv[1].name),
+		"scrap_day": _scrap_day, "saved_at": int(Time.get_unix_time_from_system()),
+	}
+	var file: FileAccess = FileAccess.open(SAVE_SOLO if solo else SAVE_CREW, FileAccess.WRITE)
+	if file != null:
+		file.store_var(data)
+
+
+func _read_save(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null or file.get_length() < 8:
+		return {}
+	var data: Variant = file.get_var()
+	if data is Dictionary and data.has("crew") and data.has("people") and data.has("solo") and data.has("host") and data.crew is Dictionary and data.crew.has("day") and data.crew.has("map") and data.crew.has("diff"):
+		return data
+	return {}
+
+
+## The newer of the solo and co-op saves, or an empty dictionary.
+func latest_save() -> Dictionary:
+	var a: Dictionary = _read_save(SAVE_SOLO)
+	var b: Dictionary = _read_save(SAVE_CREW)
+	return a if int(a.get("saved_at", -1)) >= int(b.get("saved_at", -1)) else b
+
+
+func _forget_save() -> void:
+	var path: String = SAVE_SOLO if solo else SAVE_CREW
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
 
 
 func _reset_crew() -> void:
 	crew = {
 		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "jobs": [], "boss": 0, "boss_max": 0,
-		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
+		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
 	}
 	_crew_dirty = true
 
 
 func srv_start_run() -> void:
 	_reset_crew()
+	_known.clear()
 	_scrap_day = 0
 	for pid: int in _srv:
 		_srv[pid].score = 0
@@ -823,6 +969,8 @@ func srv_start_run() -> void:
 		_srv[pid].caught = 0
 		_srv[pid].rod = 0
 		_srv[pid].lure = 0
+		_srv[pid].hat = 0
+		_srv[pid].pet = 0
 		_srv[pid].food = 100.0
 		_srv[pid].hp = 100.0
 	_srv_begin_day()
@@ -1096,7 +1244,7 @@ func _srv_shop(pid: int, index: int) -> void:
 	if kind == "sell":
 		_srv_sell(pid)
 		return
-	if (kind == "rod" or kind == "lure") and owns(kind, id):
+	if ["rod", "lure", "hat", "pet"].has(kind) and owns(kind, id):
 		# E again goes back to the plain one.
 		p[kind] = 0 if int(p[kind]) == int(id) else int(id)
 		_dirty = true
@@ -1119,6 +1267,14 @@ func _srv_shop(pid: int, index: int) -> void:
 			crew.lures.append(int(id))
 			p.lure = int(id)
 			title = Kit.LURES[id][0]
+		"hat":
+			crew.hats.append(int(id))
+			p.hat = int(id)
+			title = Kit.HATS[id][0]
+		"pet":
+			crew.pets.append(int(id))
+			p.pet = int(id)
+			title = Kit.PETS[id][0]
 		"boat":
 			crew.fleet.append(int(id))
 			var data: Array = _fleet_now()
@@ -1168,6 +1324,20 @@ func _srv_sell(pid: int) -> void:
 	_dirty = true
 	_crew_dirty = true
 	_note.rpc_id(pid, "Sold!  +%d coins" % pay, "bank")
+
+
+## Hermit crabs turn up a few coins every so often.
+func _srv_crabs(delta: float) -> void:
+	_crab_t -= delta
+	if _crab_t > 0.0:
+		return
+	_crab_t = 40.0
+	for pid: int in _srv:
+		if int(_srv[pid].pet) == 2 and _srv[pid].down <= 0.0:
+			var found: int = randi_range(3, 8)
+			crew.wallet = int(crew.wallet) + found
+			_crew_dirty = true
+			_note.rpc_id(pid, "Your crab found %d coins" % found, "tick")
 
 
 # ------------------------------------------------------------------ host: the secret vault
@@ -1671,9 +1841,11 @@ func _flush() -> void:
 	var data: Dictionary = {}
 	for pid: int in _srv:
 		var p: Dictionary = _srv[pid]
-		data[pid] = [p.name, p.color, p.score, p.bag, p.bag_n, p.rescues, p.caught, p.rod, p.lure, mini(p.wanted, p.bag)]
+		data[pid] = [p.name, p.color, p.score, p.bag, p.bag_n, p.rescues, p.caught, p.rod, p.lure, mini(p.wanted, p.bag), p.hat, p.pet]
 	_set_crew.rpc(crew)
 	_set_roster.rpc(data)
+	if phase == "shop":
+		_srv_save()
 
 
 func _tell(pid: int, kind: String, value: int = 0) -> void:
@@ -1690,7 +1862,7 @@ func _srv_fishing() -> void:
 		var p: Dictionary = _srv[pid]
 		if p.fs == "waiting" and _clock >= p.at:
 			p.fs = "bite"
-			p.at = _clock + 1.9
+			p.at = _clock + (2.7 if int(p.pet) == 1 else 1.9)
 			p.fish = _pick_fish(p.rare, world.area_kind(p.spot))
 			_set_line.rpc(pid, Player.LINE_BITE, p.spot, 0)
 			_tell(pid, "bite")
@@ -1877,6 +2049,10 @@ func _srv_result(pid: int, won: bool) -> void:
 				_srv_job("huge", 1)
 			if worth >= 25:
 				_srv_job("prime", 1)
+		if int(p.pet) == 3 and randf() < 0.15:
+			p.bag += worth
+			p.bag_n += 1
+			_note.rpc_id(pid, "Your otter brought you a second one!  +%d" % worth, "catch")
 		_dirty = true
 		_caught.rpc(pid, fish, worth, p.big)
 		if fish == Kit.FUSEFISH and p.fuse <= 0.0 and playing():
@@ -2351,6 +2527,10 @@ func _set_crew(data: Dictionary) -> void:
 	if int(crew.map) != world.map_index:
 		build_world(int(crew.map))
 	_tag_wares()
+	if crew.fleet.has(1) and crew.fleet.has(2) and crew.fleet.has(3) and crew.fleet.has(4):
+		trophy("fleet")
+	if crew.fleet.has(5):
+		trophy("hog")
 
 
 @rpc("authority", "call_local", "reliable")
@@ -2370,6 +2550,7 @@ func _set_roster(data: Dictionary) -> void:
 		node.setup(self, pid, row[0], color_at(int(row[1])), pid == me)
 		node.teleport(_home_spot(pid))
 		players[pid] = node
+	_check_my_trophies()
 
 
 @rpc("authority", "call_local", "reliable")
@@ -2409,14 +2590,23 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 			sfx.play("roar", 1.6)
 			hud.announce("???", "The map folds itself shut. You smell bacon and gunpowder.", 6.0)
 		"shop":
+			if hosting():
+				_srv_save()
 			sfx.play("bank")
 			world.set_progress(0.35)
 			hud.announce("The market is open", crew.note, 6.0)
 		"won":
+			trophy("deep" if undertow_week() else "sky")
+			if int(crew.diff) == 2:
+				trophy("nightmare")
+			if hosting():
+				_srv_save()
 			sfx.play("win")
 			sfx.play("roar", 0.8)
 			world.splash(world.undertow.position if undertow_week() else Vector3(0, 0, 38), 5.0)
 		"lost":
+			if hosting():
+				_forget_save()
 			sfx.play("eaten")
 
 
@@ -2633,6 +2823,21 @@ func _caught(pid: int, fish: int, worth: int, big: float) -> void:
 	if is_me(pid):
 		sfx.play("catch")
 		var fresh: bool = _write_journal(row[0], kg)
+		trophy("first")
+		var seen_kinds: int = 0
+		for entry: Array in Kit.FISH:
+			if journal.has(entry[0]):
+				seen_kinds += 1
+		if seen_kinds >= 10:
+			trophy("kinds")
+		if seen_kinds >= Kit.FISH.size():
+			trophy("every")
+		if big >= 1.5:
+			trophy("huge")
+		if fish == 14:
+			trophy("mayor")
+		elif fish == 21:
+			trophy("coin")
 		var size_word: String = "Huge " if big > 1.2 else ""
 		hud.toast("%s%s, %.1f kg   +%d in your bag%s" % [size_word, row[0], kg, worth, "   NEW!" if fresh else ""], 2)
 		hud.show_catch(fish, "%s%s" % [size_word, row[0]], "%.1f kg     +%d" % [kg, worth])
@@ -2666,6 +2871,8 @@ func _banked(pid: int, amount: int) -> void:
 	if is_me(pid):
 		sfx.play("bank")
 		hud.toast("Banked %d" % amount, 2)
+		if amount >= 150:
+			trophy("haul")
 	else:
 		hud.toast("%s banked %d" % [who(pid), amount], 0)
 
@@ -2712,12 +2919,16 @@ func _freed(pid: int, value: int, rescued: bool) -> void:
 		hud.toast("%s was saved! +%d coins each rescuer" % [who(pid), RESCUE_PAY], 2)
 	elif is_me(pid):
 		hud.toast("Got away with it!  +%d in your bag" % value, 2)
+		if value >= 80:
+			trophy("daring")
 
 
 @rpc("authority", "call_local", "reliable")
 func _eaten(pid: int, lost: int, drop: Vector3) -> void:
 	sfx.play("eaten")
 	hud.toast("The sky ate %s and %d points of fish" % ["you" if is_me(pid) else who(pid), lost], 1)
+	if is_me(pid):
+		trophy("eaten")
 	# Drop our own copy of the bait now, so it can't pull the player back up.
 	for bid: int in views.keys():
 		if int(views[bid].holder) == pid:
@@ -2765,6 +2976,7 @@ func _pig_hit(pid: int, left: int, broken: float) -> void:
 	sfx.play("boom", 0.7)
 	sfx.play("win")
 	hud.jackpot(JACKPOT)
+	trophy("pig")
 
 
 @rpc("authority", "call_local", "reliable")
@@ -2830,6 +3042,63 @@ func _home_spot(pid: int) -> Vector3:
 	if phase == "vault":
 		return Vector3(sin(a) * 13.0, World.Piggy.FLOOR_Y + 0.6, cos(a) * 13.0)
 	return Vector3(sin(a) * 4.5, 1.2, cos(a) * 4.5)
+
+
+func _check_my_trophies() -> void:
+	var row: Array = stats_of(multiplayer.get_unique_id())
+	if row.size() < 12:
+		return
+	if int(row[5]) > 0:
+		trophy("hero")
+	if int(row[10]) > 0 and int(row[11]) > 0:
+		trophy("dressed")
+
+
+func has_trophy(key: String) -> bool:
+	return journal.has("_trophies") and journal["_trophies"].has(key)
+
+
+## Trophies belong to this computer and stay between runs.
+func trophy(key: String) -> void:
+	if has_trophy(key):
+		return
+	if not journal.has("_trophies"):
+		journal["_trophies"] = {}
+	journal["_trophies"][key] = true
+	_save_journal()
+	sfx.play("win", 1.3)
+	hud.show_trophy(key)
+
+
+# ------------------------------------------------------------------ settings
+
+func _load_prefs() -> void:
+	var file: ConfigFile = ConfigFile.new()
+	if file.load("user://settings.cfg") != OK:
+		return
+	for key: String in prefs:
+		var value: Variant = file.get_value("prefs", key, prefs[key])
+		if typeof(value) == typeof(prefs[key]):
+			prefs[key] = value
+
+
+func set_pref(key: String, value: Variant) -> void:
+	prefs[key] = value
+	apply_prefs()
+	var file: ConfigFile = ConfigFile.new()
+	for each: String in prefs:
+		file.set_value("prefs", each, prefs[each])
+	file.save("user://settings.cfg")
+
+
+func apply_prefs() -> void:
+	sfx.set_volume("Sounds", prefs.sound)
+	sfx.set_volume("Music", prefs.music)
+	if world.high_quality != bool(prefs.high):
+		world.set_quality(prefs.high)
+	var full_now: bool = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	if full_now != bool(prefs.full):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if prefs.full else DisplayServer.WINDOW_MODE_WINDOWED)
 
 
 func _load_journal() -> void:

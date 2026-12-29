@@ -34,6 +34,10 @@ var _banner: Array = ["", "", 0.0]  # title, line below, seconds left
 var _shown_bank: float = 0.0
 var _box: StyleBoxFlat
 var _help: Control
+var _settings: Control
+var _cabinet: Control
+var _cabinet_grid: GridContainer
+var _won_trophies: Array = []  # [key, seconds left]
 var _ink: float = 0.0
 var _jackpot_t: float = 0.0
 var _jackpot_sum: int = 0
@@ -60,6 +64,8 @@ func _ready() -> void:
 	_build_log()
 	_build_pause()
 	_build_help()
+	_build_settings()
+	_build_cabinet()
 	show_menu("")
 
 
@@ -71,6 +77,10 @@ func _process(delta: float) -> void:
 	_banner[2] = maxf(_banner[2] - delta, 0.0)
 	_catch[3] = maxf(_catch[3] - delta, 0.0)
 	_ink = maxf(_ink - delta, 0.0)
+	if not _won_trophies.is_empty():
+		_won_trophies[0][1] -= delta
+		if _won_trophies[0][1] <= 0.0:
+			_won_trophies.remove_at(0)
 	_jackpot_t = maxf(_jackpot_t - delta, 0.0)
 	if not main.crew.is_empty():
 		_shown_bank = lerpf(_shown_bank, float(main.crew.banked), clampf(delta * 5.0, 0.0, 1.0))
@@ -121,6 +131,8 @@ func show_menu(message: String) -> void:
 	_end.visible = false
 	_log.visible = false
 	_help.visible = false
+	_settings.visible = false
+	_cabinet.visible = false
 	_note.text = message
 	_note.visible = message != ""
 	_toasts.clear()
@@ -128,12 +140,16 @@ func show_menu(message: String) -> void:
 
 func show_pause(on: bool) -> void:
 	_pause.visible = on
+	_settings.visible = false
+	_cabinet.visible = false
 	_log.visible = false
 
 
 func enter_phase(phase: String) -> void:
 	_menu.visible = false
 	_pause.visible = false
+	_settings.visible = false
+	_cabinet.visible = false
 	_log.visible = false
 	_end.visible = phase == "won" or phase == "lost"
 	_shown_bank = 0.0
@@ -245,10 +261,11 @@ func _build_menu() -> void:
 	else:
 		_label(col, "The Sky Is Fishing", 42, CREAM)
 	_name_edit = _edit(col, "Angler", "Your name", 14)
-	var view: TextureRect = _picture(col, "map_0", Vector2(0, 150), true)
+	var view: TextureRect = _picture(col, "map_0", Vector2(0, 112), true)
 	var picks: HBoxContainer = _row(col)
 	_map_button(picks, view)
 	_level_button(picks)
+	_continue_button(col)
 	_button(col, "Play solo", GOLD, func() -> void: main.start_solo(_player_name()))
 	_button(col, "Host co-op (2 to 4 players)", CORAL, func() -> void: main.start_host(_player_name()))
 	var row: HBoxContainer = _row(col)
@@ -257,7 +274,124 @@ func _build_menu() -> void:
 	_note = _label(col, "", 16, GOLD)
 	var extras: HBoxContainer = _row(col)
 	_button(extras, "How to play", Color(0.55, 0.66, 0.78), func() -> void: _help.visible = true).custom_minimum_size.y = 36
-	_quality_button(extras)
+	_extra_buttons(extras)
+
+
+## Only shows when there's a run to go back to.
+func _continue_button(parent: Node) -> void:
+	var b: Button = _button(parent, "", TEAL, func() -> void: main.continue_run(_player_name()))
+	var refresh: Callable = func() -> void:
+		var save: Dictionary = main.latest_save()
+		b.visible = not save.is_empty()
+		if b.visible:
+			var kind: String = "solo" if save.solo else "co-op"
+			b.text = "Continue %s, day %d on %s" % [kind, int(save.crew.day), Kit.MAPS[clampi(int(save.crew.map), 0, Kit.MAPS.size() - 1)].name]
+	_menu.visibility_changed.connect(func() -> void:
+		if _menu.visible:
+			refresh.call()
+	)
+	refresh.call()
+
+
+func _extra_buttons(parent: Node) -> void:
+	var gray: Color = Color(0.55, 0.66, 0.78)
+	_button(parent, "Trophies", gray, _open_cabinet).custom_minimum_size.y = 36
+	_button(parent, "Settings", gray, func() -> void: _settings.visible = true).custom_minimum_size.y = 36
+
+
+func _build_settings() -> void:
+	var made: Array = _panel(560.0)
+	_settings = made[0]
+	var col: VBoxContainer = made[1]
+	_label(col, "Settings", 34, CREAM)
+	_slider(col, "Sound effects", "sound", 0.0, 1.5)
+	_slider(col, "Music", "music", 0.0, 1.5)
+	_slider(col, "Mouse speed", "mouse", 0.3, 2.5)
+	_switch(col, "high", "Graphics: high", "Graphics: low (faster)")
+	_switch(col, "full", "Fullscreen: on", "Fullscreen: off")
+	_switch(col, "shake", "Screen shake: on", "Screen shake: off")
+	_button(col, "Done", GOLD, func() -> void: _settings.visible = false)
+	_settings.visible = false
+
+
+func _slider(parent: Node, title: String, key: String, low: float, high: float) -> void:
+	var row: HBoxContainer = _row(parent)
+	var words: Label = _label(row, title, 18, SOFT)
+	words.custom_minimum_size.x = 170
+	var bar: HSlider = HSlider.new()
+	bar.min_value = low
+	bar.max_value = high
+	bar.step = 0.05
+	bar.value = main.prefs[key]
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.custom_minimum_size.y = 28
+	row.add_child(bar)
+	var shown: Label = _label(row, "%d%%" % int(round(bar.value * 100.0)), 18, GOLD)
+	shown.custom_minimum_size.x = 60
+	bar.value_changed.connect(func(value: float) -> void:
+		shown.text = "%d%%" % int(round(value * 100.0))
+		main.set_pref(key, value)
+	)
+
+
+func _switch(parent: Node, key: String, yes: String, no: String) -> void:
+	var b: Button = _button(parent, yes if main.prefs[key] else no, Color(0.55, 0.66, 0.78), func() -> void: pass)
+	b.pressed.connect(func() -> void:
+		main.set_pref(key, not bool(main.prefs[key]))
+		b.text = yes if main.prefs[key] else no
+	)
+
+
+func _build_cabinet() -> void:
+	var made: Array = _panel(1010.0)
+	_cabinet = made[0]
+	var col: VBoxContainer = made[1]
+	_label(col, "Trophies", 34, CREAM)
+	_cabinet_grid = GridContainer.new()
+	_cabinet_grid.columns = 3
+	_cabinet_grid.add_theme_constant_override("h_separation", 18)
+	_cabinet_grid.add_theme_constant_override("v_separation", 12)
+	col.add_child(_cabinet_grid)
+	_button(col, "Done", GOLD, func() -> void: _cabinet.visible = false)
+	_cabinet.visible = false
+
+
+func _open_cabinet() -> void:
+	_cabinet.visible = true
+	for old in _cabinet_grid.get_children():
+		old.queue_free()
+	for key: String in Kit.TROPHIES:
+		var row: Array = Kit.TROPHIES[key]
+		var mine: bool = main.has_trophy(key)
+		var hidden: bool = bool(row[2]) and not mine
+		var cell: HBoxContainer = _row(_cabinet_grid)
+		cell.custom_minimum_size.x = 306
+		var cup: TextureRect = _picture(cell, "trophy", Vector2(52, 52), false)
+		if not mine:
+			cup.modulate = Color(0.0, 0.0, 0.0, 0.45)
+		var text: String = "? ? ?\nA secret" if hidden else "%s\n%s" % [row[0], row[1]]
+		_label(cell, text, 14, CREAM if mine else Color(0.5, 0.58, 0.68)).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+
+func show_trophy(key: String) -> void:
+	_won_trophies.append([key, 5.5])
+
+
+func _draw_trophy(view: Vector2) -> void:
+	if _won_trophies.is_empty():
+		return
+	var left: float = _won_trophies[0][1]
+	var row: Array = Kit.TROPHIES[_won_trophies[0][0]]
+	var slide: float = smoothstep(0.0, 1.0, clampf(minf(left, 5.5 - left) * 4.0, 0.0, 1.0))
+	var at: Vector2 = Vector2(view.x - 376.0 * slide, view.y * 0.5 - 60.0)
+	_plate(Rect2(at, Vector2(360, 92)), DEEP)
+	var cup: Texture2D = _art("trophy")
+	if cup != null:
+		_paint.draw_texture_rect(cup, Rect2(at + Vector2(12, 12), Vector2(68, 68)), false)
+	_text(at + Vector2(92, 28), "Trophy earned", 15, SOFT)
+	_text(at + Vector2(92, 54), row[0], 20, GOLD)
+	_text(at + Vector2(92, 78), row[1], 14, CREAM)
 
 
 func _build_help() -> void:
@@ -300,18 +434,6 @@ func _level_button(parent: Node) -> void:
 	show_level.call()
 
 
-func _quality_button(parent: Node) -> void:
-	var b: Button = _button(parent, "Graphics: high", Color(0.55, 0.66, 0.78), func() -> void: pass)
-	b.custom_minimum_size.y = 36
-	b.pressed.connect(func() -> void:
-		main.world.set_quality(not main.world.high_quality)
-		b.text = "Graphics: high" if main.world.high_quality else "Graphics: low (faster)"
-	)
-	b.visibility_changed.connect(func() -> void:
-		b.text = "Graphics: high" if main.world.high_quality else "Graphics: low (faster)"
-	)
-
-
 func _player_name() -> String:
 	var n: String = _name_edit.text.strip_edges()
 	return n if n != "" else "Angler"
@@ -324,7 +446,7 @@ func _build_pause() -> void:
 	_label(col, "Paused", 34, CREAM)
 	_label(col, HOW_TO, 15, SOFT)
 	_button(col, "Back to the lake", GOLD, func() -> void: main.set_paused(false))
-	_quality_button(col)
+	_extra_buttons(_row(col))
 	_button(col, "Leave the run", CORAL, func() -> void: main.leave())
 	_pause.visible = false
 
@@ -427,6 +549,8 @@ func _bar(pos: Vector2, size: Vector2, value: float, color: Color) -> void:
 
 
 func _on_draw() -> void:
+	if main != null and _end.visible:
+		_draw_trophy(_paint.size)
 	if main == null or not (main.playing() or main.phase == "lobby" or main.phase == "shop" or main.phase == "vault") or main.crew.is_empty():
 		return
 	var me: Node3D = main.my_player()
@@ -445,6 +569,7 @@ func _on_draw() -> void:
 	_draw_vitals(me, view)
 	_draw_map(me, view)
 	_draw_catch(mid)
+	_draw_trophy(view)
 	_draw_jackpot(view, mid)
 	if _log.visible:
 		return
@@ -464,6 +589,8 @@ func _draw_top(mid: Vector2) -> void:
 		_text(Vector2(mid.x, 42), "Market   next: day %d, %s" % [int(crew.day), next[0]], 24, CREAM, true)
 		_text(Vector2(mid.x, 67), next[1], 16, SOFT, true)
 		var waiting: String = "" if main.players.size() < 2 else "   (%d of %d ready)" % [int(crew.ready), main.players.size()]
+		if main.hosting() and not main.solo:
+			_text(Vector2(mid.x, 130), "Friends can join at  %s" % main.local_ip, 17, GOLD, true)
 		_text(Vector2(mid.x, 95), "Enter when you're done shopping" + waiting, 17, TEAL, true)
 		return
 	var left: int = ceili(main.time_left)

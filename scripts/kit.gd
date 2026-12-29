@@ -140,7 +140,48 @@ const STORES: Array = [
 	["OUTFITTER", "up_coat", 2.74, Color(0.92, 0.7, 0.28), [["up", "coat"], ["up", "boots"], ["up", "knife"], ["up", "lunch"], ["up", "pit"], ["meal", ""], ["logs", ""]]],
 	["ROD SHOP", "up_rod", 5.12, Color(0.85, 0.36, 0.32), [["rod", 1], ["rod", 2], ["rod", 3], ["rod", 4], ["up", "line"], ["up", "reel"]]],
 	["BOATYARD", "store_boat", 5.88, Color(0.42, 0.45, 0.8), [["boat", 1], ["boat", 2], ["boat", 3], ["boat", 4], ["boat", 5], ["up", "motor"]]],
+	["HATS & PETS", "hat_1", 3.6, Color(0.68, 0.42, 0.72), [["hat", 1], ["hat", 2], ["hat", 3], ["hat", 4], ["hat", 5], ["pet", 1], ["pet", 2], ["pet", 3]]],
 ]
+## name, about, price, main colour. The first is the hat that comes with the raincoat.
+const HATS: Array = [
+	["Sou'wester", "Keeps the rain off", 0, Color(1, 1, 1)],
+	["Straw Hat", "Smells of summer", 40, Color(0.93, 0.78, 0.42)],
+	["Captain's Cap", "Everyone salutes, mostly", 75, Color(0.97, 0.97, 1.0)],
+	["Top Hat", "The Mayor approves", 120, Color(0.1, 0.1, 0.14)],
+	["Viking Helm", "For serious fishing", 180, Color(0.62, 0.65, 0.72)],
+	["Crown", "Heavy, and worth it", 100000, Color(1.0, 0.8, 0.25)],
+]
+
+## name, about, price, main colour
+const PETS: Array = [
+	["No pet", "", 0, Color(1, 1, 1)],
+	["Duckling", "Quacks early, so you get longer to hook a bite", 90, Color(1.0, 0.86, 0.3)],
+	["Hermit Crab", "Finds a few coins now and then", 120, Color(0.95, 0.42, 0.3)],
+	["Otter", "Sometimes brings you a second fish", 200, Color(0.52, 0.36, 0.24)],
+]
+
+## key: [name, how to earn it, whether it stays hidden until then]
+const TROPHIES: Dictionary = {
+	"first": ["First Nibble", "Catch a fish", false],
+	"kinds": ["Regular Angler", "Catch 10 kinds of fish", false],
+	"every": ["The Whole Lake", "Catch every kind of fish", false],
+	"huge": ["Two-Hand Photo", "Land a fish half again its usual size", false],
+	"mayor": ["Your Honour", "Catch The Mayor", false],
+	"coin": ["Eye to Eye", "Catch Old Coin-Eye", false],
+	"eaten": ["Bait", "Get eaten by the sky", false],
+	"daring": ["Free Lunch", "Let go of a sky prize worth 80 or more", false],
+	"hero": ["Lifeline", "Rescue a friend in co-op", false],
+	"haul": ["Heavy Bag", "Bank 150 in one go", false],
+	"places": ["Cartographer", "Visit all six places on one map", false],
+	"fleet": ["Admiral", "Own four boats from the Boatyard", false],
+	"dressed": ["Looking Sharp", "Wear a bought hat and bring a pet", false],
+	"sky": ["Sky Catcher", "Beat the boss of week 1", false],
+	"deep": ["Deep Trouble", "Beat the boss of week 2", false],
+	"nightmare": ["Wide Awake", "Beat any boss on Nightmare", false],
+	"pig": ["Bringing Home the Bacon", "Break Captain Oinkbeard", true],
+	"hog": ["Money to Burn", "Buy The Gilded Hog", true],
+}
+
 const STORE_RADIUS: float = 10.0
 const MEAL_PRICE: int = 15
 const LOGS_PRICE: int = 12
@@ -445,3 +486,87 @@ static func commas(amount: int) -> String:
 			out += ","
 		out += digits[i]
 	return "-" + out if amount < 0 else out
+
+
+## A hat, with its origin where the hat band sits on the head.
+static func make_hat(id: int, coat: Color) -> Node3D:
+	var hat: Node3D = Node3D.new()
+	var tone: Color = HATS[id][3]
+	match id:
+		1:
+			add(hat, lathe([Vector2(0.27, 0.05), Vector2(0.6, -0.02), Vector2(0.61, 0.01), Vector2(0.27, 0.09)], 28), tone, Vector3.ZERO)
+			add(hat, lathe([Vector2(0.3, 0), Vector2(0.27, 0.2), Vector2(0.02, 0.24)]), tone.lightened(0.1), Vector3(0, 0.03, 0))
+			add(hat, ring(0.26, 0.32), Color(0.85, 0.3, 0.28), Vector3(0, 0.08, 0))
+		2:
+			add(hat, lathe([Vector2(0.3, 0), Vector2(0.31, 0.1), Vector2(0.4, 0.2), Vector2(0.02, 0.26)]), tone, Vector3(0, 0.02, 0))
+			add(hat, ring(0.27, 0.33), Color(0.1, 0.14, 0.28), Vector3(0, 0.07, 0))
+			var peak: MeshInstance3D = add(hat, ball(0.27), Color(0.08, 0.1, 0.18), Vector3(0, 0.03, -0.2))
+			peak.scale = Vector3(1.0, 0.14, 0.95)
+			add(hat, ball(0.055), Color(1.0, 0.8, 0.3), Vector3(0, 0.14, -0.33), 0.6)
+		3:
+			add(hat, lathe([Vector2(0.27, 0.0), Vector2(0.45, 0.03), Vector2(0.45, 0.06), Vector2(0.27, 0.05)], 28), tone, Vector3.ZERO)
+			add(hat, lathe([Vector2(0.27, 0), Vector2(0.25, 0.25), Vector2(0.3, 0.52), Vector2(0.02, 0.53)]), tone, Vector3(0, 0.03, 0))
+			add(hat, tube(0.268, 0.278, 0.1), Color(0.8, 0.16, 0.2), Vector3(0, 0.11, 0))
+		4:
+			add(hat, lathe([Vector2(0.33, 0), Vector2(0.31, 0.14), Vector2(0.2, 0.27), Vector2(0.02, 0.33)]), tone, Vector3.ZERO)
+			add(hat, ring(0.28, 0.35), Color(0.85, 0.65, 0.3), Vector3(0, 0.03, 0))
+			for side: float in [-1.0, 1.0]:
+				for k in 5:
+					var f: float = k / 4.0
+					add(hat, ball(0.085 - f * 0.055), Color(0.96, 0.92, 0.8), Vector3((0.32 + sin(f * 1.5) * 0.17) * side, 0.08 + f * f * 0.36, 0))
+		5:
+			add(hat, tube(0.31, 0.29, 0.14), tone, Vector3(0, 0.07, 0), 0.35)
+			for i in 6:
+				var a: float = TAU * i / 6.0
+				add(hat, tube(0.0, 0.08, 0.2), tone, Vector3(sin(a) * 0.28, 0.22, cos(a) * 0.28), 0.35)
+				add(hat, ball(0.035), Color(0.95, 0.2, 0.35) if i % 2 == 0 else Color(0.3, 0.85, 1.0), Vector3(sin(a) * 0.31, 0.08, cos(a) * 0.31), 1.2)
+		_:
+			# Sou'wester in the colour of the raincoat, with a long back brim.
+			var brim: MeshInstance3D = add(hat, lathe([Vector2(0.28, 0.06), Vector2(0.5, -0.03), Vector2(0.51, 0.0), Vector2(0.28, 0.1)]), coat.lightened(0.08), Vector3(0, 0, 0.04))
+			brim.rotation.x = 0.14
+			brim.scale = Vector3(0.95, 1, 1.12)
+			add(hat, lathe([Vector2(0.31, 0), Vector2(0.3, 0.12), Vector2(0.2, 0.25), Vector2(0.02, 0.3)]), coat, Vector3(0, 0.02, 0))
+			add(hat, ring(0.27, 0.33), coat.darkened(0.4), Vector3(0, 0.05, 0))
+	return hat
+
+
+## A small animal facing -Z, standing on its origin.
+static func make_pet(id: int) -> Node3D:
+	var pet: Node3D = Node3D.new()
+	var tone: Color = PETS[id][3]
+	var ink: Color = Color(0.05, 0.04, 0.07)
+	match id:
+		1:
+			add(pet, ball(0.17), tone, Vector3(0, 0.2, 0.03)).scale = Vector3(1, 0.9, 1.25)
+			add(pet, ball(0.12), tone, Vector3(0, 0.4, -0.12))
+			var bill: MeshInstance3D = add(pet, ball(0.055), Color(1.0, 0.55, 0.15), Vector3(0, 0.38, -0.25))
+			bill.scale = Vector3(1.1, 0.45, 1.3)
+			add(pet, ball(0.05), tone, Vector3(0, 0.27, 0.26))
+			for side: float in [-1.0, 1.0]:
+				add(pet, ball(0.02), ink, Vector3(0.06 * side, 0.43, -0.21))
+				add(pet, ball(0.1), tone.darkened(0.08), Vector3(0.15 * side, 0.21, 0.05)).scale = Vector3(0.4, 0.75, 1.2)
+				add(pet, ball(0.04), Color(1.0, 0.55, 0.15), Vector3(0.07 * side, 0.02, -0.02)).scale = Vector3(1, 0.4, 1.5)
+		2:
+			add(pet, ball(0.15), tone, Vector3(0, 0.12, -0.08)).scale = Vector3(1.3, 0.7, 1.0)
+			for k in 4:
+				add(pet, ball(0.17 - k * 0.035), Color(0.95, 0.85, 0.7).darkened(0.1 * float(k % 2)), Vector3(k * 0.05, 0.24 + k * 0.09, 0.08 + k * 0.02))
+			for side: float in [-1.0, 1.0]:
+				add(pet, tube(0.012, 0.012, 0.12), tone, Vector3(0.06 * side, 0.25, -0.18))
+				add(pet, ball(0.028), ink, Vector3(0.06 * side, 0.32, -0.18))
+				add(pet, ball(0.075), tone.lightened(0.1), Vector3(0.22 * side, 0.13, -0.24)).scale = Vector3(0.8, 0.8, 1.3)
+				for k in 3:
+					var leg: MeshInstance3D = add(pet, tube(0.014, 0.02, 0.2), tone.darkened(0.1), Vector3(0.2 * side, 0.07, -0.08 + k * 0.09))
+					leg.rotation.z = 0.9 * side
+		3:
+			add(pet, ball(0.17), tone, Vector3(0, 0.18, 0.05)).scale = Vector3(0.95, 0.85, 1.7)
+			add(pet, ball(0.13), tone, Vector3(0, 0.33, -0.25))
+			add(pet, ball(0.075), tone.lightened(0.45), Vector3(0, 0.3, -0.35)).scale = Vector3(1.15, 0.8, 0.9)
+			add(pet, ball(0.024), ink, Vector3(0, 0.33, -0.42))
+			for k in 5:
+				add(pet, ball(0.075 - k * 0.012), tone.darkened(0.08), Vector3(0, 0.14 - k * 0.01, 0.34 + k * 0.08))
+			for side: float in [-1.0, 1.0]:
+				add(pet, ball(0.018), ink, Vector3(0.06 * side, 0.38, -0.36))
+				add(pet, ball(0.03), tone.darkened(0.15), Vector3(0.1 * side, 0.43, -0.22))
+				add(pet, ball(0.05), tone.darkened(0.15), Vector3(0.12 * side, 0.04, -0.12)).scale = Vector3(1, 0.6, 1.4)
+				add(pet, ball(0.05), tone.darkened(0.15), Vector3(0.12 * side, 0.04, 0.2)).scale = Vector3(1, 0.6, 1.4)
+	return pet

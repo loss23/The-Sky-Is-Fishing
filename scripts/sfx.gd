@@ -15,6 +15,10 @@ var _mix: PackedFloat32Array = PackedFloat32Array()
 
 
 func _ready() -> void:
+	for bus: String in ["Sounds", "Music"]:
+		if AudioServer.get_bus_index(bus) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
 	_sounds["cast"] = _tone([[900.0, 250.0, 0.22]], 0.25, 0.6)
 	_sounds["plop"] = _tone([[500.0, 120.0, 0.16]], 0.4, 0.15)
 	_sounds["bite"] = _tone([[880.0, 880.0, 0.07], [1320.0, 1320.0, 0.14]], 0.5, 0.0)
@@ -31,6 +35,7 @@ func _ready() -> void:
 	_sounds["thunder"] = _tone([[90.0, 40.0, 1.3]], 0.9, 0.85)
 	_sounds["boom"] = _tone([[160.0, 40.0, 0.5]], 0.9, 0.6)
 	_sounds["fire"] = _tone([[200.0, 420.0, 0.45]], 0.4, 0.75)
+	_sounds["quack"] = _tone([[620.0, 480.0, 0.09], [600.0, 430.0, 0.12]], 0.4, 0.12)
 	_sounds["gull"] = _tone([[1500.0, 1050.0, 0.16], [1600.0, 1000.0, 0.22]], 0.3, 0.08)
 	_sounds["chomp"] = _tone([[240.0, 60.0, 0.12], [140.0, 40.0, 0.3]], 0.8, 0.5)
 	_sounds["horn"] = _tone([[392.0, 392.0, 0.2], [523.0, 523.0, 0.45]], 0.45, 0.0)
@@ -38,18 +43,22 @@ func _ready() -> void:
 	_sounds["splash"] = _tone([[300.0, 100.0, 0.35]], 0.35, 0.9)
 	for i in 14:
 		var p: AudioStreamPlayer = AudioStreamPlayer.new()
+		p.bus = &"Sounds"
 		add_child(p)
 		_pool.append(p)
 	var water: AudioStreamPlayer = AudioStreamPlayer.new()
 	water.stream = _water_loop()
 	water.volume_db = -22.0
+	water.bus = &"Sounds"
 	add_child(water)
 	water.play()
 	_motor = AudioStreamPlayer.new()
 	_motor.stream = _motor_loop()
+	_motor.bus = &"Sounds"
 	add_child(_motor)
 	_music = AudioStreamPlayer.new()
 	_music.volume_db = -13.0
+	_music.bus = &"Music"
 	add_child(_music)
 	_compose()
 
@@ -91,6 +100,14 @@ func _motor_loop() -> AudioStreamWAV:
 	w.loop_begin = 0
 	w.loop_end = count
 	return w
+
+
+## 0 is silent, 1 is the normal loudness.
+func set_volume(bus: String, amount: float) -> void:
+	var index: int = AudioServer.get_bus_index(bus)
+	if index >= 0:
+		AudioServer.set_bus_mute(index, amount < 0.01)
+		AudioServer.set_bus_volume_db(index, linear_to_db(maxf(amount, 0.01)))
 
 
 func set_mood(mood: String) -> void:

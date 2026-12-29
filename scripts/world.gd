@@ -242,6 +242,15 @@ func set_wood(pieces: Dictionary) -> void:
 		_logs[wid] = pile
 
 
+## The height something small would stand or float at.
+func floor_at(p: Vector3) -> float:
+	if p.y > 100.0:
+		return Piggy.FLOOR_Y + 0.06
+	if on_dock(p) and Vector2(p.x, p.z).length() > 11.0:
+		return GROUND_Y + 0.05
+	return maxf(height(p.x, p.z), -0.04)
+
+
 func on_dock(p: Vector3) -> bool:
 	if absf(p.x) < DOCK_HALF + 0.2 and absf(p.z) < DOCK_END + 0.2:
 		return true
@@ -843,7 +852,7 @@ func _build_plants() -> void:
 		lm.set_shader_parameter("color", c)
 		_leaf_mats.append(lm)
 	# Pines and round trees near the shore, clear of docks and landmarks.
-	var spots: Array = [0.18, 0.68, 2.32, 3.34, 3.52, 3.7, 3.88, 4.06, 4.24, 4.42, 5.46]
+	var spots: Array = [0.18, 0.68, 2.32, 4.06, 4.24, 4.42, 5.46]
 	for i in spots.size():
 		var at: Vector3 = _polar(spots[i], _rng.randf_range(11.0, 11.5))
 		var tall: float = _rng.randf_range(0.85, 1.35)
@@ -1469,7 +1478,7 @@ func _picture(parent: Node3D, key: String, at: Vector3, size: float) -> Sprite3D
 
 ## Each store has its own animal behind the counter.
 func _make_keeper(store: Node3D, index: int, apron: Color) -> void:
-	var furs: Array = [Color(0.95, 0.95, 0.97), Color(0.45, 0.68, 0.35), Color(0.5, 0.35, 0.24), Color(0.92, 0.55, 0.25), Color(0.55, 0.58, 0.66)]
+	var furs: Array = [Color(0.95, 0.95, 0.97), Color(0.45, 0.68, 0.35), Color(0.5, 0.35, 0.24), Color(0.92, 0.55, 0.25), Color(0.55, 0.58, 0.66), Color(0.86, 0.8, 0.76)]
 	var fur: Color = furs[index % furs.size()]
 	var k: Node3D = Node3D.new()
 	store.add_child(k)
@@ -1494,6 +1503,10 @@ func _make_keeper(store: Node3D, index: int, apron: Color) -> void:
 				Kit.add(k, Kit.ball(0.12), fur, Vector3(0.26 * side, 1.78, 0))
 			3:  # fox
 				Kit.add(k, Kit.tube(0.0, 0.13, 0.34), fur, Vector3(0.2 * side, 1.86, 0))
+			5:  # rabbit
+				var ear: MeshInstance3D = Kit.add(k, Kit.ball(0.1), fur, Vector3(0.16 * side, 2.0, 0.02))
+				ear.scale = Vector3(0.8, 3.0, 0.6)
+				ear.rotation.z = -0.15 * side
 			_:  # walrus
 				Kit.add(k, Kit.tube(0.05, 0.01, 0.34), Color(1.0, 0.97, 0.88), Vector3(0.09 * side, 1.18, 0.4))
 	Kit.add(k, Kit.tube(0.2, 0.24, 0.16), apron.darkened(0.2), Vector3(0, 1.85, -0.03))
@@ -1528,6 +1541,20 @@ func _put_ware(store: Node3D, kind: String, id: Variant, x: float) -> void:
 			model.scale = Vector3.ONE * 0.16
 			model.position = Vector3(0, 0.12, 0)
 			model.rotation.y = 0.9
+		"hat":
+			Kit.add(show_piece, Kit.tube(0.05, 0.12, 0.2), Color(0.35, 0.24, 0.17), Vector3(0, 0.1, 0))
+			var hat: Node3D = Kit.make_hat(int(id), Color.WHITE)
+			show_piece.add_child(hat)
+			hat.position.y = 0.2
+			hat.scale = Vector3.ONE * 0.62
+			hat.rotation.y = PI
+		"pet":
+			Kit.add(show_piece, Kit.ball(0.24), Color(0.68, 0.42, 0.72), Vector3(0, 0.04, 0)).scale = Vector3(1.0, 0.3, 1.0)
+			var pet: Node3D = Kit.make_pet(int(id))
+			show_piece.add_child(pet)
+			pet.position.y = 0.08
+			pet.scale = Vector3.ONE * 0.85
+			pet.rotation.y = PI
 		"meal":
 			Kit.add(show_piece, Kit.lathe([Vector2(0.09, 0), Vector2(0.2, 0.12), Vector2(0.23, 0.2)], 18), Color(0.85, 0.35, 0.28), Vector3.ZERO)
 			Kit.add(show_piece, Kit.tube(0.2, 0.2, 0.02), Color(1.0, 0.85, 0.55), Vector3(0, 0.17, 0))
@@ -1547,7 +1574,8 @@ func _put_ware(store: Node3D, kind: String, id: Variant, x: float) -> void:
 	tag.pixel_size = 0.0048
 	tag.modulate = Color(1.0, 0.85, 0.4)
 	store.add_child(tag)
-	tag.position = Vector3(x, 0.86, 1.6)
+	# The crown's price is long, so it hangs a little lower than its neighbours.
+	tag.position = Vector3(x, 0.64 if kind == "hat" and int(id) == 5 else 0.86, 1.6)
 	wares.append({"kind": kind, "id": id, "pos": store.to_global(spot), "tag": tag})
 
 
