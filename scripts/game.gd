@@ -7,6 +7,7 @@ const World := preload("res://scripts/world.gd")
 const Player := preload("res://scripts/player.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const Voyage := preload("res://scripts/voyage.gd")
 const Cutscene := preload("res://scripts/cutscene.gd")
 
 const PORT: int = 7777
@@ -25,6 +26,8 @@ const EATEN_Y: float = 27.0
 const RESCUE_PAY: int = 15
 const SAVE_SOLO: String = "user://save_solo.dat"
 const SAVE_CREW: String = "user://save_crew.dat"
+const SAVE_DEEP_SOLO: String = "user://save_deep_solo.dat"
+const SAVE_DEEP_CREW: String = "user://save_deep_crew.dat"
 ## What is remembered about each angler between sessions
 const KEPT: Array[String] = ["score", "rescues", "caught", "rod", "lure", "hat", "pet", "food", "hp", "bag", "bag_n", "wanted", "pots"]
 const MAX_POTS: int = 4
@@ -80,6 +83,7 @@ var _spot_t: float = 0.0
 var _gull_t: float = 0.0
 var _shark_at: Vector2 = Vector2(0.0, 33.0)  # angle, distance from the island
 var _shark_rest: float = 0.0
+var _shark_down: float = 0.0
 var _shark_on: bool = false
 var _kinds: Dictionary = {}
 var _next_wood: int = 1
@@ -103,6 +107,7 @@ var surprise: Dictionary = {}  # what this screen shows: kind, left, value
 var using_pad: bool = false
 var cut: String = ""  # the scene playing now
 var director: Node3D
+var voyage: Node  # diving and quests on the deep sea map
 var sky_home: bool = false  # beaten, but back above the clouds
 var deep_show: bool = false  # a scene wants the Undertow above water
 var _cut_age: float = 0.0
@@ -145,6 +150,10 @@ func _ready() -> void:
 	director = Cutscene.new()
 	director.main = self
 	add_child(director)
+	voyage = Voyage.new()
+	voyage.name = "Voyage"
+	voyage.main = self
+	add_child(voyage)
 	_load_prefs()
 	hud.main = self
 	add_child(hud)
@@ -182,13 +191,27 @@ func _show_boats() -> void:
 
 func choose_map(index: int) -> void:
 	# The world itself is built when a game starts.
-	map_choice = index % Kit.MAPS.size()
+	map_choice = index % Kit.DEEP_MAP
+
+
+## Beating the Night Heron opens the deep sea for good. So does having got past week 3 on any difficulty.
+func deep_unlocked() -> bool:
+	if has_trophy("heron"):
+		return true
+	for diff in Kit.LEVELS.size():
+		if best_day(diff) > LAST_DAY * 3:
+			return true
+	return false
+
+
+func choose_deep(yes: bool) -> void:
+	map_choice = Kit.DEEP_MAP if yes else 0
 
 
 func _make_inputs() -> void:
 	var keys: Dictionary = {
 		"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
-		"jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "grab": [KEY_E], "throw": [KEY_F], "cook": [KEY_R],
+		"jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "grab": [KEY_E], "throw": [KEY_F], "cook": [KEY_R], "dive": [KEY_C, KEY_CTRL],
 	}
 	for action: String in keys:
 		InputMap.add_action(action)
@@ -202,7 +225,7 @@ func _make_inputs() -> void:
 		var mb: InputEventMouseButton = InputEventMouseButton.new()
 		mb.button_index = buttons[action]
 		InputMap.action_add_event(action, mb)
-	var pad: Dictionary = {"jump": JOY_BUTTON_A, "cancel": JOY_BUTTON_B, "grab": JOY_BUTTON_X, "throw": JOY_BUTTON_Y, "cook": JOY_BUTTON_LEFT_SHOULDER}
+	var pad: Dictionary = {"jump": JOY_BUTTON_A, "cancel": JOY_BUTTON_B, "grab": JOY_BUTTON_X, "throw": JOY_BUTTON_Y, "cook": JOY_BUTTON_LEFT_SHOULDER, "dive": JOY_BUTTON_LEFT_SHOULDER}
 	for action: String in pad:
 		var jb: InputEventJoypadButton = InputEventJoypadButton.new()
 		jb.device = -1
@@ -300,6 +323,7 @@ func leave(message: String = "") -> void:
 	_finish_cut()
 	if hosting() and free_play() and playing() and _srv.has(1):
 		_srv_save()
+	sfx.set_under(false)
 	phase = "menu"
 	paused = false
 	solo = false
@@ -415,12 +439,12 @@ func stats_of(pid: int) -> Array:
 	return roster.get(pid, [])
 
 
-## 0 food, 1 warmth, 2 health, 3 seconds left passed out, 4 driftwood carried
+## 0 food, 1 warmth, 2 health, 3 seconds left passed out, 4 driftwood carried, 5 air
 func vital(pid: int, index: int) -> float:
 	var row: Array = vitals.get(pid, [])
 	if row.size() > index:
 		return float(row[index])
-	return 100.0 if index < 3 else 0.0
+	return 100.0 if index < 3 or index == 5 else 0.0
 
 
 func near_fire(pos: Vector3) -> bool:
@@ -443,7 +467,7 @@ func near_pot(pos: Vector3) -> int:
 func near_loot(pos: Vector3) -> int:
 	for lid: int in loot:
 		var at: Vector3 = loot[lid][1]
-		if at.distance_to(pos) < 2.1:
+		if at.distance_to(pos) < (3.2 if pos.y < -3.0 else 2.1):
 			return lid
 	return 0
 
@@ -607,6 +631,8 @@ func _tag_wares() -> void:
 
 
 func near_boat(pos: Vector3) -> int:
+	if pos.y < -2.5:
+		return -1
 	for i in boats.size():
 		var at: Vector3 = boats[i].pos
 		if Vector2(at.x - pos.x, at.z - pos.z).length() < 3.8 and boats[i].seats.has(0):
@@ -727,17 +753,21 @@ func level(key: String) -> int:
 func kind_of_day() -> int:
 	if free_play():
 		# Four kinds of weather, plus whatever a boss lure brings.
-		return LAST_DAY if phase == "boss" else (int(crew.day) - LAST_DAY * 3 - 1) % (LAST_DAY - 1) + 1
+		return LAST_DAY if phase == "boss" else posmod(int(crew.day) - LAST_DAY * 3 - 1 + (LAST_DAY * 3 if deep_sea() else 0), LAST_DAY - 1) + 1
 	return (int(crew.day) - 1) % LAST_DAY + 1
 
 
 func lap() -> int:
-	return mini((int(crew.day) - 1) / LAST_DAY, 3)
+	return 0 if deep_sea() else mini((int(crew.day) - 1) / LAST_DAY, 3)
 
 
-## Three weeks, three bosses, and after that the lake is yours.
+## Three weeks, three bosses, and after that the lake is yours. The deep sea never had quotas.
 func free_play() -> bool:
-	return not crew.is_empty() and int(crew.day) > LAST_DAY * 3
+	return not crew.is_empty() and (int(crew.day) > LAST_DAY * 3 or deep_sea())
+
+
+func deep_sea() -> bool:
+	return not crew.is_empty() and int(crew.map) == Kit.DEEP_MAP
 
 
 ## Whose week it is: 0 the Big One, 1 the Undertow, 2 the Night Heron.
@@ -998,6 +1028,8 @@ func _scene_for(from: String, new_phase: String, seconds: float) -> String:
 			if from == "boss":
 				return ""
 			var day: int = crew.day
+			if deep_sea():
+				return "voyage" if day == 1 and seconds > DAY_TIME - 1.0 else ""
 			if fresh and seconds > DAY_TIME - 1.0:
 				if day == 1:
 					return "intro"
@@ -1024,12 +1056,14 @@ func _scene_for(from: String, new_phase: String, seconds: float) -> String:
 
 ## Nell lives by the lighthouse once the first week is won.
 func nell_is_back() -> bool:
-	return not crew.is_empty() and phase != "menu" and phase != "lobby" and phase != "vault" and lap() > 0
+	return not crew.is_empty() and phase != "menu" and phase != "lobby" and phase != "vault" and (lap() > 0 or deep_sea())
 
 
 ## Dark from the start of a run until Nell lights it on day 10.
 func lamp_lit() -> bool:
 	if crew.is_empty() or phase == "menu" or phase == "lobby":
+		return true
+	if deep_sea():
 		return true
 	var last: int = LAST_DAY * 2
 	return int(crew.day) > last or (int(crew.day) == last and (phase == "boss" or phase == "won"))
@@ -1242,6 +1276,7 @@ func _physics_process(delta: float) -> void:
 		_srv_shark(delta)
 		_srv_undertow(delta)
 		_srv_heron(delta)
+		voyage.srv_tick(delta)
 		_srv_crabs(delta)
 		_srv_pots(delta)
 		_srv_events(delta)
@@ -1280,7 +1315,7 @@ func _srv_add(pid: int, player_name: String) -> void:
 		"fs": "idle", "fish": 0, "big": 1.0, "at": 0.0, "rare": 0.0, "spot": Vector3.ZERO,
 		"tether": 0, "target": 0, "line_off": 0.0, "throw_at": 0.0, "fuse": 0.0, "ready": false, "gull": false, "bubbly": false,
 		"rod": 0, "lure": 0, "wanted": 0, "hat": 0, "pet": 0, "pots": 0,
-		"food": 100.0, "warm": 100.0, "hp": 100.0, "down": 0.0, "wood": 0, "help": 0,
+		"food": 100.0, "warm": 100.0, "hp": 100.0, "down": 0.0, "wood": 0, "help": 0, "air": 100.0,
 	}
 	_dirty = true
 	_restore(pid, player_name)
@@ -1326,9 +1361,16 @@ func _srv_save() -> void:
 		"solo": solo, "crew": shared, "people": book, "host": str(_srv[1].name),
 		"scrap_day": _scrap_day, "saved_at": int(Time.get_unix_time_from_system()),
 	}
-	var file: FileAccess = FileAccess.open(SAVE_SOLO if solo else SAVE_CREW, FileAccess.WRITE)
+	var file: FileAccess = FileAccess.open(_save_path(), FileAccess.WRITE)
 	if file != null:
 		file.store_var(data)
+
+
+## The story and the deep sea keep separate saves, so one never overwrites the other.
+func _save_path() -> String:
+	if deep_sea():
+		return SAVE_DEEP_SOLO if solo else SAVE_DEEP_CREW
+	return SAVE_SOLO if solo else SAVE_CREW
 
 
 func _read_save(path: String) -> Dictionary:
@@ -1343,24 +1385,29 @@ func _read_save(path: String) -> Dictionary:
 	return {}
 
 
-## The newer of the solo and co-op saves, or an empty dictionary.
+## The newer of the solo and co-op saves for whichever game is picked on the menu, or an empty dictionary.
 func latest_save() -> Dictionary:
-	var a: Dictionary = _read_save(SAVE_SOLO)
-	var b: Dictionary = _read_save(SAVE_CREW)
+	var below: bool = map_choice == Kit.DEEP_MAP
+	var a: Dictionary = _read_save(SAVE_DEEP_SOLO if below else SAVE_SOLO)
+	var b: Dictionary = _read_save(SAVE_DEEP_CREW if below else SAVE_CREW)
 	return a if int(a.get("saved_at", -1)) >= int(b.get("saved_at", -1)) else b
 
 
 func _forget_save() -> void:
-	var path: String = SAVE_SOLO if solo else SAVE_CREW
+	var path: String = _save_path()
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 
 
 func _reset_crew() -> void:
 	crew = {
-		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0, "foe": -1, "call": 0,
+		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0, "foe": -1, "call": 0, "quests": {}, "finished": [], "kinds": [],
 		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
 	}
+	if map_choice == Kit.DEEP_MAP:
+		# Nell lends the crew her trawler and a little spending money.
+		crew.wallet = 120
+		crew.fleet = [3] if solo else [3, 0]
 	_crew_dirty = true
 
 
@@ -1418,6 +1465,7 @@ func _srv_begin_day() -> void:
 		crew.boss = crew.boss_max
 	_flush()
 	_set_phase.rpc("boss" if day == LAST_DAY else "day", BOSS_TIME if day == LAST_DAY else DAY_TIME)
+	voyage.srv_begin()
 
 
 func _srv_clear_lake(keep_bags: bool = false) -> void:
@@ -1643,7 +1691,7 @@ func _srv_gull_result(pid: int, dodged: bool) -> void:
 
 
 func _shark_pos() -> Vector3:
-	return Vector3(sin(_shark_at.x) * _shark_at.y, 0, cos(_shark_at.x) * _shark_at.y)
+	return Vector3(sin(_shark_at.x) * _shark_at.y, _shark_down, cos(_shark_at.x) * _shark_at.y)
 
 
 ## Goes for swimmers first, then for the nearest fish on a line. Otherwise it circles.
@@ -1661,12 +1709,13 @@ func _srv_shark(delta: float) -> void:
 			if not players.has(pid) or _held_bait(pid) != 0 or _srv[pid].down > 0.0:
 				continue
 			var at: Vector3 = players[pid].global_position
-			var wet: bool = at.y < -0.35 and at.y > -3.0
+			var wet: bool = at.y < -0.35 and at.y > (-34.0 if deep_sea() else -3.0)
 			if not wet and (_srv[pid].fs != "fight" or lure_of(pid)[6] or _aboard(pid) == 1):
 				continue
 			var spot: Vector3 = at if wet else _srv[pid].spot
-			spot.y = 0.0
-			if here.distance_to(spot) > 75.0:
+			if not deep_sea():
+				spot.y = 0.0
+			if here.distance_to(spot) > (45.0 if deep_sea() else 75.0):
 				continue
 			var d: float = here.distance_to(spot) - (100.0 if wet else 0.0)
 			if d < closest:
@@ -1678,13 +1727,15 @@ func _srv_shark(delta: float) -> void:
 	var turn: float = speed * delta / _shark_at.y
 	var far: float = 33.0
 	if prey != 0:
-		speed = (4.0 if swimmer else 2.4) + 0.4 * lap()
+		speed = ((3.4 if deep_sea() else 4.0) if swimmer else 2.4) + 0.4 * lap()
 		var gap: float = wrapf(atan2(goal.x, goal.z) - _shark_at.x, -PI, PI)
 		var most: float = speed * delta / _shark_at.y
 		turn = clampf(gap, -most, most)
 		far = Vector2(goal.x, goal.z).length()
 	_shark_at.x = wrapf(_shark_at.x + turn, -PI, PI)
-	_shark_at.y = clampf(move_toward(_shark_at.y, far, speed * delta), 17.0, 118.0)
+	_shark_at.y = clampf(move_toward(_shark_at.y, far, speed * delta), 17.0, world.brink - 6.0)
+	# In the deep sea it follows divers down.
+	_shark_down = move_toward(_shark_down, minf(goal.y, 0.0) if swimmer and deep_sea() else 0.0, 2.4 * delta)
 	if prey == 0 or _shark_pos().distance_to(goal) > 1.5:
 		return
 	_shark_rest = 24.0 * float(level_row()[2])
@@ -1695,7 +1746,7 @@ func _srv_shark(delta: float) -> void:
 		p.bag -= lost
 		_dirty = true
 		_srv_hurt(prey, 30.0)
-		_yank.rpc_id(prey, -goal.normalized() * 11.0 + Vector3(0, 10, 0))
+		_yank.rpc_id(prey, -Vector3(goal.x, 0, goal.z).normalized() * 11.0 + Vector3(0, 10, 0))
 	srv_cancel(prey)
 	_chomped.rpc(prey, swimmer, lost)
 
@@ -1738,7 +1789,7 @@ func _fleet_now() -> Array:
 ## Each day the market wants a different fish and pays a different rate.
 func _srv_set_market() -> void:
 	var pool: Array = [1, 2, 3, 4, 5, 6, 7]
-	pool.append([15, 16, 17][world.map_index])
+	pool.append([15, 16, 17, 26][world.map_index])
 	crew.wanted = pool[randi() % pool.size()]
 	crew.rate = snappedf(randf_range(0.85, 1.3), 0.05)
 
@@ -1997,7 +2048,7 @@ func _srv_crabs(delta: float) -> void:
 
 ## The first hole dug each day turns up a scrap of map. Crates sometimes hide one too.
 func _srv_find_scrap(kind: int) -> void:
-	if crew.pig_done or int(crew.scraps) >= 3 or not [0, 2].has(kind):
+	if deep_sea() or crew.pig_done or int(crew.scraps) >= 3 or not [0, 2].has(kind):
 		return
 	if kind == 2:
 		if _scrap_day == int(crew.day):
@@ -2190,6 +2241,7 @@ func _srv_stock_isles() -> void:
 			at.y = world.height(at.x, at.z)
 			loot[_next_loot] = [{1: 0, 2: 1, 6: 2}[kind], at]
 			_next_loot += 1
+	voyage.srv_stock(loot)
 	_set_loot.rpc(loot)
 
 
@@ -2199,6 +2251,9 @@ func _srv_take(pid: int, lid: int) -> void:
 	loot.erase(lid)
 	_srv_find_scrap(kind)
 	_set_loot.rpc(loot)
+	if kind >= 5:
+		voyage.srv_found(pid, piece)
+		return
 	if kind == 0:
 		var pay: int = randi_range(10, 20) + 4 * lap()
 		crew.wallet = int(crew.wallet) + pay
@@ -2318,9 +2373,9 @@ func _srv_survive(delta: float) -> bool:
 		else:
 			var chill: float = maxf(float(Kit.CHILL[day - 1]) + float(land.chill), 0.1)
 			if at.y < -0.35:
-				chill += 3.0
+				chill += 1.1 if deep_sea() else 3.0
 			p.warm = maxf(p.warm - chill * CALM * harsh * pow(0.75, level("coat")) * delta, 0.0)
-		var change: float = 0.0
+		var change: float = voyage.srv_breathe(pid, p, at, delta)
 		if p.food <= 0.0:
 			change -= 2.0 * harsh
 		if p.warm <= 0.0:
@@ -2361,6 +2416,7 @@ func _srv_black_out(pid: int) -> bool:
 	p.fuse = 0.0
 	_tell(pid, "fuse", 0)
 	p.hp = 60.0
+	p.air = 100.0
 	p.food = maxf(p.food, 50.0)
 	p.warm = 70.0
 	if not free_play():
@@ -2410,12 +2466,15 @@ func _srv_use(pid: int) -> void:
 		if int(_srv[friend].help) >= 5:
 			_srv[friend].down = 0.0
 			_srv[friend].hp = 45.0
+			_srv[friend].air = maxf(_srv[friend].air, 50.0)
 			_srv[friend].food = maxf(_srv[friend].food, 30.0)
 			_srv[friend].warm = maxf(_srv[friend].warm, 40.0)
 			p.rescues += 1
 			_dirty = true
 			_send_vitals()
 			_woke.rpc(friend, Vector3.ZERO, true)
+		return
+	if voyage.srv_use(pid, at):
 		return
 	if _srv_grab(pid):
 		return
@@ -2492,7 +2551,7 @@ func _send_vitals() -> void:
 	var data: Dictionary = {}
 	for pid: int in _srv:
 		var p: Dictionary = _srv[pid]
-		data[pid] = [p.food, p.warm, p.hp, p.down, p.wood]
+		data[pid] = [p.food, p.warm, p.hp, p.down, p.wood, p.air]
 	_set_vitals.rpc(data, fire)
 
 
@@ -2718,6 +2777,7 @@ func _srv_result(pid: int, won: bool) -> void:
 		p.bag += worth
 		p.bag_n += 1
 		p.caught += 1
+		voyage.srv_landed(fish)
 		if playing():
 			_kinds[fish] = true
 			_srv_job("count", 1)
@@ -3177,6 +3237,7 @@ func _register(player_name: String) -> void:
 	_set_pots.rpc_id(pid, pots)
 	if _event_kind != "":
 		_event.rpc_id(pid, _event_kind, _event_left, _event_value)
+	voyage.srv_welcome(pid)
 	_launch.rpc_id(pid, _fleet_now())
 	_toast.rpc("%s joined the crew" % clean, 0)
 
@@ -3207,6 +3268,8 @@ func _req(what: String, value: int) -> void:
 			_srv_use(pid)
 		"cook":
 			_srv_cook(pid)
+		"spear":
+			voyage.srv_spear(pid, value)
 		"skip":
 			if cut != "":
 				_cut_votes[pid] = true
@@ -3236,7 +3299,7 @@ func _req(what: String, value: int) -> void:
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _move(pid: int, pos: Vector3, yaw: float) -> void:
-	if multiplayer.get_remote_sender_id() == pid and players.has(pid) and pos.is_finite() and pos.length() < 200.0:
+	if multiplayer.get_remote_sender_id() == pid and players.has(pid) and pos.is_finite() and pos.length() < 420.0:
 		players[pid].net_move(pos, yaw)
 
 
@@ -3282,7 +3345,7 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 	sky_home = false
 	beak_wait = 0.0
 	beak_left = 0.0
-	director.troupe.settle(nell_is_back(), Kit.NELL_SAYS[mini(maxi(lap() - 1, 0) * 5 + kind_of_day() - 1, Kit.NELL_SAYS.size() - 1)] if not crew.is_empty() else "", world.height(3.1, 8.1))
+	director.troupe.settle(nell_is_back(), _nell_line(), world.height(3.1, 8.1))
 	world.set_lamp(lamp_lit())
 	time_left = seconds
 	paused = false
@@ -3341,6 +3404,14 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 		_start_cut(scene)
 
 
+func _nell_line() -> String:
+	if crew.is_empty():
+		return ""
+	if deep_sea():
+		return Kit.NELL_DEEP[(kind_of_day() - 1) % Kit.NELL_DEEP.size()]
+	return Kit.NELL_SAYS[mini(maxi(lap() - 1, 0) * 5 + kind_of_day() - 1, Kit.NELL_SAYS.size() - 1)]
+
+
 ## Weeks 2 and 3 open and close under skies of their own.
 func _sky_today() -> int:
 	var day: int = kind_of_day()
@@ -3354,7 +3425,7 @@ func _new_day(day: int) -> void:
 	crew.day = day
 	time_left = DAY_TIME
 	world.set_look(_sky_today())
-	director.troupe.settle(nell_is_back(), Kit.NELL_SAYS[mini(9 + kind_of_day(), Kit.NELL_SAYS.size() - 1)], world.height(3.1, 8.1))
+	director.troupe.settle(nell_is_back(), _nell_line(), world.height(3.1, 8.1))
 	hud.announce_day(day)
 	sfx.play("horn")
 	_write_best()
@@ -3381,6 +3452,12 @@ func _set_vitals(data: Dictionary, fuel: float) -> void:
 	vitals = data
 	fire = fuel
 	world.set_fire(fuel / 100.0)
+
+
+## A scene in the middle of a day. The day waits for it.
+@rpc("authority", "call_local", "reliable")
+func _play_cut(scene: String) -> void:
+	_start_cut(scene)
 
 
 @rpc("authority", "call_local", "reliable")
@@ -3641,12 +3718,18 @@ func _caught(pid: int, fish: int, worth: int, big: float) -> void:
 		var fresh: bool = _write_journal(row[0], kg)
 		trophy("first")
 		var seen_kinds: int = 0
-		for entry: Array in Kit.FISH:
-			if journal.has(entry[0]):
-				seen_kinds += 1
+		var deep_kinds: int = 0
+		for i in Kit.FISH.size():
+			if journal.has(Kit.FISH[i][0]):
+				if i < Kit.FIRST_DEEP:
+					seen_kinds += 1
+				else:
+					deep_kinds += 1
+		if deep_kinds >= Kit.FISH.size() - Kit.FIRST_DEEP:
+			trophy("wonders")
 		if seen_kinds >= 10:
 			trophy("kinds")
-		if seen_kinds >= Kit.FISH.size():
+		if seen_kinds >= Kit.FIRST_DEEP:
 			trophy("every")
 		if big >= 1.5:
 			trophy("huge")
@@ -3941,7 +4024,7 @@ func best_day(diff: int) -> int:
 
 func _write_best() -> void:
 	var diff: int = crew.diff
-	if int(crew.day) <= best_day(diff):
+	if deep_sea() or int(crew.day) <= best_day(diff):
 		return
 	var best: Dictionary = journal.get("_best", {})
 	best[str(diff)] = int(crew.day)

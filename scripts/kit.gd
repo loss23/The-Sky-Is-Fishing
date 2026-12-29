@@ -3,10 +3,15 @@ extends RefCounted
 
 const BOSS_FISH: int = 99
 const FUSEFISH: int = 9
+## The deep sea is the last map. Fish from this number on only live there.
+const DEEP_MAP: int = 3
+const FIRST_DEEP: int = 25
+const JELLY: int = 30
 
 ## name, value, difficulty, colour, stripe colour, length, weight near shore, weight far out, shape, typical kg, only on day (0 = any),
 ## only on map (-1 = any), only in area (0 = any, otherwise the isle kind below)
-## shapes: 0 fish, 1 boot, 2 puffer, 3 eel, 4 ray
+## shapes: 0 fish, 1 boot, 2 puffer, 3 eel, 4 ray, 5 jelly, 6 seahorse, 7 squid, 8 nautilus
+## Deep-sea fish with no weight can't be caught on a line. DIVE below says where to find them.
 const FISH: Array = [
 	["Soggy Boot", 1, 0.2, Color(0.36, 0.26, 0.2), Color(0.3, 0.2, 0.15), 0.8, 9.0, 4.0, 1, 0.9, 0, -1, 0],
 	["Pond Minnow", 5, 0.3, Color(0.6, 0.78, 0.86), Color(0.4, 0.58, 0.7), 0.55, 38.0, 8.0, 0, 0.1, 0, -1, 0],
@@ -33,7 +38,64 @@ const FISH: Array = [
 	["Spring Salmon", 30, 0.72, Color(1.0, 0.55, 0.5), Color(0.95, 0.85, 0.8), 1.25, 24.0, 22.0, 0, 4.5, 0, -1, 4],
 	["Idol Fish", 44, 0.88, Color(0.3, 0.72, 0.6), Color(1.0, 0.82, 0.35), 1.2, 22.0, 22.0, 0, 5.0, 0, -1, 5],
 	["Pirate Perch", 36, 0.8, Color(0.45, 0.35, 0.6), Color(0.9, 0.3, 0.3), 1.15, 24.0, 22.0, 0, 3.6, 0, -1, 6],
+	["Flying Herring", 20, 0.6, Color(0.45, 0.72, 0.95), Color(0.9, 0.95, 1.0), 0.9, 30.0, 22.0, 0, 0.6, 0, 3, 0],
+	["Sunset Mahi", 34, 0.82, Color(1.0, 0.62, 0.25), Color(0.2, 0.75, 0.65), 1.5, 14.0, 26.0, 0, 9.0, 0, 3, 0],
+	["Thunder Tuna", 48, 0.95, Color(0.24, 0.32, 0.55), Color(0.95, 0.85, 0.35), 1.7, 6.0, 26.0, 0, 24.0, 0, 3, 0],
+	["Sailcloth Marlin", 75, 1.12, Color(0.2, 0.3, 0.72), Color(0.75, 0.85, 1.0), 2.2, 3.0, 26.0, 0, 60.0, 0, 3, 0],
+	["Clown Captain", 18, 0.4, Color(1.0, 0.5, 0.18), Color(1.0, 0.98, 0.94), 0.7, 0.0, 0.0, 0, 0.3, 0, 3, 0],
+	["Parasol Jelly", 26, 0.5, Color(1.0, 0.6, 0.85), Color(1.0, 0.85, 0.95), 1.1, 0.0, 0.0, 5, 0.8, 0, 3, 0],
+	["Cathedral Angelfish", 36, 0.65, Color(0.3, 0.4, 0.95), Color(1.0, 0.85, 0.3), 1.0, 0.0, 0.0, 0, 1.6, 0, 3, 0],
+	["Teacup Seahorse", 44, 0.55, Color(1.0, 0.8, 0.35), Color(0.9, 0.45, 0.4), 0.8, 0.0, 0.0, 6, 0.2, 0, 3, 0],
+	["Lantern Squid", 54, 0.85, Color(0.85, 0.25, 0.35), Color(0.4, 1.0, 0.85), 1.3, 0.0, 0.0, 7, 5.0, 0, 3, 0],
+	["Gulper", 66, 1.0, Color(0.14, 0.12, 0.22), Color(0.95, 0.35, 0.5), 1.8, 0.0, 0.0, 3, 8.0, 0, 3, 0],
+	["Clockwork Nautilus", 80, 0.9, Color(0.95, 0.75, 0.5), Color(0.6, 0.25, 0.2), 1.1, 0.0, 0.0, 8, 3.0, 0, 3, 0],
+	["Ghost Coelacanth", 115, 1.1, Color(0.4, 0.55, 0.75), Color(0.85, 0.95, 1.0), 1.9, 0.0, 0.0, 0, 45.0, 0, 3, 0],
+	["The Old Admiral", 170, 1.2, Color(0.75, 0.2, 0.22), Color(1.0, 0.82, 0.35), 2.3, 0.0, 0.0, 0, 70.0, 0, 3, 0],
 ]
+
+## Fish for the harpoon: [fish, shallowest, deepest, how common, hits needed]
+const DIVE: Array = [
+	[29, 3.0, 13.0, 30.0, 1],
+	[30, 4.0, 26.0, 20.0, 1],
+	[31, 8.0, 24.0, 22.0, 1],
+	[32, 9.0, 27.0, 14.0, 1],
+	[33, 18.0, 40.0, 18.0, 2],
+	[34, 26.0, 58.0, 14.0, 2],
+	[35, 24.0, 48.0, 10.0, 2],
+	[36, 33.0, 62.0, 8.0, 3],
+	[37, 46.0, 62.0, 9.0, 3],
+]
+
+## Metres each diving suit can take, and seconds of air for each tank
+const SUIT_DEPTH: Array = [14, 28, 44, 72]
+const TANK_AIR: Array = [30.0, 55.0, 80.0, 105.0]
+
+## The people of the deep sea: [name, isle (0 = home), direction, distance from its middle, what they say when there's nothing to do]
+const FOLK: Array = [
+	["Nell", 0, 0.0, 0.0, "Go and see something new. I'll have the lamp on."],
+	["Barnacle Jo", 1, 2.5, 5.2, "She was a good ship. She's a better reef."],
+	["Moss", 2, 1.0, 3.2, "Slow down. The tide does."],
+	["Dr. Fathom", 4, 2.6, 4.2, "Eight arms and I still can't find my pencil."],
+]
+
+## Quests: [who asks, title, the ask, the thanks, kind, target, how many, coins, upgrade given, quests needed first, short goal]
+## kinds: depth (metres), kinds (different deep-sea fish), any (fish), catch (one fish), find (a relic)
+const QUESTS: Array = [
+	[0, "Getting Your Feet Wet", "Swim off the dock and press C to dive. Get down to 8 metres and come back in one piece.", "See? Same lake, longer drop. Spend this at the Dive Shop.", "depth", 0, 8, 60, "", [], "Dive to 8 m"],
+	[0, "New Water, New Fish", "Nobody's written these fish down in thirty years. Bring me four kinds I've never seen.", "I'll need a bigger book.", "kinds", 0, 4, 90, "tank", [0], "Catch 4 kinds of deep-sea fish"],
+	[0, "What Else It Was Guarding", "The Big One kept circling one spot out there, over the trench. Go to the very bottom and look.", "Well. That explains the drawing of the small fish.", "depth", 0, 60, 600, "", [5, 8, 11], "Reach the bottom of the Trench"],
+	[1, "The Captain's Compass", "My ship's in two halves. This half's got me in it. The other half's got my compass.", "Still points at the bar. Good compass.", "find", 0, 1, 90, "", [], "Find the compass in the sunken ship"],
+	[1, "The Bell of the Long Regret", "You can hear her bell on quiet nights, down past the bow. I'd sleep better if you brought it up.", "Oh, that's worse. Now it's louder. Thank you, though.", "find", 1, 1, 130, "", [3], "Bring up the ship's bell"],
+	[1, "Settling an Argument", "I told a man in 1974 there were marlin out here with sails you could sleep under. Go on, prove it. Use a rod.", "Ha! I'm writing to him. He'll be furious.", "catch", 28, 1, 180, "", [4], "Land a Sailcloth Marlin"],
+	[3, "Soft Science", "I study jellies. They sting, I say ow, we learn very little. Three samples, please, and don't touch them.", "Marvellous. Ow. Marvellous.", "catch", 30, 3, 90, "", [], "Harpoon 3 Parasol Jellies"],
+	[3, "Reading Light", "Lantern Squid blink in sentences. I need two of them so they've got somebody to talk to.", "They're arguing. It's wonderful. Take these flippers, I have too many feet for them.", "catch", 33, 2, 130, "fins", [6], "Harpoon 2 Lantern Squid"],
+	[3, "It Shouldn't Exist", "The Ghost Coelacanth has been extinct since before fish were fashionable. I saw one on Tuesday.", "I've checked it twice. It's rude, but it's real.", "catch", 36, 1, 260, "", [7], "Harpoon a Ghost Coelacanth"],
+	[2, "Supper for Six", "There's six of me in this shell. Long story. We're hungry. Six fish, any sort.", "That's one each. You counted right. Most don't.", "any", 0, 6, 70, "", [], "Catch 6 fish"],
+	[2, "Tiny Horses", "Little horses down in the kelp. No riders, no reins. I'd like two for company.", "I've named them both Kevin.", "catch", 32, 2, 110, "", [9], "Harpoon 2 Teacup Seahorses"],
+	[2, "The Lost Idol", "There was a town down there with steps and arches. They had a little stone fish. It should be somewhere dry.", "Somebody carved this by lamplight. They were waiting for a boat too.", "find", 2, 1, 240, "", [10], "Find the stone fish in the drowned town"],
+]
+
+const RELICS: Array = ["The Captain's Compass", "The Ship's Bell", "The Stone Fish"]
 
 ## key: [name, what it does, first price, highest level]
 const UPGRADES: Dictionary = {
@@ -45,6 +107,10 @@ const UPGRADES: Dictionary = {
 	"lunch": ["Lunch Box", "Get hungry 20% slower", 40, 2],
 	"motor": ["Outboard Motor", "Boats go 20% faster", 45, 2],
 	"pit": ["Stone Fire Pit", "The fire burns 25% slower", 35, 2],
+	"tank": ["Air Tank", "25 more seconds underwater", 60, 3],
+	"suit": ["Diving Suit", "Dive much deeper without getting crushed", 80, 3],
+	"fins": ["Flippers", "Swim 15% faster underwater", 50, 2],
+	"spear": ["Harpoon Gun", "Reaches 4 metres farther", 60, 2],
 }
 
 ## key: [text, amount needed, pay, first day, grows with crew size]
@@ -99,6 +165,13 @@ const MAPS: Array = [
 		"leaves": [Color(0.25, 0.6, 0.28), Color(0.35, 0.68, 0.3), Color(0.5, 0.72, 0.25), Color(0.95, 0.45, 0.5)],
 		"rock": Color(0.92, 0.5, 0.48), "tint": Color(0.35, 0.8, 0.88), "water": Color(0.02, 0.36, 0.42), "mix": 0.35, "chill": -0.2, "hunger": 1.25,
 	},
+	{
+		"name": "The Deep Sea", "about": "Islands, quests and a very long way down",
+		"isles": [["The Long Regret", 1, 0.75, 78.0], ["Mossback", 2, 2.3, 92.0], ["The Trench", 3, 4.1, 140.0], ["Fathom's Station", 4, 5.6, 96.0], ["The Singing Stones", 5, 3.15, 110.0], ["Castaway Key", 6, 1.5, 120.0], ["Far Palm", 2, 0.05, 150.0]],
+		"sand": Color(0.96, 0.86, 0.68), "grass": Color(0.34, 0.56, 0.32), "root": Color(0.16, 0.4, 0.26), "tip": Color(0.62, 0.88, 0.5),
+		"leaves": [Color(0.2, 0.5, 0.38), Color(0.28, 0.6, 0.4), Color(0.45, 0.62, 0.3), Color(0.95, 0.6, 0.35)],
+		"rock": Color(0.38, 0.4, 0.5), "tint": Color(0.4, 0.72, 0.95), "water": Color(0.01, 0.16, 0.34), "mix": 0.3, "chill": -0.12, "hunger": 0.9,
+	},
 ]
 
 ## Warmth lost each second on dry land, for each of the five kinds of day
@@ -142,6 +215,8 @@ const STORES: Array = [
 	["BOATYARD", "store_boat", 5.88, Color(0.42, 0.45, 0.8), [["boat", 1], ["boat", 2], ["boat", 3], ["boat", 4], ["boat", 5], ["up", "motor"]]],
 	["HATS & PETS", "hat_1", 3.6, Color(0.68, 0.42, 0.72), [["hat", 1], ["hat", 2], ["hat", 3], ["hat", 4], ["hat", 5], ["pet", 1], ["pet", 2], ["pet", 3]]],
 ]
+## Only in the deep sea, out on its own pier past the campfire. The last number is how far out.
+const DIVE_SHOP: Array = ["DIVE SHOP", "up_tank", 3.93, Color(0.2, 0.5, 0.72), [["up", "tank"], ["up", "suit"], ["up", "fins"], ["up", "spear"]], 17.5]
 ## name, about, price, main colour. The first is the hat that comes with the raincoat.
 const HATS: Array = [
 	["Sou'wester", "Keeps the rain off", 0, Color(1, 1, 1)],
@@ -181,6 +256,9 @@ const TROPHIES: Dictionary = {
 	"deep": ["Deep Trouble", "Beat the boss of week 2", false],
 	"heron": ["Moonstruck", "Beat the boss of week 3", false],
 	"called": ["One More Round", "Beat a boss you called with a lure", false],
+	"abyss": ["Pressure Test", "Dive below 40 metres", false],
+	"wonders": ["Marine Biologist", "Catch every kind of deep-sea fish", false],
+	"beacon": ["Beacon Keeper", "Finish every quest in the deep sea", false],
 	"nightmare": ["Wide Awake", "Beat any boss on Nightmare", false],
 	"pig": ["Bringing Home the Bacon", "Break Captain Oinkbeard", true],
 	"hog": ["Money to Burn", "Buy The Gilded Hog", true],
@@ -286,6 +364,7 @@ const NELL_SAYS: Array[String] = [
 	"I'd fish under the roof today. If we had one.",
 	"Red moon. Just the one, thankfully.",
 ]
+const NELL_DEEP: Array[String] = ["Calm out. Good day for a long swim.", "Fog on top, clear underneath.", "It's only wet up here. It's always wet down there.", "Red moon. The deep ones come up for a look."]
 
 
 static func material(color: Color, glow: float = 0.0, rough: float = 0.75) -> StandardMaterial3D:
@@ -431,11 +510,14 @@ static func make_fish(index: int) -> Node3D:
 		toe.scale = Vector3(0.9, 0.75, 1.6)
 		add(n, box(Vector3(0.28, 0.05, 0.55)), stripe, Vector3(0, -0.26, -0.1))
 		return n
+	if shape >= 5:
+		_make_oddity(n, shape, color, stripe)
+		return n
 	var skin: StandardMaterial3D = material(Color.WHITE, 0.0, 0.3)
 	skin.vertex_color_use_as_albedo = true
 	skin.vertex_color_is_srgb = true
 	skin.metallic_specular = 0.8
-	if index in [8, 10, 11, 13, 15, 17, 20, 21]:
+	if index in [8, 10, 11, 13, 15, 17, 20, 21, 34, 36]:
 		skin.emission_enabled = true
 		skin.emission = color
 		skin.emission_energy_multiplier = 0.35
@@ -490,11 +572,74 @@ static func make_fish(index: int) -> Node3D:
 		add(n, ball(0.034), Color(0.03, 0.03, 0.05), Vector3((eye_x + 0.032) * side, 0.075, eye_z - 0.012))
 		if shape == 0:
 			fin(n, [Vector3(0.12 * side, -0.05, -0.12), Vector3(0.3 * side, -0.16, 0.06), Vector3(0.14 * side, -0.1, 0.08)], trim)
+	if index == 28:
+		# A sail and a sword.
+		fin(n, [Vector3(0, 0.2, -0.3), Vector3(0, 0.75, -0.12), Vector3(0, 0.7, 0.2), Vector3(0, 0.12, 0.38)], trim)
+		add(n, tube(0.0, 0.03, 0.5), color.darkened(0.2), Vector3(0, 0.02, -0.7)).rotation.x = -PI * 0.5
+	if index == 31:
+		for up: float in [-1.0, 1.0]:
+			fin(n, [Vector3(0, 0.2 * up, -0.1), Vector3(0, 0.75 * up, 0.45), Vector3(0, 0.15 * up, 0.25)], stripe)
+	if index == 37:
+		# An admiral dresses for dinner.
+		add(n, box(Vector3(0.5, 0.05, 0.22)), Color(0.1, 0.13, 0.28), Vector3(0, 0.27, -0.2))
+		add(n, tube(0.02, 0.2, 0.2), Color(0.1, 0.13, 0.28), Vector3(0, 0.36, -0.2))
+		add(n, ball(0.05), Color(1.0, 0.82, 0.35), Vector3(0, 0.33, -0.32), 0.8)
 	if index == 14:
 		add(n, tube(0.12, 0.12, 0.2), Color(0.08, 0.08, 0.12), Vector3(0, 0.36, -0.22))
 		add(n, tube(0.2, 0.2, 0.025), Color(0.08, 0.08, 0.12), Vector3(0, 0.26, -0.22))
 		add(n, tube(0.123, 0.123, 0.05), Color(0.8, 0.15, 0.2), Vector3(0, 0.3, -0.22))
 	return n
+
+
+## Things in the sea that aren't shaped like fish. All of them face -Z.
+static func _make_oddity(n: Node3D, shape: int, color: Color, stripe: Color) -> void:
+	var dark: Color = Color(0.03, 0.03, 0.05)
+	match shape:
+		5:
+			var bell: MeshInstance3D = add(n, lathe([Vector2(0.42, -0.06), Vector2(0.45, 0.02), Vector2(0.36, 0.22), Vector2(0.18, 0.34), Vector2(0.01, 0.37)], 20), Color(color.r, color.g, color.b, 0.7), Vector3.ZERO, 0.6)
+			no_shadow(bell)
+			add(n, ring(0.38, 0.45), stripe, Vector3(0, -0.05, 0), 0.8)
+			for i in 7:
+				var a: float = TAU * i / 7.0
+				var long: float = 0.7 + 0.25 * float(i % 3)
+				no_shadow(add(n, tube(0.022, 0.006, long), Color(stripe.r, stripe.g, stripe.b, 0.75), Vector3(sin(a) * 0.28, -0.08 - long * 0.5, cos(a) * 0.28), 0.6))
+			add(n, lathe([Vector2(0.02, -0.75), Vector2(0.12, -0.4), Vector2(0.07, 0.0)], 10, 0.3), Color(color.r, color.g, color.b, 0.8), Vector3.ZERO, 0.5)
+		6:
+			for i in 12:
+				var k: float = i / 11.0
+				var curl: float = maxf(k - 0.55, 0.0) * 9.0
+				add(n, ball(lerpf(0.17, 0.035, k)), color if i % 2 == 0 else stripe, Vector3(0, 0.28 - k * 0.85 + maxf(k - 0.8, 0.0) * 0.9, 0.05 + sin(curl) * 0.13 - sin(k * PI) * 0.1))
+			add(n, ball(0.14), color, Vector3(0, 0.48, -0.04))
+			add(n, tube(0.03, 0.05, 0.26), color.darkened(0.1), Vector3(0, 0.44, -0.24)).rotation.x = PI * 0.5
+			for i in 4:
+				add(n, tube(0.0, 0.03, 0.12), stripe, Vector3(0, 0.62 - i * 0.02, -0.08 + i * 0.07))
+			fin(n, [Vector3(0, 0.25, 0.12), Vector3(0, 0.3, 0.34), Vector3(0, 0.05, 0.3), Vector3(0, 0.0, 0.1)], stripe)
+			for side: float in [-1.0, 1.0]:
+				add(n, ball(0.035), dark, Vector3(0.115 * side, 0.52, -0.1))
+		7:
+			var mantle: MeshInstance3D = add(n, lathe([Vector2(0.16, -0.35), Vector2(0.21, -0.1), Vector2(0.17, 0.25), Vector2(0.01, 0.55)], 18), color, Vector3(0, 0, 0.25))
+			mantle.rotation.x = PI * 0.5
+			for side: float in [-1.0, 1.0]:
+				fin(n, [Vector3(0.05 * side, 0, 0.4), Vector3(0.36 * side, 0, 0.6), Vector3(0.02 * side, 0, 0.8)], color.lightened(0.15))
+				add(n, ball(0.085), Color.WHITE, Vector3(0.15 * side, 0.03, -0.16))
+				add(n, ball(0.05), dark, Vector3(0.2 * side, 0.035, -0.18))
+			for i in 8:
+				var a: float = TAU * i / 8.0
+				var arm: MeshInstance3D = add(n, tube(0.01, 0.035, 0.55), color.lightened(0.1), Vector3(sin(a) * 0.12, cos(a) * 0.1, -0.5))
+				arm.rotation = Vector3(-PI * 0.5 + cos(a) * 0.18, 0, 0)
+				if i % 2 == 0:
+					no_shadow(add(n, ball(0.05), stripe, Vector3(sin(a) * 0.16, cos(a) * 0.15, -0.8), 4.0))
+		_:
+			for i in 16:
+				var a: float = i * 0.52
+				var far: float = 0.06 + i * 0.019
+				var lump: MeshInstance3D = add(n, ball(0.07 + i * 0.0125), color if i % 2 == 0 else stripe, Vector3(0, sin(a + 1.0) * far + 0.05, cos(a + 1.0) * far))
+				lump.scale.x = 0.8
+			for i in 7:
+				add(n, tube(0.01, 0.03, 0.3), color.lightened(0.3), Vector3((i - 3) * 0.045, -0.16 - absf(i - 3.0) * 0.01, -0.42)).rotation.x = -PI * 0.5 + 0.1 * (i % 3)
+			for side: float in [-1.0, 1.0]:
+				add(n, ball(0.05), Color.WHITE, Vector3(0.14 * side, -0.02, -0.24))
+				add(n, ball(0.03), dark, Vector3(0.175 * side, -0.02, -0.255))
 
 
 static func soft_dot() -> GradientTexture2D:

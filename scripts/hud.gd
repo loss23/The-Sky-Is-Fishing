@@ -12,7 +12,7 @@ const CORAL: Color = Color(1.0, 0.46, 0.36)
 const TEAL: Color = Color(0.34, 0.86, 0.76)
 const GOLD: Color = Color(1.0, 0.79, 0.32)
 
-const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   T points something out   1 to 4 emote   P photo   B boss lure\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot."
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   T points something out   1 to 4 emote   P photo   B boss lure\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot."
 
 var main: Node3D
 var _paint: Control
@@ -24,6 +24,7 @@ var _log: Control
 var _log_title: Label
 var _log_tip: Label
 var _log_story: GridContainer
+var _log_page: int = 0  # 0 lake fish, 1 deep-sea fish, 2 the story
 var _note: Label
 var _name_edit: LineEdit
 var _addr_edit: LineEdit
@@ -269,14 +270,15 @@ func _build_menu() -> void:
 	var col: VBoxContainer = made[1]
 	col.add_theme_constant_override("separation", 9)
 	if _art("logo") != null:
-		_picture(col, "logo", Vector2(0, 128), false)
+		_picture(col, "logo", Vector2(0, 96), false)
 	else:
 		_label(col, "The Sky Is Fishing", 42, CREAM)
 	_name_edit = _edit(col, "Angler", "Your name", 14)
-	var view: TextureRect = _picture(col, "map_0", Vector2(0, 112), true)
+	var view: TextureRect = _picture(col, "map_0", Vector2(0, 92), true)
 	var picks: HBoxContainer = _row(col)
 	_map_button(picks, view)
 	_level_button(picks)
+	_deep_button(col)
 	_continue_button(col)
 	_button(col, "Play solo", GOLD, func() -> void: main.start_solo(_player_name()))
 	_button(col, "Host co-op (2 to 4 players)", CORAL, func() -> void: main.start_host(_player_name()))
@@ -287,6 +289,34 @@ func _build_menu() -> void:
 	var extras: HBoxContainer = _row(col)
 	_button(extras, "How to play", Color(0.55, 0.66, 0.78), func() -> void: _help.visible = true).custom_minimum_size.y = 36
 	_extra_buttons(extras)
+
+
+## Switches the whole menu between the lake and the deep sea.
+func _deep_button(parent: Node) -> void:
+	var b: Button = _button(parent, "", Color(0.45, 0.8, 1.0), func() -> void: pass)
+	b.custom_minimum_size.y = 40
+	var refresh: Callable = func() -> void:
+		# Typing her name is as good as beating the game.
+		var open: bool = main.deep_unlocked() or _player_name().to_lower() == "nell"
+		b.disabled = not open
+		if not open:
+			b.text = "Deep Sea Adventure: beat week 3 to unlock"
+		elif main.map_choice == Kit.DEEP_MAP:
+			b.text = "Deep Sea Adventure: ON   (click for the lake)"
+		else:
+			b.text = "Deep Sea Adventure"
+	b.pressed.connect(func() -> void:
+		main.choose_deep(main.map_choice != Kit.DEEP_MAP)
+		# Everything else on the card redraws itself when the menu reappears.
+		_menu.visible = false
+		_menu.visible = true
+	)
+	_menu.visibility_changed.connect(func() -> void:
+		if _menu.visible:
+			refresh.call()
+	)
+	_name_edit.text_changed.connect(func(_words: String) -> void: refresh.call())
+	refresh.call()
 
 
 ## Only shows when there's a run to go back to.
@@ -357,13 +387,13 @@ func _switch(parent: Node, key: String, yes: String, no: String) -> void:
 
 
 func _build_cabinet() -> void:
-	var made: Array = _panel(1010.0)
+	var made: Array = _panel(1080.0)
 	_cabinet = made[0]
 	var col: VBoxContainer = made[1]
 	_label(col, "Trophies", 34, CREAM)
 	_cabinet_grid = GridContainer.new()
-	_cabinet_grid.columns = 3
-	_cabinet_grid.add_theme_constant_override("h_separation", 18)
+	_cabinet_grid.columns = 4
+	_cabinet_grid.add_theme_constant_override("h_separation", 12)
 	_cabinet_grid.add_theme_constant_override("v_separation", 12)
 	col.add_child(_cabinet_grid)
 	_button(col, "Done", GOLD, func() -> void: _cabinet.visible = false)
@@ -379,12 +409,15 @@ func _open_cabinet() -> void:
 		var mine: bool = main.has_trophy(key)
 		var hidden: bool = bool(row[2]) and not mine
 		var cell: HBoxContainer = _row(_cabinet_grid)
-		cell.custom_minimum_size.x = 306
-		var cup: TextureRect = _picture(cell, "trophy", Vector2(52, 52), false)
+		cell.custom_minimum_size.x = 246
+		var cup: TextureRect = _picture(cell, "trophy", Vector2(44, 44), false)
 		if not mine:
 			cup.modulate = Color(0.0, 0.0, 0.0, 0.45)
 		var text: String = "? ? ?\nA secret" if hidden else "%s\n%s" % [row[0], row[1]]
-		_label(cell, text, 14, CREAM if mine else Color(0.5, 0.58, 0.68)).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var words: Label = _label(cell, text, 13, CREAM if mine else Color(0.5, 0.58, 0.68))
+		words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		words.custom_minimum_size.x = 188
 
 
 func show_trophy(key: String) -> void:
@@ -426,6 +459,7 @@ func _map_button(parent: Node, view: TextureRect) -> void:
 	b.pressed.connect(func() -> void:
 		main.choose_map(main.map_choice + 1)
 		show_map.call()
+		_menu.visibility_changed.emit()
 	)
 	b.visibility_changed.connect(show_map)
 	show_map.call()
@@ -524,21 +558,31 @@ func close_journal() -> void:
 func toggle_journal() -> void:
 	if _pause.visible or _end.visible:
 		return
-	if _log.visible and _log_story.visible:
+	var below: bool = main.deep_unlocked() or main.deep_sea()
+	if not _log.visible:
+		# Opens on the fish that live wherever you are.
+		_log_page = 1 if main.deep_sea() else 0
+	elif main.deep_sea():
+		_log_page = {1: 0, 0: 2, 2: 3}[_log_page]
+	else:
+		_log_page = {0: 1 if below else 2, 1: 2, 2: 3}[_log_page]
+	if _log_page == 3:
 		_log.visible = false
 		return
-	var story: bool = _log.visible
+	var story: bool = _log_page == 2
 	_log.visible = true
 	_log_story.visible = story
 	_log_grid.visible = not story
-	_log_title.text = "The story so far" if story else "Fish journal"
-	_log_tip.text = "J closes this" if story else "J turns to the story"
+	_log_title.text = ["Fish journal", "Deep-sea journal", "The story so far"][_log_page]
+	_log_tip.text = "J closes this" if story else "J turns the page"
 	if story:
 		_fill_story()
 		return
 	for old in _log_grid.get_children():
 		old.queue_free()
 	for i in Kit.FISH.size():
+		if (i >= Kit.FIRST_DEEP) != (_log_page == 1):
+			continue
 		var fish_name: String = Kit.FISH[i][0]
 		var known: bool = main.journal.has(fish_name)
 		var cell: VBoxContainer = VBoxContainer.new()
@@ -579,7 +623,7 @@ func _fill_story() -> void:
 ## Swaps key names for controller buttons while one is in use.
 func _for_pad(text: String) -> String:
 	var out: String = "      " + text
-	for pair: Array in [["      E  ", "      X  "], ["      F  ", "      Y  "], ["      R  ", "      LB  "], ["      B  ", "      D-pad up  "], ["Tap E", "Tap X"], ["(F ", "(Y "], ["(E ", "(X "], ["SPACE", "A"], ["Space", "A"], ["Enter", "D-pad up"], ["CLICK", "PULL RT"], ["hold click", "hold RT"], ["WASD", "Left stick"]]:
+	for pair: Array in [["      E  ", "      X  "], ["      F  ", "      Y  "], ["      R  ", "      LB  "], ["      B  ", "      D-pad up  "], ["      C  ", "      LB  "], ["Tap E", "Tap X"], ["(F ", "(Y "], ["(E ", "(X "], ["SPACE", "A"], ["Space", "A"], ["Enter", "D-pad up"], ["CLICK", "PULL RT"], ["hold click", "hold RT"], ["WASD", "Left stick"]]:
 		out = out.replace(pair[0], pair[1])
 	return out.substr(6)
 
@@ -706,6 +750,9 @@ func _on_draw() -> void:
 	if _log.visible:
 		return
 	_draw_action(me, view, mid)
+	if main.deep_sea():
+		_draw_dive(me, view, mid)
+		_draw_speech(view)
 
 
 func _draw_top(mid: Vector2) -> void:
@@ -728,7 +775,7 @@ func _draw_top(mid: Vector2) -> void:
 	var left: int = ceili(main.time_left)
 	var clock: String = "%d:%02d" % [left / 60, left % 60]
 	_plate(Rect2(mid.x - 230, 12, 460, 78))
-	_text(Vector2(mid.x - 212, 42), "Free play" if main.free_play() else "Week %d   Day %d" % [main.lap() + 1, int(crew.day)], 18, SOFT)
+	_text(Vector2(mid.x - 212, 42), "Deep sea" if main.deep_sea() else "Free play" if main.free_play() else "Week %d   Day %d" % [main.lap() + 1, int(crew.day)], 18, SOFT)
 	_text(Vector2(mid.x, 44), clock, 30, CORAL if left <= 30 else CREAM, true)
 	# Nothing puts the lanterns out in free play, so there's nothing to count.
 	for i in 0 if main.free_play() else 3:
@@ -856,6 +903,10 @@ func _my_pots(me: Node3D) -> int:
 	return int(row[12]) if row.size() > 12 else 0
 
 
+func _loot_hint(lid: int) -> String:
+	return ["E  open the crate", "E  eat the berries", "E  dig here", "E  grab the star", "E  grab the fish", "E  open the oyster", "E  open the chest", "E  pick it up"][int(main.loot[lid][0])]
+
+
 ## What E and R would do here, or an empty string.
 func _camp_hint(me: Node3D) -> String:
 	if main.phase == "lobby":
@@ -868,11 +919,15 @@ func _camp_hint(me: Node3D) -> String:
 	var pot: int = main.near_pot(me.global_position)
 	if pot != 0:
 		return "E  empty the crab pot (%d)" % int(main.pots[pot][1]) if int(main.pots[pot][1]) > 0 else "E  take the empty pot back"
+	if main.deep_sea() and not me.seated:
+		var who: int = main.voyage.near_folk(me.global_position)
+		if who >= 0:
+			return "E  talk to %s" % main.voyage.folk_name(who)
 	if me.seated:
 		return "WASD steers      E  hop out      hold click to fish" if me.driving else "E  hop out      hold click to fish"
 	var lid: int = main.near_loot(me.global_position)
 	if lid != 0:
-		return ["E  open the crate", "E  eat the berries", "E  dig here", "E  grab the star", "E  grab the fish"][int(main.loot[lid][0])]
+		return _loot_hint(lid)
 	if main.world.near_chest(me.global_position):
 		if main.crew.pig_done:
 			return "The chest is empty. Worth it."
@@ -930,6 +985,14 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 		_blip(mid, size, here, turn, main.undertow_spot(), 8.0, CORAL, "The Undertow")
 	if main.heron_up():
 		_blip(mid, size, here, turn, main.world.heron.torso().global_position, 8.0, CREAM, "The Night Heron")
+	if main.deep_sea():
+		for i in Kit.FOLK.size():
+			var mark: int = main.voyage.mark_of(i)
+			if mark > 0:
+				_blip(mid, size, here, turn, main.world.reef.folk[i], 4.5, TEAL if mark == 2 else GOLD, "%s has %s" % [Kit.FOLK[i][0], "your reward" if mark == 2 else "a quest"])
+		for lid: int in main.loot:
+			if int(main.loot[lid][0]) == 7:
+				_blip(mid, size, here, turn, main.loot[lid][1], 5.0, CORAL, "%s, %d m down" % [Kit.RELICS[int(main.loot[lid][2])], int(-main.loot[lid][1].y)])
 	for id: int in main.pots:
 		_blip(mid, size, here, turn, main.pots[id][0], 3.0, Color(1.0, 0.45, 0.2), "")
 	for b: Dictionary in main.boats:
@@ -943,7 +1006,7 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 func _blip(mid: Vector2, size: float, here: Vector3, turn: float, there: Vector3, r: float, tint: Color, words: String) -> void:
 	var off: Vector2 = Vector2(there.x - here.x, there.z - here.z).rotated(turn)
 	var away: float = off.length()
-	var at: Vector2 = off / 100.0 * size
+	var at: Vector2 = off / (150.0 if main.deep_sea() else 100.0) * size
 	if at.length() > size:
 		at = at.normalized() * size
 	_paint.draw_circle(mid + at, r, tint)
@@ -965,6 +1028,17 @@ func _draw_jobs(view: Vector2) -> void:
 		_text(Vector2(view.x - 310, y + 45), "done" if done else "%d / %d" % [have, need], 15, TEAL if done else SOFT)
 		_text(Vector2(view.x - 72, y + 45), "+%d" % int(job[3]), 16, GOLD)
 		y += 64.0
+	if not main.deep_sea():
+		return
+	for i: int in main.crew.quests:
+		var row: Array = Kit.QUESTS[i]
+		var ready_now: bool = main.voyage.is_done(i)
+		_plate(Rect2(view.x - 326, y, 310, 48), DEEP)
+		_text(Vector2(view.x - 310, y + 19), row[1], 15, GOLD)
+		_text(Vector2(view.x - 310, y + 38), "Go and tell %s" % main.voyage.folk_name(int(row[0])) if ready_now else str(row[10]), 13, TEAL if ready_now else CREAM)
+		if int(row[6]) > 1 and not ready_now:
+			_text(Vector2(view.x - 72, y + 19), "%d / %d" % [int(main.crew.quests[i]), int(row[6])], 14, SOFT)
+		y += 54.0
 
 
 ## Threats that need an answer right now.
@@ -1034,6 +1108,12 @@ func _draw_action(me: Node3D, view: Vector2, mid: Vector2) -> void:
 				pass
 			elif main.playing() and main.bait_near(me.global_position):
 				_text(low, "E  grab the free prize (what could go wrong?)", 24, GOLD, true)
+			elif me.under():
+				var lid: int = main.near_loot(me.global_position)
+				if lid != 0:
+					_text(low, _loot_hint(lid), 24, GOLD, true)
+			elif me.swimming() and main.deep_sea():
+				_text(low, "C  dive      E  climb into a boat      Space hops out", 18, CREAM, true)
 			elif me.swimming():
 				_text(low, "You can't cast while swimming. Space hops out.", 18, CREAM, true)
 			elif _camp_hint(me) != "":
@@ -1060,6 +1140,64 @@ func _draw_ware(me: Node3D, low: Vector2) -> bool:
 	_text(at + Vector2(114, 60), info[1], 16, SOFT)
 	_text(at + Vector2(114, 90), info[2], 19, GOLD if info[4] else CORAL)
 	return true
+
+
+## Air, depth, and what the harpoon is pointing at.
+func _draw_dive(me: Node3D, view: Vector2, mid: Vector2) -> void:
+	if not me.under() or me.fainted:
+		return
+	var air: float = main.vital(me.id, 5)
+	var down: float = -me.global_position.y
+	var most: int = main.voyage.limit()
+	var at: Vector2 = Vector2(mid.x - 170.0, 104.0)
+	_plate(Rect2(at, Vector2(340, 64)), DEEP)
+	var low_air: bool = air < 30.0
+	var blink: bool = fmod(Time.get_ticks_msec() * 0.001, 0.5) < 0.25
+	_text(at + Vector2(16, 24), "Air", 16, CORAL if low_air else SOFT)
+	_paint.draw_rect(Rect2(at + Vector2(56, 12), Vector2(268, 14)), Color(0.16, 0.22, 0.32))
+	_paint.draw_rect(Rect2(at + Vector2(56, 12), Vector2(268.0 * clampf(air / 100.0, 0.0, 1.0), 14)), CORAL if low_air and blink else Color(0.6, 0.95, 1.0))
+	var crushed: bool = down > most + 1.0
+	_text(at + Vector2(16, 52), "%d m" % int(down), 20, CORAL if crushed else CREAM)
+	_text(at + Vector2(90, 51), "Your suit is good to %d m" % most, 14, CORAL if crushed else SOFT)
+	if crushed:
+		_text(Vector2(mid.x, 206), "TOO DEEP! Swim up", 30, CORAL, true)
+	elif air <= 0.0:
+		_text(Vector2(mid.x, 206), "OUT OF AIR! Swim up", 30, CORAL, true)
+	elif low_air:
+		_text(Vector2(mid.x, 206), "Air is low. Head up, or find a bubbling vent", 22, GOLD, true)
+	if me.prey_id == 0:
+		_paint.draw_arc(mid, 14.0, 0.0, TAU, 32, Color(CREAM.r, CREAM.g, CREAM.b, 0.6), 2.0, true)
+		return
+	_paint.draw_arc(mid, 24.0, 0.0, TAU, 40, TEAL if me.spear_t <= 0.0 else SOFT, 3.0, true)
+	_text(mid + Vector2(0, 54), "Shark! Click to scare it off" if me.prey_id == -1 else main.world.reef.name_of(me.prey_id), 20, CORAL if me.prey_id == -1 else CREAM, true)
+
+
+## Somebody's talking to you.
+func _draw_speech(view: Vector2) -> void:
+	var left: float = main.voyage.speech[2]
+	if left <= 0.0:
+		return
+	var shown: float = clampf(left * 3.0, 0.0, 1.0)
+	var lines: PackedStringArray = _wrapped(main.voyage.speech[1], 62)
+	var tall: float = 58.0 + lines.size() * 24.0
+	var at: Vector2 = Vector2(view.x * 0.5 - 300.0, view.y - 188.0 - tall)
+	_plate(Rect2(at, Vector2(600, tall)), Color(DEEP.r, DEEP.g, DEEP.b, 0.94 * shown))
+	_text(at + Vector2(24, 32), main.voyage.speech[0], 20, Color(GOLD.r, GOLD.g, GOLD.b, shown))
+	for i in lines.size():
+		_text(at + Vector2(24, 60 + i * 24), lines[i], 18, Color(CREAM.r, CREAM.g, CREAM.b, shown))
+
+
+func _wrapped(words: String, wide: int) -> PackedStringArray:
+	var lines: PackedStringArray = PackedStringArray()
+	var line: String = ""
+	for word: String in words.split(" "):
+		if line.length() + word.length() + 1 > wide:
+			lines.append(line)
+			line = word
+		else:
+			line = word if line == "" else line + " " + word
+	lines.append(line)
+	return lines
 
 
 func _boss_hint(me: Node3D) -> String:

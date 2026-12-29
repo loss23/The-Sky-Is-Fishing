@@ -5,6 +5,7 @@ const Kit := preload("res://scripts/kit.gd")
 const Angler := preload("res://scripts/angler.gd")
 const Heron := preload("res://scripts/heron.gd")
 const Undertow := preload("res://scripts/undertow.gd")
+const Reef := preload("res://scripts/reef.gd")
 const Piggy := preload("res://scripts/piggy.gd")
 
 const GROUND_Y: float = 0.6
@@ -36,6 +37,10 @@ var angler: Node3D
 var undertow: Node3D
 var heron: Node3D
 var piggy: Node3D
+var reef: Node3D  # everything under the deep sea, or null on the lakes
+var deep: bool = false  # the deep sea has a floor worth visiting
+var brink: float = 124.0  # how far out anyone can go
+var trench: Vector3 = Vector3.ZERO
 var chest_pos: Vector3 = Vector3(0, -99, 0)
 var _map: Dictionary = {}
 var _boats: Array[Node3D] = []
@@ -47,6 +52,7 @@ var _wanted_pic: Sprite3D
 var _wanted_text: Label3D
 var _snow: GPUParticles3D
 var high_quality: bool = true
+var under: bool = false  # the camera is below the surface
 
 var _look: Dictionary = {}
 var _goal: Dictionary = {}
@@ -91,6 +97,12 @@ func _ready() -> void:
 	_map = Kit.MAPS[map_index]
 	for row: Array in _map.isles:
 		isles.append({"name": row[0], "kind": row[1], "pos": Vector3(sin(row[2]) * float(row[3]), 0, cos(row[2]) * float(row[3]))})
+	deep = map_index == Kit.DEEP_MAP
+	if deep:
+		brink = 186.0
+		for isle in isles:
+			if int(isle.kind) == 3:
+				trench = isle.pos
 	_goal = _tinted(LOOKS[0])
 	_look = _goal.duplicate()
 	_build_sky()
@@ -113,6 +125,10 @@ func _ready() -> void:
 	add_child(heron)
 	piggy = Piggy.new()
 	add_child(piggy)
+	if deep:
+		reef = Reef.new()
+		reef.world = self
+		add_child(reef)
 	_apply_look()
 
 
@@ -120,18 +136,30 @@ func _ready() -> void:
 
 func height(x: float, z: float) -> float:
 	var h: float = _home_height(x, z)
+	if deep:
+		h = maxf(h, sea_bed(x, z))
 	for isle in isles:
 		if int(isle.kind) != 3:
 			h = maxf(h, _isle_height(x, z, isle.pos))
 	return h
 
 
+## The open sea floor: a shelf round the islands, a long slope, and one very deep hole.
+func sea_bed(x: float, z: float) -> float:
+	var far: float = Vector2(x, z).length()
+	var hole: float = Vector2(x - trench.x, z - trench.z).length()
+	var down: float = 12.0 + 26.0 * smoothstep(35.0, 130.0, far) + 26.0 * (1.0 - smoothstep(10.0, 30.0, hole))
+	return -down + _noise.get_noise_2d(x * 0.22, z * 0.22) * 2.6 + _noise.get_noise_2d(x * 0.9, z * 0.9) * 0.5
+
+
 func _isle_height(x: float, z: float, mid: Vector3) -> float:
 	var r: float = Vector2(x - mid.x, z - mid.z).length()
-	if r > 30.0:
-		return -7.0
+	if r > (62.0 if deep else 30.0):
+		return -90.0 if deep else -7.0
 	var bumps: float = _noise.get_noise_2d(x, z)
 	r += _noise.get_noise_2d(x * 0.7, z * 0.7 + 40.0) * 1.3 * smoothstep(3.0, 6.0, r)
+	if deep and r > 16.0:
+		return GROUND_Y + 0.1 + bumps * 0.4 - 3.99 - (r - 16.0) * 1.1
 	return maxf(GROUND_Y + 0.1 + bumps * 0.15 - maxf(r - 6.5, 0.0) * 0.42, -6.8)
 
 
@@ -163,6 +191,8 @@ func in_spring(p: Vector3) -> bool:
 
 
 func near_chest(p: Vector3) -> bool:
+	if deep:
+		return false
 	return Vector2(p.x - chest_pos.x, p.z - chest_pos.z).length() < 2.3 and p.y < 20.0
 
 
@@ -185,7 +215,7 @@ func near_shrine(p: Vector3) -> bool:
 
 
 func boat_blocked(at: Vector3, yaw: float, big: float = 1.0, climb: float = -0.45) -> bool:
-	if Vector2(at.x, at.z).length() > 122.0:
+	if Vector2(at.x, at.z).length() > brink - 2.0:
 		return true
 	for corner: Vector3 in [Vector3(0, 0, -2.0), Vector3(0, 0, 1.9), Vector3(-0.8, 0, 0), Vector3(0.8, 0, 0), Vector3(-0.5, 0, -1.3), Vector3(0.5, 0, -1.3)]:
 		var q: Vector3 = at + corner.rotated(Vector3.UP, yaw) * big
@@ -217,6 +247,8 @@ func _home_height(x: float, z: float) -> float:
 	var h: float = GROUND_Y + bumps * 0.16 * smoothstep(3.0, 6.0, r)
 	if r > 12.5:
 		h -= (r - 12.5) * lerpf(0.2, 0.46, smoothstep(12.5, 17.0, r))
+	if deep:
+		return h - maxf(r - 20.0, 0.0) * 0.45
 	return maxf(h, -6.5 + bumps * 0.8)
 
 
@@ -344,11 +376,36 @@ func _apply_look() -> void:
 	_env.volumetric_fog_albedo = haze.lerp(Color.WHITE, 0.4)
 
 
+## Below the surface the light goes blue, then goes.
+func _apply_depth(cam_pos: Vector3) -> void:
+	var down: float = -cam_pos.y
+	var wet: bool = down > 0.05
+	if wet != under:
+		under = wet
+		_water_mat.set_shader_parameter("under", 1.0 if wet else 0.0)
+		_env.fog_sky_affect = 1.0 if wet else 0.15
+		_env.volumetric_fog_enabled = high_quality and not wet
+		_rain.visible = not wet
+		_flies.visible = not wet
+	if not wet:
+		return
+	var k: float = smoothstep(0.0, 1.0, clampf(down / 58.0, 0.0, 1.0))
+	var day_light: float = clampf(float(_look.sun) / 1.4, 0.45, 1.0)
+	var blue: Color = Color(0.1, 0.46, 0.58).lerp(Color(0.012, 0.05, 0.12), k) * day_light
+	_env.fog_light_color = Color(blue.r, blue.g, blue.b)
+	_env.fog_density = lerpf(0.02, 0.034, k)
+	_water_mat.set_shader_parameter("under_tint", Color(blue.r, blue.g, blue.b).lightened(0.25))
+	_sun.light_energy *= exp(-down / 17.0)
+	_env.ambient_light_energy = lerpf(0.95, 0.4, k)
+
+
 func tick(delta: float, cam_pos: Vector3) -> void:
 	_t += delta
 	for key: String in _goal:
 		_look[key] = lerp(_look[key], _goal[key], clampf(delta * 0.8, 0.0, 1.0))
 	_apply_look()
+	if deep:
+		_apply_depth(cam_pos)
 	_sun.rotation_degrees = Vector3(lerpf(_look.high, _look.low, _progress), -35.0, 0.0)
 	_bolt_light.light_energy = maxf(_bolt_light.light_energy - delta * 9.0, 0.0)
 	_rain.global_position = Vector3(cam_pos.x, cam_pos.y + 11.0, cam_pos.z)
@@ -689,7 +746,7 @@ func _noise_map(freq: float, bump: float) -> NoiseTexture2D:
 
 func _build_water() -> void:
 	var plane: PlaneMesh = PlaneMesh.new()
-	plane.size = Vector2(360, 360)
+	plane.size = Vector2(620, 620) if deep else Vector2(360, 360)
 	plane.subdivide_width = 200
 	plane.subdivide_depth = 200
 	_water_mat = ShaderMaterial.new()
@@ -701,10 +758,11 @@ func _build_water() -> void:
 func _build_island() -> void:
 	var radii: Array[float] = []
 	var r: float = 0.05
-	while r < 60.0:
+	while r < (38.0 if deep else 60.0):
 		radii.append(r)
 		r += 0.6 if r < 24.0 else 4.0
-	radii.append(170.0)
+	if not deep:
+		radii.append(170.0)
 	_build_ground(Vector3.ZERO, radii, 120, 11.6, true)
 
 	# The cooler: walk up to it to bank your catch.
@@ -892,6 +950,8 @@ func _build_plants() -> void:
 	var spots: Array = [0.18, 0.68, 2.32, 4.06, 4.24, 4.42, 5.46]
 	for i in spots.size():
 		var at: Vector3 = _polar(spots[i], _rng.randf_range(11.0, 11.5))
+		if deep and _in_store(at):
+			continue
 		var tall: float = _rng.randf_range(0.85, 1.35)
 		_tree(at, tall, i)
 	# Rocks along the waterline.
@@ -1201,6 +1261,9 @@ func _build_deep(mid: Vector3) -> void:
 ## Rocks, icebergs or coral heads out on the lake.
 func _build_rocks() -> void:
 	var color: Color = _map.rock
+	if deep:
+		_build_stacks(color)
+		return
 	for i in 26:
 		var a: float = _rng.randf() * TAU
 		var r: float = _rng.randf_range(42.0, 112.0)
@@ -1218,6 +1281,23 @@ func _build_rocks() -> void:
 				var lump: MeshInstance3D = Kit.add_mat(self, Kit.ball(1.0), Kit.material(color.lightened(k * 0.08), 0.0, 0.95), at + Vector3(sin(k * 2.1 + a) * size * 0.4, 0, cos(k * 2.1 + a) * size * 0.4))
 				lump.scale = Vector3(size * 0.7, size * _rng.randf_range(0.45, 1.0), size * 0.65)
 		_solid(_drum(size * 0.9, 4.0), at)
+
+
+## Out here a rock is the top of something very tall.
+func _build_stacks(color: Color) -> void:
+	for i in 30:
+		var a: float = _rng.randf() * TAU
+		var r: float = _rng.randf_range(46.0, 172.0)
+		var at: Vector3 = Vector3(sin(a) * r, 0, cos(a) * r)
+		if area_at(at) != 0:
+			continue
+		var size: float = _rng.randf_range(1.4, 3.0)
+		var foot: float = height(at.x, at.z) - 1.0
+		var top: float = size * _rng.randf_range(0.6, 1.5)
+		rocks.append(Vector3(at.x, size + 0.4, at.z))
+		var stack: MeshInstance3D = Kit.add_mat(self, Kit.lathe([Vector2(size * 2.3, foot), Vector2(size * 1.7, foot * 0.6), Vector2(size * 1.25, foot * 0.25), Vector2(size, -0.5), Vector2(size * 0.8, top * 0.6), Vector2(size * 0.3, top), Vector2(0.02, top + 0.1)], 11, 0.16), Kit.material(color.lightened(_rng.randf() * 0.1), 0.0, 0.95), at)
+		stack.rotation.y = a * 5.0
+		_solid(_drum(size * 1.2, top - foot), at + Vector3(0, (top + foot) * 0.5, 0))
 
 
 ## Crates at the wreck and berry bushes in the grove: id -> [kind, position].
@@ -1268,6 +1348,19 @@ func set_loot(pieces: Dictionary) -> void:
 				flop.tween_property(drop, "rotation:x", 0.35, 0.16)
 				flop.tween_property(drop, "rotation:x", -0.35, 0.16)
 				flop.tween_interval(0.25)
+			5:
+				# An oyster, open just enough.
+				for lip: float in [-1.0, 1.0]:
+					var shell: MeshInstance3D = Kit.add(node, Kit.lathe([Vector2(0.02, 0), Vector2(0.34, 0.08), Vector2(0.42, 0.2)], 14, 0.12), Color(0.55, 0.5, 0.58), Vector3(0, 0.16 + 0.12 * lip, 0.1))
+					shell.rotation.x = -0.15 if lip < 0.0 else PI - 0.5
+				Kit.no_shadow(Kit.add(node, Kit.ball(0.13), Color(1.0, 0.96, 0.98), Vector3(0, 0.24, -0.08), 1.4))
+			6:
+				Kit.add(node, Kit.box(Vector3(1.1, 0.6, 0.7)), Color(0.42, 0.27, 0.17), Vector3(0, 0.3, 0))
+				Kit.add(node, Kit.tube(0.35, 0.35, 1.1), Color(0.48, 0.31, 0.19), Vector3(0, 0.6, 0)).rotation.z = PI * 0.5
+				for x: float in [-0.42, 0.0, 0.42]:
+					Kit.add(node, Kit.tube(0.37, 0.37, 0.1), Color(1.0, 0.8, 0.3), Vector3(x, 0.6, 0), 0.5).rotation.z = PI * 0.5
+			7:
+				_build_relic(node, int(row[2]))
 			_:
 				# X marks the spot.
 				for turn: float in [-0.78, 0.78]:
@@ -1276,6 +1369,32 @@ func set_loot(pieces: Dictionary) -> void:
 		var halo: MeshInstance3D = Kit.add(node, Kit.ring(0.75, 0.82), Color(1.0, 0.85, 0.4), Vector3(0, 0.08, 0), 1.6)
 		Kit.no_shadow(halo)
 		_loot[lid] = node
+
+
+## The three things people lost down there.
+func _build_relic(node: Node3D, which: int) -> void:
+	var gold: Color = Color(1.0, 0.8, 0.35)
+	match which:
+		0:
+			Kit.add(node, Kit.tube(0.3, 0.3, 0.12), gold, Vector3(0, 0.5, 0), 0.5)
+			Kit.add(node, Kit.tube(0.25, 0.25, 0.14), Color(0.95, 0.95, 0.9), Vector3(0, 0.5, 0), 0.3)
+			Kit.add(node, Kit.box(Vector3(0.05, 0.16, 0.4)), Color(0.9, 0.2, 0.2), Vector3(0, 0.5, 0), 0.8).rotation.y = 0.6
+		1:
+			Kit.add(node, Kit.lathe([Vector2(0.45, 0.0), Vector2(0.34, 0.2), Vector2(0.27, 0.55), Vector2(0.12, 0.75), Vector2(0.02, 0.78)], 20), gold, Vector3(0, 0.3, 0), 0.4)
+			Kit.add(node, Kit.ball(0.1), gold.darkened(0.4), Vector3(0, 0.28, 0))
+		_:
+			var stone: MeshInstance3D = Kit.add(node, Kit.ball(0.32), Color(0.5, 0.62, 0.6), Vector3(0, 0.6, 0), 0.25)
+			stone.scale = Vector3(0.7, 0.8, 1.4)
+			Kit.fin(node, [Vector3(0, 0.6, 0.35), Vector3(0, 0.95, 0.75), Vector3(0, 0.25, 0.75)], Color(0.45, 0.56, 0.55))
+			Kit.add(node, Kit.box(Vector3(0.6, 0.24, 0.6)), Color(0.42, 0.44, 0.46), Vector3(0, 0.12, 0))
+			for side: float in [-1.0, 1.0]:
+				Kit.add(node, Kit.ball(0.06), gold, Vector3(0.18 * side, 0.68, -0.25), 1.5)
+	var shine: OmniLight3D = OmniLight3D.new()
+	shine.light_color = gold
+	shine.light_energy = 2.5
+	shine.omni_range = 9.0
+	node.add_child(shine)
+	shine.position.y = 1.4
 
 
 ## Crab pots: id -> [position, crabs inside].
@@ -1510,12 +1629,44 @@ func _in_store(p: Vector3) -> bool:
 		var mid: Vector3 = Vector3(sin(row[2]) * Kit.STORE_RADIUS, 0, cos(row[2]) * Kit.STORE_RADIUS)
 		if Vector2(p.x - mid.x, p.z - mid.z).length() < 2.9:
 			return true
+	if deep:
+		# Keep the way to the pier clear.
+		var out: Vector3 = _polar(Kit.DIVE_SHOP[2], 1.0)
+		var along: float = p.x * out.x + p.z * out.z
+		return along > 8.6 and absf(p.x * out.z - p.z * out.x) < 3.6
 	return false
 
 
 func _build_stores() -> void:
 	for i in Kit.STORES.size():
 		_build_store(Kit.STORES[i], i)
+	if deep:
+		_build_store(Kit.DIVE_SHOP, Kit.STORES.size())
+		_build_pier()
+
+
+## A platform over the water for the Dive Shop to stand on.
+func _build_pier() -> void:
+	var angle: float = Kit.DIVE_SHOP[2]
+	var mid: Vector3 = _polar(angle, 16.0)
+	_solid(_crate(Vector3(7.0, 0.3, 9.0)), mid + Vector3(0, GROUND_Y - 0.1, 0), angle)
+	rocks.append(Vector3(_polar(angle, 17.0).x, 4.6, _polar(angle, 17.0).z))
+	var pier: Node3D = Node3D.new()
+	add_child(pier)
+	pier.position = mid
+	pier.rotation.y = angle
+	var wood: Color = Color(0.5, 0.36, 0.25)
+	for i in 22:
+		Kit.add(pier, Kit.box(Vector3(7.0, 0.1, 0.37)), wood.lightened(_rng.randf() * 0.14), Vector3(0, GROUND_Y, -4.3 + i * 0.41))
+	for x: float in [-3.3, 3.3]:
+		for z: float in [-1.0, 1.6, 4.2]:
+			Kit.add(pier, Kit.tube(0.16, 0.2, 7.5), wood.darkened(0.35), Vector3(x, -2.0, z))
+	# A diving helmet to say what's sold here.
+	for x: float in [-3.0, 3.0]:
+		Kit.add(pier, Kit.ball(0.42), Color(0.85, 0.6, 0.3), Vector3(x, GROUND_Y + 0.55, -3.6), 0.1)
+		Kit.add(pier, Kit.tube(0.4, 0.48, 0.22), Color(0.75, 0.5, 0.25), Vector3(x, GROUND_Y + 0.15, -3.6))
+		var glass: MeshInstance3D = Kit.add(pier, Kit.tube(0.2, 0.2, 0.1), Color(0.5, 0.85, 0.95), Vector3(x, GROUND_Y + 0.6, -4.0), 0.4)
+		glass.rotation.x = PI * 0.5
 
 
 func _build_store(row: Array, index: int) -> void:
@@ -1523,7 +1674,8 @@ func _build_store(row: Array, index: int) -> void:
 	var awning: Color = row[3]
 	var store: Node3D = Node3D.new()
 	add_child(store)
-	store.position = Vector3(sin(angle) * Kit.STORE_RADIUS, GROUND_Y, cos(angle) * Kit.STORE_RADIUS)
+	var out: float = row[5] if row.size() > 5 else Kit.STORE_RADIUS
+	store.position = Vector3(sin(angle) * out, GROUND_Y, cos(angle) * out)
 	store.rotation.y = angle + PI
 	var wood: Color = Color(0.5, 0.35, 0.24)
 	var wall: Color = awning.lerp(Color(0.95, 0.9, 0.8), 0.55)
@@ -1793,6 +1945,8 @@ func _build_treasure(mid: Vector3) -> void:
 	var flag: MeshInstance3D = Kit.fin(self, [Vector3(0, 0, 0), Vector3(1.5, -0.15, 0.15), Vector3(1.35, -0.95, 0.1), Vector3(0, -0.95, 0)], Color(0.1, 0.1, 0.13))
 	flag.position = pole + Vector3(0, 4.3, 0)
 	Kit.add(self, Kit.ball(0.2), Color(0.98, 0.96, 0.9), pole + Vector3(0.65, 3.88, 0.1)).scale = Vector3(1, 1, 0.45)
+	if deep:
+		return  # that chest belongs to another story
 	var chest: Vector3 = _on_isle(mid, 3.6, 1.6)
 	chest_pos = chest
 	Kit.add(self, Kit.box(Vector3(1.0, 0.5, 0.65)), Color(0.5, 0.3, 0.17), chest + Vector3(0, 0.25, 0))

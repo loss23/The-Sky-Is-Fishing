@@ -44,6 +44,11 @@ var gull: float = 0.0  # seconds until a thief gull reaches us
 var _dodged: bool = false
 var _wave_rest: float = 0.0
 var seated: bool = false
+var diving: bool = false  # swimming freely below the surface
+var prey_id: int = 0  # the fish the harpoon is pointing at, or -1 for the shark
+var spear_t: float = 0.0  # until the harpoon is loaded
+var _bubbles: GPUParticles3D
+var _torch: SpotLight3D
 var driving: bool = false
 var _boat_yaw: float = 0.0
 var fainted: bool = false  # passed out, waiting for a friend
@@ -121,6 +126,7 @@ func teleport(p: Vector3) -> void:
 	_net_pos = p
 	_last_pos = p
 	velocity = Vector3.ZERO
+	diving = false
 
 
 func net_move(p: Vector3, y: float) -> void:
@@ -223,6 +229,10 @@ func _build_look(color: Color) -> void:
 	_name_tag.position.y = 2.4
 	_name_tag.visible = not is_local
 
+	_bubbles = Kit.particles(16, 2.2, Color(0.85, 1.0, 1.0, 0.7), 0.14, Vector3(0.15, 0.1, 0.15), Vector2(0.5, 1.2), Vector3(0, 1.6, 0), 1.0)
+	add_child(_bubbles)
+	_bubbles.position.y = 1.5
+	_bubbles.emitting = false
 	_bobber = Node3D.new()
 	add_child(_bobber)
 	_bobber.top_level = true
@@ -322,6 +332,13 @@ func _build_camera() -> void:
 	cam.fov = 72.0
 	cam.far = 420.0
 	arm.add_child(cam)
+	_torch = SpotLight3D.new()
+	_torch.light_color = Color(0.95, 0.98, 1.0)
+	_torch.light_energy = 5.0
+	_torch.spot_range = 34.0
+	_torch.spot_angle = 34.0
+	_torch.visible = false
+	cam.add_child(_torch)
 	cam.make_current()
 	_marker = Kit.add(self, Kit.ring(0.45, 0.6), Color.WHITE, Vector3.ZERO, 2.5)
 	_marker.top_level = true
@@ -406,6 +423,11 @@ func swimming() -> bool:
 	return global_position.y < -0.35
 
 
+## Properly below the surface, not just bobbing in it.
+func under() -> bool:
+	return global_position.y < -1.6 and main.world.deep
+
+
 func _ride(delta: float, seat: Array) -> void:
 	var index: int = seat[0]
 	if is_local and driving:
@@ -449,6 +471,16 @@ func _move_local(delta: float) -> void:
 	var wish: Vector3 = Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, _yaw)
 	var wet: bool = swimming()
 	var grounded: bool = is_on_floor()
+	if main.world.deep:
+		if wet and not diving and main.controls_on() and not fainted and act == "idle" and Input.is_action_pressed("dive"):
+			diving = true
+			velocity.y = -3.0
+			main.sfx.play("splash", 0.7)
+		if global_position.y < -2.2:
+			diving = true
+		if diving:
+			_swim_down(delta, stick)
+			return
 	if wet:
 		speed = minf(speed, SWIM)
 		velocity.y = lerpf(velocity.y, (-0.95 - global_position.y) * 4.0, clampf(delta * 6.0, 0.0, 1.0))
@@ -461,20 +493,78 @@ func _move_local(delta: float) -> void:
 	velocity.z = lerpf(velocity.z, wish.z * speed, clampf(delta * grip, 0.0, 1.0))
 	move_and_slide()
 	var flat: Vector2 = Vector2(global_position.x, global_position.z)
-	if flat.length() > 124.0:
-		flat = flat.normalized() * 124.0
+	if flat.length() > main.world.brink:
+		flat = flat.normalized() * main.world.brink
 		global_position.x = flat.x
 		global_position.z = flat.y
 	if main.phase == "vault" and flat.length() > 16.6:
 		flat = flat.normalized() * 16.6
 		global_position.x = flat.x
 		global_position.z = flat.y
-	if global_position.y < -12.0:
+	if global_position.y < (-90.0 if main.world.deep else -12.0):
 		teleport(Vector3(4, 2, 4))
 	if act != "idle":
 		_body.rotation.y = lerp_angle(_body.rotation.y, _yaw, clampf(delta * 12.0, 0.0, 1.0))
 	elif wish.length() > 0.1:
 		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-wish.x, -wish.z), clampf(delta * 12.0, 0.0, 1.0))
+
+
+## Swims wherever the camera points. Space goes up and C goes down.
+func _swim_down(delta: float, stick: Vector2) -> void:
+	var speed: float = 4.2 * (1.0 + 0.15 * main.level("fins"))
+	var wish: Vector3 = Vector3.ZERO
+	var sinking: bool = false
+	if fainted:
+		# Limp, and slowly floating home.
+		wish = Vector3(0, 0.4, 0)
+	else:
+		wish = cam.global_transform.basis * Vector3(stick.x, 0, stick.y)
+		if main.controls_on():
+			sinking = Input.is_action_pressed("dive")
+			wish.y += (1.0 if Input.is_action_pressed("jump") else 0.0) - (1.0 if sinking else 0.0)
+			if Input.is_action_pressed("sprint") and main.vital(id, 0) > 20.0:
+				speed *= 1.4
+		wish = wish.limit_length(1.0)
+	velocity = velocity.lerp(wish * speed, clampf(delta * 3.5, 0.0, 1.0))
+	move_and_slide()
+	var flat: Vector2 = Vector2(global_position.x, global_position.z)
+	if flat.length() > main.world.brink:
+		flat = flat.normalized() * main.world.brink
+		global_position.x = flat.x
+		global_position.z = flat.y
+	if global_position.y > -0.8 and not sinking:
+		# Head's out. Back to bobbing.
+		diving = false
+	if Vector2(wish.x, wish.z).length() > 0.1:
+		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-wish.x, -wish.z), clampf(delta * 8.0, 0.0, 1.0))
+
+
+## A click fires the harpoon. The host decides what it hit.
+func _hunt(delta: float, on: bool, fire_now: bool) -> void:
+	act = "idle"
+	aiming_boss = false
+	lock_id = 0
+	spear_t = maxf(spear_t - delta, 0.0)
+	var from: Vector3 = cam.global_position
+	var look: Vector3 = -cam.global_transform.basis.z
+	var far: float = main.voyage.reach()
+	# Measured from the camera, which sits a little way behind.
+	prey_id = main.world.reef.aimed(from, look, far + 5.0)
+	var shark: Node3D = main.world.shark
+	if shark.visible:
+		var to: Vector3 = shark.global_position - from
+		if to.length() < far + 7.0 and look.angle_to(to) < 0.2:
+			prey_id = -1
+	if on and Input.is_action_just_pressed("grab"):
+		main.ask("use", 0)
+	if not on or not fire_now or spear_t > 0.0:
+		return
+	spear_t = main.voyage.SPEAR_REST
+	main.sfx.play("cast", 0.6)
+	if prey_id != 0:
+		main.ask("spear", prey_id)
+	else:
+		main.world.reef.shoot(global_position + Vector3(0, 1.1, 0), from + look * (far + 5.0), false)
 
 
 ## The right stick turns the camera.
@@ -524,6 +614,10 @@ func _fish_local(delta: float, held: bool) -> void:
 		fuse = maxf(fuse - delta, 0.0)
 		if ceili(fuse) != before:
 			main.sfx.play("tick", 1.6 if fuse < 5.0 else 1.0)
+	if under() and not held:
+		_hunt(delta, on, cast_hit)
+		return
+	prey_id = 0
 	if held:
 		act = "idle"
 		if on and Input.is_action_just_pressed("jump"):
@@ -536,7 +630,7 @@ func _fish_local(delta: float, held: bool) -> void:
 		return
 	if on and Input.is_action_just_pressed("grab"):
 		main.ask("use", 0)
-	if on and Input.is_action_just_pressed("cook"):
+	if on and Input.is_action_just_pressed("cook") and not swimming():
 		main.ask("cook", 0)
 	if on and Input.is_action_just_pressed("throw"):
 		if act == "tether":
@@ -730,6 +824,13 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		_arm_r.rotation.x = 1.1
 		if line_mode == LINE_FIGHT or line_mode == LINE_BOSS or line_mode == LINE_FRIEND:
 			lean = 0.22 + sin(time * 9.0) * 0.05
+		if under() and not fainted:
+			# Flat out, legs kicking.
+			lean = -1.25 if pace > 0.6 else -0.5
+			var beat: float = sin(time * (9.0 if pace > 0.6 else 3.5)) * 0.5
+			_leg_l.rotation.x = beat
+			_leg_r.rotation.x = -beat
+			_body.position.y = 0.5
 		if fainted:
 			lean = -1.5
 			_body.position.y = 0.3
@@ -747,7 +848,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 			_arm_l.rotation.z = 0.0
 			_arm_r.rotation.z = 0.0
 	_body.rotation.x = lerpf(_body.rotation.x, lean, ease_in)
-	_rod.visible = not held and not fainted and _emote_t <= 0.0
+	_rod.visible = not held and not fainted and _emote_t <= 0.0 and not under()
 	var bend: float = -0.75 + sin(time * 1.6) * 0.02
 	if is_local and act == "charge":
 		bend = -0.75 + charge * 1.4
@@ -837,6 +938,9 @@ func look_spot() -> Vector3:
 
 func _animate_water(delta: float, pace: float) -> void:
 	var wet: bool = swimming()
+	_bubbles.emitting = under()
+	if _torch != null:
+		_torch.visible = cam.global_position.y < -7.0
 	if wet != _was_wet:
 		_was_wet = wet
 		if wet:
@@ -845,7 +949,7 @@ func _animate_water(delta: float, pace: float) -> void:
 	_ripple_t -= delta
 	if _ripple_t <= 0.0:
 		_ripple_t = 0.45
-		if wet and pace > 0.5:
+		if wet and pace > 0.5 and not under():
 			main.world.ripple(global_position, 1.3)
 		if line_mode == LINE_FIGHT:
 			main.world.splash(_line_pos, randf_range(0.5, 1.0))

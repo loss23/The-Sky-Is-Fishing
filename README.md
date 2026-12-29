@@ -57,7 +57,7 @@ Press **Space**, click, or press any controller button to skip. In co-op a scene
 **Controller:** left stick moves, right stick looks, right trigger casts and reels, left trigger runs, A jumps, X uses, Y throws a line, B cancels, LB cooks, RB drops a pot, Start pauses, Back opens the journal. D-pad: up is Enter, left points something out, right waves, down dances.
 
 ## Trophies, hats and pets
-- 22 trophies, two of them secret. They belong to your computer and stay between runs.
+- 25 trophies, two of them secret. They belong to your computer and stay between runs.
 - The Hats & Pets store by the campfire sells five hats and three pets. Everyone can wear any hat the crew owns.
 - **Duckling:** longer to hook a bite. **Hermit Crab:** finds coins. **Otter:** sometimes brings a second fish.
 
@@ -91,6 +91,37 @@ Beat the Night Heron on day 15 and the story is over, but the game isn't. Day 16
 | Silver Minnow | 250 | The Night Heron | 500 |
 
 Win or lose, you go back to the same day afterwards. Free play saves at every new day, after every boss you call, and when you leave to the menu.
+
+## Deep Sea Adventure
+Beating the Night Heron unlocks a second game on the start screen. Click **Deep Sea Adventure**, then play solo or host as usual. Only the host needs it unlocked. It has its own saves, so your lake run is safe.
+
+It plays like free play: no quotas, no lanterns, and days that roll into each other. You start with 120 coins and Nell's trawler. The ocean is about half again as wide as the lakes, with six islands, a trench and a sea floor you can swim down to.
+
+### Diving
+Get in the water and press **C** (or Ctrl, or LB). You swim wherever you look. **Space** goes up, **C** goes down, **Shift** goes faster, and **click** fires the harpoon.
+
+- **Air:** 30 seconds to start with. It refills at the surface, and in the bubbles over a vent.
+- **Depth:** your suit has a limit. Go past it and the pressure hurts.
+- **Harpoon:** tougher fish take two or three hits. Aim at the shark to scare it off.
+- **Sea floor:** press **E** on oysters and sunken chests for coins.
+- Jellies sting, the shark follows you down, and cold water costs you warmth.
+
+The **Dive Shop** is on the pier past the campfire.
+
+| Gear | Does | First price | Levels |
+|---|---|---|---|
+| Air Tank | 25 more seconds | 60 | 3 |
+| Diving Suit | 14 m, then 28, 44 and 72 | 80 | 3 |
+| Flippers | Swim 15% faster | 50 | 2 |
+| Harpoon Gun | Reaches 4 m farther | 60 | 2 |
+
+### Quests
+Four people have work for you: Nell at the lighthouse, Barnacle Jo on The Long Regret, Moss on Mossback and Dr. Fathom at her station. Press **E** to talk, and again to claim your reward. The whole crew shares quests. The round map shows who has something for you, and where a lost item lies.
+
+There are 12 quests. The last one opens when Jo, Moss and Dr. Fathom have nothing left to ask.
+
+### Fish
+13 new kinds: four for the rod and nine for the harpoon, each at its own depth. They have their own page in the journal (**J**).
 
 ## What to do with a fish
 - **Red cooler:** counts toward the day's quota.
@@ -164,7 +195,11 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - If he wins, he takes one scrap back. He can be broken once per run.
 - To test it quickly, enter the name **Oink** on the start screen. The run begins with all three scraps, and you still have to sail to the chest.
 
+## SPOILER: trying the deep sea early
+Type **Nell** as your name on the start screen and the Deep Sea Adventure button unlocks without beating week 3.
+
 ## Where to change things
+- Deep sea: `DIVE`, `QUESTS`, `FOLK`, `SUIT_DEPTH` and `TANK_AIR` in `scripts/kit.gd`. Rules are in `scripts/voyage.gd`, and the sea floor and everything on it is in `scripts/reef.gd`
 - Hats, pets, trophies and surprises: `HATS`, `PETS`, `TROPHIES` and `EVENTS` in `scripts/kit.gd`
 - Maps, their colours and where the islands sit: `MAPS` in `scripts/kit.gd`
 - Boat handling: `drive` in `scripts/game.gd`

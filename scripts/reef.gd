@@ -1,0 +1,584 @@
+extends Node3D
+## Everything below the deep sea: the floor, the gardens, the wreck, the drowned town, the light at the bottom, and whatever swims.
+
+const Kit := preload("res://scripts/kit.gd")
+const STEP: float = 5.0
+const REACH: float = 200.0
+
+var world: Node3D
+var sites: Dictionary = {}  # ship, bell, town, light, garden, kelp, whale
+var vents: Array[Vector3] = []  # air for anyone who can find one
+var folk: Array[Vector3] = []  # where each character stands
+
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _prey: Dictionary = {}  # id -> [node, fish, home, radius, seed, speed]
+var _people: Array[Node3D] = []
+var _schools: Array[Node3D] = []
+var _young: Array[Node3D] = []  # small angler fish round the First Light
+var _lamp: Node3D
+var _t: float = 0.0
+
+
+func _ready() -> void:
+	_rng.seed = 41
+	sites = {
+		"ship": _floor(0.35, 64.0), "bell": _floor(1.15, 86.0), "town": _floor(2.72, 135.0), "light": _floor(4.1, 140.0),
+		"garden": _floor(5.0, 44.0), "kelp": _floor(2.75, 70.0), "whale": _floor(1.85, 100.0),
+	}
+	_build_floor()
+	_build_gardens()
+	_build_kelp()
+	_build_ship()
+	_build_town()
+	_build_whale()
+	_build_light()
+	_build_vents()
+	_build_schools()
+	_build_folk()
+
+
+func _floor(angle: float, far: float) -> Vector3:
+	var x: float = sin(angle) * far
+	var z: float = cos(angle) * far
+	return Vector3(x, world.height(x, z), z)
+
+
+func _near(mid: Vector3, far: float) -> Vector3:
+	var a: float = _rng.randf() * TAU
+	var r: float = sqrt(_rng.randf()) * far
+	var x: float = mid.x + sin(a) * r
+	var z: float = mid.z + cos(a) * r
+	return Vector3(x, world.height(x, z), z)
+
+
+# ------------------------------------------------------------------ the floor
+
+func _build_floor() -> void:
+	var side: int = int(REACH * 2.0 / STEP) + 1
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sand: Color = Kit.MAPS[Kit.DEEP_MAP].sand
+	var patches: FastNoiseLite = FastNoiseLite.new()
+	patches.seed = 5
+	patches.frequency = 0.03
+	for i in side:
+		for j in side:
+			var x: float = -REACH + j * STEP
+			var z: float = -REACH + i * STEP
+			var h: float = world.height(x, z)
+			# The islands have finer ground of their own. This passes underneath it.
+			if Vector2(x, z).length() < 33.0:
+				h -= 1.6
+			for isle in world.isles:
+				if int(isle.kind) != 3 and Vector2(x - isle.pos.x, z - isle.pos.z).length() < 24.0:
+					h -= 1.6
+			var weed: float = smoothstep(0.0, 0.35, patches.get_noise_2d(x, z))
+			var tint: Color = sand.darkened(0.25).lerp(Color(0.2, 0.34, 0.3), weed * 0.6)
+			tint = tint.lerp(Color(0.13, 0.16, 0.26), clampf((-h - 14.0) / 34.0, 0.0, 0.85))
+			st.set_color(tint)
+			st.add_vertex(Vector3(x, h, z))
+	for i in side - 1:
+		for j in side - 1:
+			var a: int = i * side + j
+			for index: int in [a, a + 1, a + side, a + 1, a + side + 1, a + side]:
+				st.add_index(index)
+	st.generate_normals()
+	var mesh: ArrayMesh = st.commit()
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.95
+	mat.normal_enabled = true
+	mat.normal_texture = world._noise_map(0.05, 5.0)
+	mat.normal_scale = 0.8
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3(0.2, 0.2, 0.2)
+	Kit.no_shadow(Kit.add_mat(self, mesh, mat, Vector3.ZERO))
+	var ground: ConcavePolygonShape3D = mesh.create_trimesh_shape()
+	ground.backface_collision = true
+	_solid(ground, Vector3.ZERO)
+
+
+func _solid(shape: Shape3D, at: Vector3, turn: float = 0.0) -> void:
+	world._solid(shape, at, turn)
+
+
+## Many copies of one shape in one go, each with its own colour.
+func _crowd(mesh: Mesh, mat: Material, spots: Array[Transform3D], tints: Array[Color]) -> void:
+	var many: MultiMesh = MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.use_colors = true
+	many.mesh = mesh
+	many.instance_count = spots.size()
+	for i in spots.size():
+		many.set_instance_transform(i, spots[i])
+		many.set_instance_color(i, tints[i])
+	var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	node.multimesh = many
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+
+
+func _build_gardens() -> void:
+	var mat: StandardMaterial3D = Kit.material(Color.WHITE, 0.0, 0.8)
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var bright: Array[Color] = [Color(1.0, 0.45, 0.5), Color(1.0, 0.7, 0.3), Color(0.8, 0.45, 0.95), Color(0.4, 0.85, 0.75), Color(1.0, 0.6, 0.8), Color(0.95, 0.9, 0.5)]
+	var shapes: Array[Mesh] = [
+		Kit.lathe([Vector2(0.08, 0), Vector2(0.12, 0.5), Vector2(0.55, 1.0), Vector2(0.6, 1.1), Vector2(0.1, 0.85)], 11, 0.25),
+		Kit.lathe([Vector2(0.6, 0), Vector2(0.66, 0.3), Vector2(0.4, 0.62), Vector2(0.02, 0.7)], 13, 0.12),
+		Kit.lathe([Vector2(0.16, 0), Vector2(0.13, 0.9), Vector2(0.18, 1.5), Vector2(0.1, 1.52), Vector2(0.06, 1.1)], 9, 0.1),
+	]
+	for k in shapes.size():
+		var spots: Array[Transform3D] = []
+		var tints: Array[Color] = []
+		for i in 330:
+			var mid: Vector3 = [sites.garden, sites.garden, sites.ship, sites.bell, sites.kelp, world.isles[0].pos, world.isles[3].pos, world.isles[5].pos, Vector3.ZERO][i % 9]
+			var at: Vector3 = _near(mid, 24.0 if i % 9 < 5 else 46.0)
+			if at.y > -3.5 or at.y < -40.0:
+				continue
+			var size: float = _rng.randf_range(0.5, 1.9)
+			var turn: Basis = Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * size)
+			spots.append(Transform3D(turn, at - Vector3(0, 0.12, 0)))
+			tints.append(bright[_rng.randi() % bright.size()].lerp(Color(0.2, 0.3, 0.5), clampf((-at.y - 12.0) / 40.0, 0.0, 0.6)))
+		_crowd(shapes[k], mat, spots, tints)
+	# Boulders, all over.
+	var stones: Array[Transform3D] = []
+	var greys: Array[Color] = []
+	for i in 260:
+		var at: Vector3 = _near(Vector3.ZERO, 178.0)
+		if at.y > -5.0:
+			continue
+		var size: Vector3 = Vector3(_rng.randf_range(0.6, 2.6), _rng.randf_range(0.5, 1.8), _rng.randf_range(0.6, 2.4))
+		stones.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(size), at))
+		greys.append(Color(0.34, 0.37, 0.44).lightened(_rng.randf() * 0.15))
+	_crowd(Kit.lathe([Vector2(0.9, -0.4), Vector2(1.0, 0.1), Vector2(0.7, 0.6), Vector2(0.02, 0.8)], 9, 0.2), mat, stones, greys)
+
+
+func _build_kelp() -> void:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Two crossed ribbons, ten metres tall, with ruffled edges.
+	for turn: float in [0.0, PI * 0.5]:
+		for i in 14:
+			var low: Array = []
+			for k: float in [i / 14.0, (i + 1) / 14.0]:
+				var wide: float = 0.34 * (1.0 - k * 0.7) * (0.75 + 0.35 * sin(k * 40.0))
+				for side: float in [-1.0, 1.0]:
+					low.append(Vector3(wide * side, k * 10.0, sin(k * 9.0) * 0.2).rotated(Vector3.UP, turn))
+			for index: int in [0, 1, 2, 1, 3, 2]:
+				st.add_vertex(low[index])
+	st.generate_normals()
+	var mat: ShaderMaterial = ShaderMaterial.new()
+	mat.shader = preload("res://shaders/kelp.gdshader")
+	var spots: Array[Transform3D] = []
+	var tints: Array[Color] = []
+	for i in 420:
+		var at: Vector3 = _near(sites.kelp if i < 300 else world.isles[6].pos, 21.0 if i < 300 else 44.0)
+		if at.y > -9.0 or at.y < -34.0:
+			continue
+		var tall: float = minf(_rng.randf_range(0.6, 1.5), (-at.y - 1.5) / 10.0)
+		spots.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(1.2, tall, 1.2)), at))
+		tints.append(Color(0.35, 0.5, 0.16).lerp(Color(0.7, 0.55, 0.15), _rng.randf() * 0.6))
+	_crowd(st.commit(), mat, spots, tints)
+
+
+# ------------------------------------------------------------------ places
+
+func _build_ship() -> void:
+	var wood: Color = Color(0.32, 0.25, 0.22)
+	var planks: StandardMaterial3D = Kit.material(wood, 0.0, 0.95)
+	planks.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# The stern lies on its side. The bow went on a little without it.
+	for half in 2:
+		var at: Vector3 = sites.ship if half == 0 else sites.bell
+		var ship: Node3D = Node3D.new()
+		add_child(ship)
+		ship.position = at + Vector3(0, 2.0, 0)
+		ship.rotation = Vector3(0.12, 0.8 + half * 1.4, 0.42 if half == 0 else -0.3)
+		var hull: MeshInstance3D = Kit.add_mat(ship, Kit.lathe([Vector2(0.2, -2.6), Vector2(2.4, -2.0), Vector2(3.4, 0.2), Vector2(3.6, 2.6)], 30), planks, Vector3.ZERO)
+		hull.scale = Vector3(0.9, 1.0, 1.7)
+		for i in 9:
+			if i == 3 or i == 6:
+				continue
+			Kit.add(ship, Kit.box(Vector3(5.6 - absf(i - 4.0) * 0.6, 0.14, 1.0)), wood.lightened(0.08 * float(i % 3)), Vector3(0, 1.4, -4.6 + i * 1.12))
+		Kit.add(ship, Kit.tube(0.16, 0.3, 11.0), wood.darkened(0.2), Vector3(0, 5.5, 0)).rotation.x = 0.5 * (1.0 if half == 0 else -1.0)
+		for i in 6:
+			Kit.add(ship, Kit.tube(0.08, 0.2, 4.0), wood.darkened(0.25), Vector3(3.2 if i % 2 == 0 else -3.2, 1.6, -4.0 + i * 1.6)).rotation.z = 0.2 * (1.0 if i % 2 == 0 else -1.0)
+		_solid(world._crate(Vector3(4.6, 3.4, 8.6)), at + Vector3(0, 1.2, 0), 0.8 + half * 1.4)
+		_glow(at + Vector3(0, 4.0, 0), Color(0.5, 0.9, 1.0), 14.0, 1.4)
+
+
+func _build_town() -> void:
+	var stone: Color = Color(0.5, 0.56, 0.58)
+	var mid: Vector3 = sites.town
+	# A street of arches up to a square with steps.
+	for i in 5:
+		for side: float in [-1.0, 1.0]:
+			var at: Vector3 = mid + Vector3(side * 3.4, 0, 8.0 + i * 5.0)
+			at.y = world.height(at.x, at.z)
+			Kit.add(self, Kit.tube(0.5, 0.62, 5.0), stone.darkened(0.08 * float(i % 3)), at + Vector3(0, 2.3, 0))
+			Kit.add(self, Kit.box(Vector3(1.6, 0.4, 1.6)), stone, at + Vector3(0, 4.9, 0))
+			_solid(world._drum(0.6, 5.0), at + Vector3(0, 2.4, 0))
+		if i != 2:
+			var top: Vector3 = mid + Vector3(0, 0, 8.0 + i * 5.0)
+			top.y = world.height(top.x, top.z)
+			for k in 9:
+				var a: float = PI * (k + 0.5) / 9.0
+				var block: MeshInstance3D = Kit.add(self, Kit.box(Vector3(1.3, 0.8, 1.2)), stone.lightened(0.05 * float(k % 2)), top + Vector3(cos(a) * 3.4, 5.0 + sin(a) * 2.6, 0))
+				block.rotation.z = a - PI * 0.5
+	for i in 4:
+		Kit.add(self, Kit.box(Vector3(13.0 - i * 2.4, 0.5, 13.0 - i * 2.4)), stone.darkened(0.06 * i), mid + Vector3(0, 0.1 + i * 0.5, 0))
+	_solid(world._crate(Vector3(11.0, 1.4, 11.0)), mid + Vector3(0, 0.5, 0))
+	_solid(world._crate(Vector3(5.8, 0.7, 5.8)), mid + Vector3(0, 1.5, 0))
+	# Houses with their roofs gone.
+	for i in 7:
+		var a: float = i * 0.9 + 0.5
+		var at: Vector3 = mid + Vector3(sin(a) * 15.0, 0, cos(a) * 13.0 - 5.0)
+		at.y = world.height(at.x, at.z)
+		var house: Node3D = Node3D.new()
+		add_child(house)
+		house.position = at
+		house.rotation.y = a * 2.0
+		for side: float in [-1.0, 1.0]:
+			Kit.add(house, Kit.box(Vector3(0.4, 3.4 - side * 0.5, 4.4)), stone.darkened(0.12), Vector3(2.2 * side, 1.4, 0))
+		Kit.add(house, Kit.box(Vector3(4.4, 3.0, 0.4)), stone.darkened(0.05), Vector3(0, 1.2, -2.2))
+		Kit.no_shadow(Kit.add(house, Kit.box(Vector3(0.8, 0.9, 0.44)), Color(0.4, 1.0, 0.85), Vector3(0.7, 1.6, -2.2), 1.6))
+	_glow(mid + Vector3(0, 6.0, 0), Color(0.4, 1.0, 0.85), 24.0, 2.0)
+
+
+func _build_whale() -> void:
+	var bone: Color = Color(0.86, 0.86, 0.8)
+	var whale: Node3D = Node3D.new()
+	add_child(whale)
+	whale.position = sites.whale
+	whale.rotation.y = 0.7
+	for i in 17:
+		Kit.add(whale, Kit.ball(0.55 - absf(i - 6.0) * 0.02), bone, Vector3(0, 0.6 + sin(i * 0.2) * 0.6, -9.0 + i * 1.15))
+		if i < 11:
+			for side: float in [-1.0, 1.0]:
+				var tall: float = 3.6 - absf(i - 5.0) * 0.35
+				for k in 4:
+					var a: float = k * 0.45
+					var rib: MeshInstance3D = Kit.add(whale, Kit.tube(0.1, 0.13, tall * 0.42), bone, Vector3(side * (0.5 + sin(a) * tall * 0.62), 0.9 + (1.0 - cos(a)) * tall * 0.5 + k * 0.42, -8.0 + i * 1.15))
+					rib.rotation.z = -side * (1.1 - a * 0.8)
+	var skull: MeshInstance3D = Kit.add(whale, Kit.lathe([Vector2(0.2, -2.4), Vector2(1.0, -0.8), Vector2(1.5, 0.8), Vector2(0.6, 1.7), Vector2(0.02, 1.8)], 18), bone, Vector3(0, 1.0, -12.0))
+	skull.rotation.x = PI * 0.5
+	_glow(sites.whale + Vector3(0, 3.0, 0), Color(0.6, 0.8, 1.0), 16.0, 1.2)
+
+
+## A lighthouse at the bottom of the sea, still lit, with small lights going round it.
+func _build_light() -> void:
+	var at: Vector3 = sites.light
+	var tower: Node3D = Node3D.new()
+	add_child(tower)
+	tower.position = at
+	var pale: Color = Color(0.72, 0.76, 0.78)
+	for i in 7:
+		var r: float = 2.2 - i * 0.17
+		Kit.add(tower, Kit.tube(r - 0.17, r, 1.7), pale if i % 2 == 0 else Color(0.35, 0.5, 0.56), Vector3(0, 0.6 + i * 1.7, 0))
+	Kit.add(tower, Kit.tube(1.5, 1.3, 0.25), Color(0.25, 0.3, 0.34), Vector3(0, 12.0, 0))
+	Kit.no_shadow(Kit.add(tower, Kit.tube(0.8, 0.8, 1.5), Color(1.0, 0.86, 0.5), Vector3(0, 12.9, 0), 5.0))
+	Kit.add(tower, Kit.lathe([Vector2(1.3, 0), Vector2(0.9, 0.5), Vector2(0.15, 1.1), Vector2(0.05, 1.7)]), Color(0.35, 0.5, 0.56), Vector3(0, 13.7, 0))
+	_solid(world._drum(2.1, 12.0), at + Vector3(0, 6.0, 0))
+	_glow(at + Vector3(0, 13.0, 0), Color(1.0, 0.84, 0.5), 46.0, 6.0)
+	_lamp = Node3D.new()
+	tower.add_child(_lamp)
+	_lamp.position.y = 13.0
+	for side: float in [0.0, PI]:
+		var beam: SpotLight3D = SpotLight3D.new()
+		beam.light_color = Color(1.0, 0.88, 0.6)
+		beam.light_energy = 10.0
+		beam.spot_range = 50.0
+		beam.spot_angle = 14.0
+		beam.rotation.y = side
+		_lamp.add_child(beam)
+	for i in 14:
+		var small: Node3D = _make_young()
+		add_child(small)
+		_young.append(small)
+
+
+func _make_young() -> Node3D:
+	var n: Node3D = Node3D.new()
+	var skin: Color = Color(0.3, 0.26, 0.5)
+	Kit.add(n, Kit.ball(0.4), skin, Vector3.ZERO).scale = Vector3(1.0, 0.95, 1.25)
+	var mouth: MeshInstance3D = Kit.add(n, Kit.ball(0.26), Color(0.6, 0.15, 0.2), Vector3(0, -0.12, -0.32), 0.3)
+	mouth.scale = Vector3(1.1, 0.4, 0.7)
+	for side: float in [-1.0, 1.0]:
+		Kit.no_shadow(Kit.add(n, Kit.ball(0.13), Color(1.0, 0.92, 0.55), Vector3(0.2 * side, 0.16, -0.36), 1.6))
+		Kit.add(n, Kit.ball(0.06), Color(0.03, 0.0, 0.06), Vector3(0.2 * side, 0.15, -0.47))
+		Kit.fin(n, [Vector3(0.35 * side, 0, 0), Vector3(0.8 * side, 0.12, 0.2), Vector3(0.4 * side, -0.05, 0.3)], skin.lightened(0.15))
+	Kit.fin(n, [Vector3(0, 0, 0.45), Vector3(0, 0.35, 0.8), Vector3(0, -0.3, 0.8)], skin.lightened(0.15))
+	Kit.add(n, Kit.tube(0.02, 0.03, 0.5), skin, Vector3(0, 0.55, -0.2)).rotation.x = -0.5
+	Kit.no_shadow(Kit.add(n, Kit.ball(0.09), Color(0.45, 1.0, 0.85), Vector3(0, 0.8, -0.34), 6.0))
+	return n
+
+
+func _glow(at: Vector3, tint: Color, far: float, power: float) -> void:
+	var lamp: OmniLight3D = OmniLight3D.new()
+	lamp.light_color = tint
+	lamp.light_energy = power
+	lamp.omni_range = far
+	add_child(lamp)
+	lamp.position = at
+
+
+## Cracks in the sea floor that breathe out. Sit in the bubbles to refill a tank.
+func _build_vents() -> void:
+	var rows: Array = [["garden", 7.0], ["kelp", 9.0], ["ship", 10.0], ["bell", 9.0], ["whale", 8.0], ["town", 12.0], ["town", -14.0], ["light", 8.0], ["light", -9.0]]
+	for row: Array in rows:
+		var at: Vector3 = sites[row[0]] + Vector3(row[1], 0, float(row[1]) * 0.5)
+		at.y = world.height(at.x, at.z)
+		vents.append(at)
+		Kit.add(self, Kit.lathe([Vector2(1.5, -0.3), Vector2(1.1, 0.35), Vector2(0.6, 0.6), Vector2(0.45, 0.3)], 11, 0.2), Color(0.3, 0.3, 0.36), at)
+		Kit.no_shadow(Kit.add(self, Kit.ring(0.45, 0.6), Color(0.6, 1.0, 1.0), at + Vector3(0, 0.55, 0), 2.5))
+		var air: GPUParticles3D = Kit.particles(46, 3.2, Color(0.85, 1.0, 1.0, 0.8), 0.32, Vector3(0.4, 0.05, 0.4), Vector2(1.6, 3.0), Vector3(0, 0.6, 0), 1.2)
+		add_child(air)
+		air.position = at + Vector3(0, 0.6, 0)
+		_glow(at + Vector3(0, 1.8, 0), Color(0.6, 1.0, 1.0), 9.0, 1.6)
+
+
+## Little silver fish that go round together and can't be caught.
+func _build_schools() -> void:
+	var mat: StandardMaterial3D = Kit.material(Color(0.75, 0.88, 1.0), 0.12, 0.3)
+	var mesh: Mesh = Kit.lathe([Vector2(0.01, -0.22), Vector2(0.07, -0.05), Vector2(0.05, 0.12), Vector2(0.01, 0.2), Vector2(0.06, 0.3)], 8)
+	for key: String in ["garden", "ship", "kelp", "whale", "town", "bell"]:
+		var many: MultiMesh = MultiMesh.new()
+		many.transform_format = MultiMesh.TRANSFORM_3D
+		many.mesh = mesh
+		many.instance_count = 70
+		for i in 70:
+			var a: float = _rng.randf() * 1.5
+			var r: float = _rng.randf_range(7.0, 10.5)
+			# Along its own circle, so the whole school turns as one.
+			var ahead: Vector3 = Vector3(cos(a), 0, -sin(a))
+			var turn: Basis = Basis(Vector3.UP.cross(ahead), -ahead, Vector3.UP).orthonormalized()
+			many.set_instance_transform(i, Transform3D(turn, Vector3(sin(a) * r, _rng.randf_range(-1.6, 1.6), cos(a) * r)))
+		var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
+		node.multimesh = many
+		node.material_override = mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+		node.position = sites[key] + Vector3(0, 6.5, 0)
+		_schools.append(node)
+
+
+# ------------------------------------------------------------------ people
+
+func _build_folk() -> void:
+	for i in Kit.FOLK.size():
+		var row: Array = Kit.FOLK[i]
+		if int(row[1]) == 0:
+			folk.append(Vector3(3.1, 0.6, 8.1))
+			continue
+		var mid: Vector3 = world.isles[int(row[1]) - 1].pos
+		var at: Vector3 = world._on_isle(mid, row[2], row[3])
+		folk.append(at)
+		var one: Node3D = _make_person(i)
+		add_child(one)
+		one.position = at
+		one.rotation.y = atan2(mid.x - at.x, mid.z - at.z)
+		_people.append(one)
+		var tag: Label3D = Label3D.new()
+		tag.text = row[0]
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.font_size = 48
+		tag.outline_size = 14
+		tag.pixel_size = 0.006
+		tag.modulate = Color(1.0, 0.92, 0.72)
+		one.add_child(tag)
+		tag.position.y = 2.5
+		_glow(at + Vector3(0, 2.4, 0), Color(1.0, 0.8, 0.5), 7.0, 1.4)
+
+
+func _make_person(which: int) -> Node3D:
+	var n: Node3D = Node3D.new()
+	var dark: Color = Color(0.05, 0.04, 0.07)
+	match which:
+		1:
+			# Barnacle Jo, walrus, former captain.
+			var hide: Color = Color(0.56, 0.44, 0.4)
+			Kit.add(n, Kit.lathe([Vector2(0.62, 0), Vector2(0.75, 0.45), Vector2(0.58, 1.1), Vector2(0.3, 1.45), Vector2(0.02, 1.5)]), Color(0.16, 0.2, 0.36), Vector3.ZERO)
+			Kit.add(n, Kit.ball(0.44), hide, Vector3(0, 1.65, -0.05))
+			for side: float in [-1.0, 1.0]:
+				Kit.add(n, Kit.ball(0.2), hide.lightened(0.25), Vector3(0.14 * side, 1.52, -0.4))
+				Kit.add(n, Kit.tube(0.05, 0.01, 0.42), Color(1.0, 0.97, 0.88), Vector3(0.12 * side, 1.26, -0.5))
+				Kit.add(n, Kit.ball(0.05), dark, Vector3(0.17 * side, 1.78, -0.4))
+				Kit.add(n, Kit.ball(0.17), hide, Vector3(0.7 * side, 0.85, -0.15))
+			Kit.add(n, Kit.ball(0.07), dark, Vector3(0, 1.62, -0.55))
+			var cap: Node3D = Kit.make_hat(2, Color.WHITE)
+			n.add_child(cap)
+			cap.position = Vector3(0, 1.95, 0)
+			cap.scale = Vector3.ONE * 1.3
+		2:
+			# Moss, hermit crab. The shell has been in the family for years.
+			var shell: Color = Color(0.45, 0.6, 0.35)
+			for i in 14:
+				var k: float = i / 13.0
+				Kit.add(n, Kit.ball(0.75 - k * 0.55), shell.lerp(Color(0.8, 0.7, 0.45), float(i % 2) * 0.6), Vector3(sin(k * 9.0) * 0.4 * (1.0 - k), 0.8 + k * 1.3, 0.45 + cos(k * 9.0) * 0.3 * (1.0 - k)))
+			Kit.add(n, Kit.ball(0.4), Color(1.0, 0.5, 0.3), Vector3(0, 0.6, -0.4))
+			for side: float in [-1.0, 1.0]:
+				Kit.add(n, Kit.tube(0.03, 0.04, 0.4), Color(1.0, 0.55, 0.35), Vector3(0.14 * side, 1.05, -0.6))
+				Kit.add(n, Kit.ball(0.1), Color.WHITE, Vector3(0.14 * side, 1.28, -0.62))
+				Kit.add(n, Kit.ball(0.05), dark, Vector3(0.14 * side, 1.28, -0.71))
+				Kit.add(n, Kit.ball(0.22), Color(1.0, 0.45, 0.28), Vector3(0.55 * side, 0.45, -0.75)).scale = Vector3(0.8, 0.8, 1.3)
+				for i in 3:
+					var leg: MeshInstance3D = Kit.add(n, Kit.tube(0.03, 0.06, 0.7), Color(0.95, 0.45, 0.28), Vector3(0.55 * side, 0.28, -0.35 + i * 0.25))
+					leg.rotation.z = 0.8 * side
+		_:
+			# Dr. Fathom, octopus, in a lab coat with too few sleeves.
+			var purple: Color = Color(0.62, 0.36, 0.66)
+			Kit.add(n, Kit.lathe([Vector2(0.55, 0.15), Vector2(0.46, 0.7), Vector2(0.34, 1.15), Vector2(0.02, 1.2)]), Color(0.95, 0.96, 0.98), Vector3.ZERO)
+			var dome: MeshInstance3D = Kit.add(n, Kit.ball(0.5), purple, Vector3(0, 1.75, 0.06))
+			dome.scale = Vector3(1.0, 1.15, 1.0)
+			for side: float in [-1.0, 1.0]:
+				Kit.add(n, Kit.ball(0.14), Color.WHITE, Vector3(0.19 * side, 1.68, -0.4))
+				Kit.add(n, Kit.ball(0.07), dark, Vector3(0.19 * side, 1.68, -0.52))
+				Kit.add(n, Kit.ring(0.14, 0.18), Color(0.9, 0.7, 0.3), Vector3(0.19 * side, 1.68, -0.5)).rotation.x = PI * 0.5
+			for i in 8:
+				var a: float = TAU * i / 8.0
+				for k in 5:
+					Kit.add(n, Kit.ball(0.14 - k * 0.02), purple.lightened(0.04 * k), Vector3(sin(a) * (0.4 + k * 0.17), 0.22 - k * 0.03 + 0.1 * float(k == 4), cos(a) * (0.4 + k * 0.17)))
+			Kit.add(n, Kit.box(Vector3(0.4, 0.5, 0.04)), Color(0.6, 0.42, 0.28), Vector3(0.45, 1.0, -0.5))
+			Kit.add(n, Kit.box(Vector3(0.34, 0.42, 0.05)), Color(1.0, 0.98, 0.9), Vector3(0.45, 1.0, -0.51))
+	return n
+
+
+# ------------------------------------------------------------------ things to harpoon
+
+func set_prey(data: Dictionary) -> void:
+	for id: int in _prey.keys():
+		if not data.has(id):
+			drop_prey(id)
+	for id: int in data:
+		add_prey(id, data[id])
+
+
+func add_prey(id: int, row: Array) -> void:
+	if _prey.has(id):
+		return
+	var node: Node3D = Kit.make_fish(int(row[0]))
+	add_child(node)
+	node.visible = false
+	_prey[id] = [node, row[0], row[1], row[2], row[3], row[4]]
+
+
+func drop_prey(id: int) -> void:
+	if _prey.has(id):
+		_prey[id][0].queue_free()
+		_prey.erase(id)
+
+
+## Everyone works out where a fish is from the same clock, so nothing has to be sent.
+static func swim_spot(row: Array, time: float) -> Vector3:
+	var home: Vector3 = row[1]
+	var r: float = row[2]
+	var a: float = float(row[3]) + time * float(row[4]) / r
+	return home + Vector3(cos(a) * r, sin(a * 1.7 + float(row[3])) * 0.9, sin(a) * r * 0.75)
+
+
+func spot_of(id: int) -> Vector3:
+	return _prey[id][0].position if _prey.has(id) else Vector3.ZERO
+
+
+## The fish nearest the middle of the view, or 0.
+func aimed(from: Vector3, look: Vector3, reach: float) -> int:
+	var best: int = 0
+	var least: float = 99.0
+	for id: int in _prey:
+		var node: Node3D = _prey[id][0]
+		if not node.visible:
+			continue
+		var to: Vector3 = node.position - from
+		var far: float = to.length()
+		# Small or close fish get a more forgiving aim.
+		var angle: float = look.angle_to(to)
+		if far > reach or angle > 0.09 + 0.55 / maxf(far, 1.0):
+			continue
+		if angle < least:
+			least = angle
+			best = id
+	return best
+
+
+func name_of(id: int) -> String:
+	return Kit.FISH[int(_prey[id][1])][0] if _prey.has(id) else ""
+
+
+func flinch(id: int) -> void:
+	if not _prey.has(id):
+		return
+	var node: Node3D = _prey[id][0]
+	var size: Vector3 = Vector3.ONE * float(Kit.FISH[int(_prey[id][1])][5])
+	var tw: Tween = node.create_tween()
+	tw.tween_property(node, "scale", size * 1.35, 0.08)
+	tw.tween_property(node, "scale", size, 0.3)
+
+
+## The harpoon: a line that snaps out and fades.
+func shoot(from: Vector3, to: Vector3, hit: bool) -> void:
+	var span: Vector3 = to - from
+	if span.length() < 0.3:
+		return
+	var mat: StandardMaterial3D = Kit.material(Color(0.9, 1.0, 1.0, 0.9), 1.5)
+	var line: MeshInstance3D = Kit.add_mat(self, Kit.tube(0.018, 0.018, span.length()), mat, (from + to) * 0.5)
+	Kit.no_shadow(line)
+	if absf(span.normalized().y) < 0.999:
+		line.quaternion = Quaternion(Vector3.UP, span.normalized())
+	var tw: Tween = create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.35)
+	tw.tween_callback(line.queue_free)
+	puff(to, 14 if hit else 6)
+
+
+func puff(at: Vector3, amount: int) -> void:
+	var p: GPUParticles3D = Kit.particles(amount, 1.1, Color(0.85, 1.0, 1.0, 0.8), 0.2, Vector3(0.25, 0.25, 0.25), Vector2(0.5, 1.6), Vector3(0, 1.5, 0), 1.0)
+	p.one_shot = true
+	p.explosiveness = 0.9
+	add_child(p)
+	p.position = at
+	p.emitting = true
+	get_tree().create_timer(1.8).timeout.connect(p.queue_free)
+
+
+func tick(delta: float, time: float, eye: Vector3) -> void:
+	_t += delta
+	var wet: bool = eye.y < 0.5
+	for id: int in _prey:
+		var row: Array = _prey[id]
+		var node: Node3D = row[0]
+		var path: Array = [row[1], row[2], row[3], row[4], row[5]]
+		var at: Vector3 = swim_spot(path, time)
+		node.visible = wet and at.distance_to(eye) < 48.0
+		if not node.visible:
+			node.position = at
+			continue
+		var way: Vector3 = swim_spot(path, time + 0.15) - at
+		node.position = at
+		if Vector2(way.x, way.z).length() > 0.0005:
+			node.rotation.y = atan2(-way.x, -way.z)
+		match int(Kit.FISH[int(row[1])][8]):
+			5:
+				# Jellies pulse instead of swimming.
+				var beat: float = 1.0 + sin(_t * 2.6 + id) * 0.12
+				var size: float = Kit.FISH[int(row[1])][5]
+				node.scale = Vector3(size * beat, size * (2.0 - beat), size * beat)
+				node.rotation.y = 0.0
+			6:
+				node.rotation.x = sin(_t * 1.6 + id) * 0.12
+			_:
+				node.rotation.z = sin(_t * 2.2 + id) * 0.08
+	for i in _schools.size():
+		_schools[i].visible = wet
+		_schools[i].rotation.y += delta * 0.22
+	_lamp.rotation.y += delta * 0.45
+	for i in _young.size():
+		var a: float = _t * (0.16 + 0.015 * float(i % 4)) + i * 0.9
+		var r: float = 5.0 + 1.3 * float(i % 5)
+		_young[i].position = sites.light + Vector3(cos(a) * r, 7.5 + float(i % 6) * 1.5 + sin(_t * 0.8 + i) * 0.5, sin(a) * r)
+		_young[i].rotation.y = -a + PI
+	for i in _people.size():
+		_people[i].scale.y = 1.0 + sin(_t * 1.8 + i * 2.0) * 0.015

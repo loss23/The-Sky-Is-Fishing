@@ -11,6 +11,7 @@ var _music: AudioStreamPlayer
 var _motor: AudioStreamPlayer
 var _songs: Dictionary = {}
 var _mood: String = "calm"
+var _wet: bool = false
 var _mix: PackedFloat32Array = PackedFloat32Array()
 
 
@@ -108,6 +109,20 @@ func set_volume(bus: String, amount: float) -> void:
 	if index >= 0:
 		AudioServer.set_bus_mute(index, amount < 0.01)
 		AudioServer.set_bus_volume_db(index, linear_to_db(maxf(amount, 0.01)))
+
+
+## Everything sounds far away with your head under water.
+func set_under(wet: bool) -> void:
+	if wet == _wet:
+		return
+	_wet = wet
+	for bus: String in ["Sounds", "Music"]:
+		var index: int = AudioServer.get_bus_index(bus)
+		if AudioServer.get_bus_effect_count(index) == 0:
+			var muffle: AudioEffectLowPassFilter = AudioEffectLowPassFilter.new()
+			muffle.cutoff_hz = 900.0 if bus == "Music" else 1800.0
+			AudioServer.add_bus_effect(index, muffle)
+		AudioServer.set_bus_effect_enabled(index, 0, wet)
 
 
 func set_mood(mood: String) -> void:

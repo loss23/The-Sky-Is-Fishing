@@ -194,7 +194,7 @@ func _write(scene: String) -> Array[Dictionary]:
 	var beast: Node3D = world.angler
 	var deep: Node3D = world.undertow
 	var bird: Node3D = world.heron.torso()
-	var week: int = main.lap() + 1
+	var week: int = 4 if main.free_play() else main.lap() + 1
 	var paged: bool = main.crew.get("pig_done", false)  # already has the other half of the letter
 	var shots: Array[Dictionary] = []
 	# Places Nell stands, and where a camera looks to see her face.
@@ -377,6 +377,26 @@ func _write(scene: String) -> Array[Dictionary]:
 				_with(by_tower, {"title": Kit.STORY[16][0], "words": "“No quota today,” says Nell. “Or tomorrow. Or ever.”"}),
 				_with(by_dock, {"words": "“If you miss the excitement, ask the lure shop about the locked drawer.”"}),
 				glide,
+			]
+		"voyage":
+			var wreck: Vector3 = world.reef.sites.ship
+			var garden: Vector3 = world.reef.sites.garden
+			shots = [
+				_with(by_dock, {"title": "Deep Sea Adventure", "words": "“The lake has a door,” says Nell. “The Big One held it open for us.”"}),
+				{"t": 5.2, "a": Vector3(62, 17, 72), "b": Vector3(38, 9, 47), "la": Vector3(0, 4, 0), "fov": 60.0, "words": "Past it there's an ocean nobody has fished in thirty years."},
+				{"t": 5.4, "a": garden + Vector3(13, 6, 10), "b": garden + Vector3(8, 4, 7), "la": garden + Vector3(0, 2, 0), "fov": 62.0, "words": "Some of it swims."},
+				{"t": 5.4, "a": wreck + Vector3(14, 8, 12), "b": wreck + Vector3(10, 6, 9), "la": wreck + Vector3(0, 2, 0), "fov": 60.0, "words": "Some of it has been waiting."},
+				_with(by_tower, {"words": "“Take my trawler. And talk to people out there. They don't get many visitors.”"}),
+				_with(glide, {"words": "C dives. Space swims up. Mind your air."}),
+			]
+		"first_light":
+			var deepest: Vector3 = world.reef.sites.light
+			shots = [
+				{"t": 5.6, "a": deepest + Vector3(6, 20, 26), "b": deepest + Vector3(4, 12, 19), "la": deepest + Vector3(0, 7, 0), "fov": 62.0, "title": "The First Light", "words": "At the bottom of the trench there's a lighthouse. It's lit."},
+				{"t": 5.4, "a": deepest + Vector3(12, 9, 11), "b": deepest + Vector3(10, 11, 9), "la": deepest + Vector3(0, 11, 0), "fov": 60.0, "words": "Small green lights are going round it. A dozen or more."},
+				{"t": 5.4, "a": deepest + Vector3(-10, 13, 9), "b": deepest + Vector3(-9, 12, 11), "la": deepest + Vector3(0, 11, 0), "fov": 55.0, "words": "The Big One wasn't only guarding you."},
+				_with(by_dock, {"words": "“Well,” says Nell. “That explains the drawing of the small fish.”"}),
+				{"t": 6.0, "a": Vector3(-42, 12, -40), "b": Vector3(-34, 15, -46), "la": Vector3(0, 5, 0), "beast": Vector3(0, 26, 20), "title": "All of Them Accounted For", "words": "One light above and one below. You can visit either any time.", "cues": [[0.2, "win"]]},
 			]
 		"lost":
 			shots = [

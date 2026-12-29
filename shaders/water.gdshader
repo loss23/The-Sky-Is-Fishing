@@ -8,6 +8,8 @@ uniform vec3 deep : source_color = vec3(0.02, 0.16, 0.24);
 uniform vec3 clear_tint : source_color = vec3(0.55, 0.92, 0.88);
 uniform vec3 foam : source_color = vec3(1.0, 0.98, 0.94);
 uniform float swell = 1.0;
+uniform float under = 0.0;
+uniform vec3 under_tint : source_color = vec3(0.3, 0.7, 0.8);
 varying vec3 world;
 
 float wave(vec2 p, float t) {
@@ -53,4 +55,12 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = mix(0.06, 0.7, froth);
 	SPECULAR = 0.55;
+	if (under > 0.5) {
+		// Looking up: a bright, wobbling ceiling.
+		float shine = pow(clamp(0.5 + (r.x + r.y) * 0.45, 0.0, 1.0), 3.0);
+		ALBEDO = vec3(0.0);
+		EMISSION = under_tint * (0.55 + shine * 1.6);
+		ROUGHNESS = 1.0;
+		SPECULAR = 0.0;
+	}
 }
