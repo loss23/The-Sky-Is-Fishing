@@ -28,6 +28,11 @@ Sound, mouse speed, fullscreen, screen shake and graphics quality are under Sett
 - Fusefish are valuable, but get them in the cooler or sell them within 30 seconds.
 - Sky prizes grow while you hold on. Yellow line: let go. Red line: you're hooked.
 
+## First person
+Press **V** at any time to switch between the usual view and first person, or use **View** under Settings, which also works with a controller. The game remembers your choice on this computer. Each player picks their own view, and everyone else still sees all of you.
+
+You see your own arms, rod, tools, harpoon and the fish in your hand. The camera steps outside while you've passed out, while you dance or wave, and during cutscenes. If the footsteps bother you, turn off **Screen shake**.
+
 ## Your look
 Press **Your look** beside your name on the start screen, or in the pause menu during a run. Drag the model to turn it around.
 
@@ -103,6 +108,7 @@ Press **Space**, click, or press any controller button to skip. In co-op a scene
 |---|---|
 | Q | Uses the tool in your other hand |
 | Z or mouse wheel | Swaps to the next tool |
+| V | Switches between third and first person |
 | T | Points something out to your crew |
 | 1 to 4 | Wave, dance, cheer, sit |
 | B | Throws a boss lure, in free play |
@@ -268,6 +274,7 @@ Type **Nell** as your name on the start screen and the Deep Sea Adventure button
 - Boat handling: `drive` in `scripts/game.gd`
 - Survival: `CHILL` in `scripts/kit.gd`, `HUNGER` and friends at the top of `scripts/game.gd`
 - Bounties and difficulty: `JOBS` and `LEVELS` in `scripts/kit.gd`
+- First person: `_look_out()` in `scripts/player.gd`
 - Cooler: throwing range, the gold ring and what counts as a hit are in `scripts/cooler.gd`
 - Looks: every choice and colour is in `FIELDS` in `scripts/looks.gd`, with the models below it. The screen is `scripts/mirror.gd`
 - Tools: names and prices are in `TOOLS` in `scripts/kit.gd`. Reload times, reach and what they do are in `scripts/tools.gd`

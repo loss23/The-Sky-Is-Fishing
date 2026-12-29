@@ -60,6 +60,11 @@ var line_mode: int = LINE_NONE
 var cam: Camera3D
 var shake: float = 0.0
 var _pivot: Node3D
+var _boom: SpringArm3D
+var _near: float = 0.0  # 0 is behind the player, 1 is looking out of their eyes
+var _inside: bool = false  # first person, with nothing going on that needs the whole body
+var _torso: Node3D
+var _fresh_parts: bool = false
 var _pitch: float = -0.15
 var _yaw: float = 0.0
 var _surge_t: float = 1.0
@@ -219,6 +224,7 @@ func _carry(id_tool: int) -> void:
 		_tool = Kit.make_tool(id_tool)
 		_arm_l.add_child(_tool)
 		_tool.position = Vector3(0, -0.48, 0)
+		_fresh_parts = true
 		_tool.visible = false
 
 
@@ -421,7 +427,9 @@ func dress(look: Array, crew_color: Color) -> void:
 	_worn.clear()
 	_coat = Looks.coat_of(_look, crew_color)
 	_frame = Looks.FRAMES[int(_look[Looks.BUILD])]
-	Looks.add_outfit(_layer(_body), _look, _coat)
+	_torso = _layer(_body)
+	_fresh_parts = true
+	Looks.add_outfit(_torso, _look, _coat)
 	_eyes = Looks.add_face(_layer(_head), _look)
 	var low: Node3D = _layer(_head)
 	_crown = _layer(_head)
@@ -474,15 +482,15 @@ func _build_camera() -> void:
 	_pivot = Node3D.new()
 	add_child(_pivot)
 	_pivot.position.y = 2.2
-	var arm: SpringArm3D = SpringArm3D.new()
-	arm.spring_length = 5.0
-	arm.collision_mask = 1
-	arm.margin = 0.25
-	_pivot.add_child(arm)
+	_boom = SpringArm3D.new()
+	_boom.spring_length = 5.0
+	_boom.collision_mask = 1
+	_boom.margin = 0.25
+	_pivot.add_child(_boom)
 	cam = Camera3D.new()
 	cam.fov = 72.0
 	cam.far = 420.0
-	arm.add_child(cam)
+	_boom.add_child(cam)
 	_torch = SpotLight3D.new()
 	_torch.light_color = Color(0.95, 0.98, 1.0)
 	_torch.light_energy = 5.0
@@ -611,7 +619,7 @@ func _ride(delta: float, seat: Array) -> void:
 		# The camera swings with the boat.
 		_yaw = wrapf(_yaw + turned, -PI, PI)
 		_pivot.rotation = Vector3(_pitch, _yaw, 0)
-		var face: float = _boat_yaw if act == "idle" else _yaw
+		var face: float = _boat_yaw if act == "idle" and not _inside else _yaw
 		_body.rotation.y = lerp_angle(_body.rotation.y, face, clampf(delta * 12.0, 0.0, 1.0))
 	else:
 		_body.rotation.y = lerp_angle(_body.rotation.y, _net_yaw, clampf(delta * 14.0, 0.0, 1.0))
@@ -672,7 +680,7 @@ func _move_local(delta: float) -> void:
 		global_position.z = flat.y
 	if global_position.y < (-400.0 if main.world.deep else -12.0):
 		teleport(Vector3(4, 2, 4))
-	if act != "idle":
+	if act != "idle" or _inside:
 		_body.rotation.y = lerp_angle(_body.rotation.y, _yaw, clampf(delta * 12.0, 0.0, 1.0))
 	elif wish.length() > 0.1:
 		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-wish.x, -wish.z), clampf(delta * 12.0, 0.0, 1.0))
@@ -719,7 +727,9 @@ func _swim_down(delta: float, stick: Vector2) -> void:
 	if global_position.y > -0.8 and not sinking:
 		# Head's out. Back to bobbing.
 		diving = false
-	if Vector2(wish.x, wish.z).length() > 0.1:
+	if _inside:
+		_body.rotation.y = _yaw
+	elif Vector2(wish.x, wish.z).length() > 0.1:
 		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-wish.x, -wish.z), clampf(delta * 8.0, 0.0, 1.0))
 
 
@@ -732,15 +742,16 @@ func _hunt(delta: float, on: bool, fire_now: bool) -> void:
 	var from: Vector3 = cam.global_position
 	var look: Vector3 = -cam.global_transform.basis.z
 	var far: float = main.voyage.reach()
-	# Measured from the camera, which sits a little way behind.
+	# Measured from the camera, which may sit a little way behind.
+	var back: float = from.distance_to(global_position + Vector3(0, 1.2, 0))
 	if main.phase == "dream":
-		prey_id = -2 if main.dream.aimed(from, look, far) else 0
+		prey_id = -2 if main.dream.aimed(from, look, far + maxf(back - 5.0, -2.2)) else 0
 	else:
-		prey_id = main.world.reef.aimed(from, look, far + 5.0)
+		prey_id = main.world.reef.aimed(from, look, far + back)
 	var shark: Node3D = main.world.shark
 	if shark.visible and main.phase == "day":
 		var to: Vector3 = shark.global_position - from
-		if to.length() < far + 7.0 and look.angle_to(to) < 0.2:
+		if to.length() < far + 2.0 + back and look.angle_to(to) < 0.2:
 			prey_id = -1
 	if on and Input.is_action_just_pressed("grab") and main.phase != "dream":
 		main.ask("use", 0)
@@ -921,6 +932,7 @@ func _show_snack(kind: int) -> void:
 		_arm_r.add_child(_snack)
 		_snack.position = Vector3(0, -0.62, 0)
 		_snack.scale *= 0.8
+		_fresh_parts = true
 		_squash = maxf(_squash, 0.08)
 
 
@@ -1277,6 +1289,10 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 				"wake":
 					nod.y = sin(k * 34.0) * 0.5 * (1.0 - k)
 					left = Vector2(2.4, -0.3)
+	if _inside and deep_down:
+		# The body lies flat in the water, but these eyes look straight ahead.
+		left.x -= 1.3
+		right.x = maxf(right.x - 1.3, 1.1)
 	if _emote_t > 0.0:
 		_emote_t -= delta
 		if held or fainted or seated or pace > 1.5 or line_mode != LINE_NONE or swimming():
@@ -1328,7 +1344,12 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 			_prize.rotation.y += delta * 2.6
 			_prize.rotation.z = sin(age * 26.0) * 0.4 * (1.0 - away) * (1.0 - smoothstep(0.8, 2.0, age) * 0.7)
 			var basket: Vector3 = Vector3(0, 1.0, 0.42).rotated(Vector3.UP, _body.rotation.y)
-			_prize.position = (Vector3(0, 2.35 + sin(_prize_t * 4.0) * 0.08, 0)).lerp(basket, away)
+			var shown: Vector3 = Vector3(0, 2.35 + sin(_prize_t * 4.0) * 0.08, 0)
+			if _inside:
+				# Held out where you can see it.
+				shown = _pivot.position + Basis.from_euler(Vector3(_pitch, _yaw, 0)) * Vector3(0, 0.05, -1.7)
+				basket = shown + Vector3(0, -1.2, 0)
+			_prize.position = shown.lerp(basket, away)
 			if _prize_t <= 0.0:
 				_prize.queue_free()
 	_show_snack(int(main.cooler.hands.get(id, -1)))
@@ -1356,10 +1377,74 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		var glass: bool = main.tools.zooming()
 		# Your own head would only be in the way.
 		_body.visible = not glass or cam.fov > 50.0
-		var wide: float = 15.0 if glass else (78.0 if pace > 7.5 else 72.0)
+		var wide: float = 15.0 if glass else (78.0 if pace > 7.5 else 72.0) + 4.0 * _near
 		cam.fov = lerpf(cam.fov, 64.0 if act == "fight" else wide, clampf(delta * (9.0 if glass or cam.fov < 60.0 else 4.0), 0.0, 1.0))
 		main.world.clear = lerpf(main.world.clear, 0.45 if main.tools.up(id, main.tools.LANTERN) else (0.7 if glass else 1.0), clampf(delta * 3.0, 0.0, 1.0))
+		_look_out(delta, pace)
 	_draw_line(time)
+
+
+## Moves the camera between the two views. In first person the arms and whatever they hold
+## follow your eyes, and the rest of the body is put out of sight. Everyone else still sees all of you.
+func _look_out(delta: float, pace: float) -> void:
+	# Fainting and dancing are better seen from outside.
+	var want: bool = bool(main.prefs.first) and not fainted and _emote_t <= 0.0 and main.phase != "won" and main.phase != "lost"
+	_near = move_toward(_near, 1.0 if want else 0.0, delta * 3.5)
+	var k: float = smoothstep(0.0, 1.0, _near)
+	var eye: float = 1.5 * _frame.y
+	if seated and Kit.BOATS[int(main.boats[main.seat_of(id)[0]].type)][6] > 1.1:
+		eye += 0.35  # over the wheelhouse roof
+	_boom.spring_length = lerpf(5.0, 0.0, k)
+	_pivot.position.y = lerpf(2.2, eye, k)
+	var was: bool = _inside
+	_inside = _near > 0.85 and want and main.cut == ""
+	if _inside != was or _fresh_parts:
+		_fresh_parts = false
+		_head.visible = not _inside
+		_torso.visible = not _inside
+		_leg_l.visible = not _inside
+		_leg_r.visible = not _inside
+		_arm_l.visible = true
+		if _snack != null:
+			_snack.position = Vector3(0, -0.62, 0)
+			_snack.basis = Basis.IDENTITY.scaled(Vector3.ONE * 0.8)
+		_shade(not _inside)
+	_bubbles.position.y = 0.8 if _inside else 1.5
+	if not _inside:
+		return
+	if main.prefs.shake:
+		# Footsteps.
+		var stride: float = clampf(pace / 6.0, 0.0, 1.0) if is_on_floor() else 0.0
+		cam.v_offset += absf(sin(_walk_t)) * 0.05 * stride
+		cam.h_offset += sin(_walk_t) * 0.025 * stride
+	var turned: Basis = Basis.from_euler(Vector3(_pitch, _yaw, 0))
+	_body.rotation = Vector3(_pitch, _yaw, 0)
+	# Shoulders come up and forward a little, or your hands would never be in view.
+	_body.position = Vector3(0, eye, 0) - turned * Vector3(0, 1.5 * _frame.y - 0.1, 0.4)
+	# An arm that's only hanging there would block the corner of the screen.
+	_arm_l.visible = absf(wrapf(_arm_l.rotation.x, -PI, PI)) > 0.7
+	if _snack != null:
+		# Lifted clear of the hand, side on, so you can see which fish it is.
+		_snack.position = Vector3(-0.12, -0.6, -0.2)
+		_snack.basis = Basis(Vector3(0, -1, 0), Vector3(0, 0, -1), Vector3(1, 0, 0)).scaled(Vector3.ONE * 0.8)
+	if _tool != null and _tool.visible and (_tool_id == 3 or _tool_id == 6):
+		# Up where you can see them.
+		_arm_l.rotation.x = 1.75
+	if _tool != null and _tool_id == 3:
+		_tool.rotation.x = -_arm_l.rotation.x - _pitch
+	elif _tool != null and _tool_id == 6:
+		_tool.rotation.x = -_arm_l.rotation.x
+
+
+## Two floating arms shouldn't cast a shadow. Remembers what each part did before.
+func _shade(on: bool) -> void:
+	for part: GeometryInstance3D in _body.find_children("*", "GeometryInstance3D", true, false):
+		if not on:
+			if not part.has_meta("shade"):
+				part.set_meta("shade", part.cast_shadow)
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif part.has_meta("shade"):
+			part.cast_shadow = part.get_meta("shade")
 
 
 func emote(kind: int) -> void:

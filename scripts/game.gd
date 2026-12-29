@@ -73,7 +73,7 @@ var boats: Array[Dictionary] = []  # seats, pos, yaw, speed, view, view_yaw
 var loot: Dictionary = {}  # id -> [0 crate / 1 berries, position]
 var map_choice: int = 0
 var difficulty: int = 1  # chosen on the menu; the host's choice counts
-var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true, "scenes": true, "intro": true, "look": []}
+var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true, "scenes": true, "intro": true, "first": false, "look": []}
 var journal: Dictionary = {}  # fish name -> [times caught, heaviest kg]
 
 var _my_name: String = "Angler"
@@ -1026,6 +1026,9 @@ func _command(what: String, value: int = 0) -> void:
 		"next_tool":
 			if controls_on():
 				_next_tool(value)
+		"view":
+			set_pref("first", not bool(prefs.first))
+			hud.toast("First person" if prefs.first else "Third person", 0)
 		"photo":
 			take_photo()
 
@@ -1119,6 +1122,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_command("supply", int(event.keycode) - KEY_5)
 			KEY_T:
 				_command("ping")
+			KEY_V:
+				_command("view")
 			KEY_Z:
 				_command("next_tool", 1)
 			KEY_P:

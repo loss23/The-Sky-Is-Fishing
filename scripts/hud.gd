@@ -14,7 +14,7 @@ const CORAL: Color = Color(1.0, 0.46, 0.36)
 const TEAL: Color = Color(0.34, 0.86, 0.76)
 const GOLD: Color = Color(1.0, 0.79, 0.32)
 
-const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler fills the day's quota (R takes a fish\nout, the wheel picks which, hold click and let go to throw),\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   Q uses your tool, Z or the wheel swaps it\nT points something out   1 to 4 emote   P photo   B boss lure\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot,\nand clicking the right stick uses your tool."
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler fills the day's quota (R takes a fish\nout, the wheel picks which, hold click and let go to throw),\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   Q uses your tool, Z or the wheel swaps it\nT points something out   1 to 4 emote   P photo   B boss lure   V first person\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot,\nand clicking the right stick uses your tool."
 
 var main: Node3D
 var _paint: Control
@@ -439,6 +439,7 @@ func _build_settings() -> void:
 	_slider(col, "Mouse speed", "mouse", 0.3, 2.5)
 	_switch(col, "high", "Graphics: high", "Graphics: low (faster)")
 	_switch(col, "full", "Fullscreen: on", "Fullscreen: off")
+	_switch(col, "first", "View: first person", "View: third person")
 	_switch(col, "shake", "Screen shake: on", "Screen shake: off")
 	_switch(col, "scenes", "Cutscenes: on", "Cutscenes: off")
 	_switch(col, "intro", "Octagon intro: on", "Octagon intro: off")
@@ -473,6 +474,8 @@ func _switch(parent: Node, key: String, yes: String, no: String) -> void:
 		main.set_pref(key, not bool(main.prefs[key]))
 		b.text = yes if main.prefs[key] else no
 	)
+	# V changes the view without coming here.
+	b.visibility_changed.connect(func() -> void: b.text = yes if main.prefs[key] else no)
 
 
 func _build_cabinet() -> void:
