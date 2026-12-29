@@ -123,7 +123,7 @@ const JOBS: Dictionary = {
 	"count": ["Catch %d fish", 10, 25, 1, true],
 	"kinds": ["Catch %d different kinds", 5, 30, 1, false],
 	"bubbles": ["Catch %d from bubbling water", 3, 30, 1, true],
-	"haul": ["Bank %d in one go", 50, 30, 1, false],
+	"haul": ["Throw %d worth of fish in the cooler", 50, 30, 1, true],
 	"greedy": ["Ride a sky prize up to %d", 65, 35, 1, false],
 	"huge": ["Land %d huge fish", 2, 35, 2, true],
 	"prime": ["Catch %d worth 25 or more", 3, 40, 2, true],
@@ -265,7 +265,7 @@ const TROPHIES: Dictionary = {
 	"eaten": ["Bait", "Get eaten by the sky", false],
 	"daring": ["Free Lunch", "Let go of a sky prize worth 80 or more", false],
 	"hero": ["Lifeline", "Rescue a friend in co-op", false],
-	"haul": ["Heavy Bag", "Bank 150 in one go", false],
+	"haul": ["Good Arm", "Throw 150 worth of fish in the cooler in one day", false],
 	"places": ["Cartographer", "Visit all six places on one map", false],
 	"fleet": ["Admiral", "Own four boats from the Boatyard", false],
 	"dressed": ["Looking Sharp", "Wear a bought hat and bring a pet", false],
@@ -904,3 +904,19 @@ static func make_tool(id: int) -> Node3D:
 				claw.rotation.y = TAU * i / 3.0
 				add(claw, tube(0.02, 0.012, 0.2), steel, Vector3(0, -0.04, 0.07)).rotation.x = -0.9
 	return t
+
+
+## Any catch, the right size to hold in one hand. Things without a model use their picture.
+static func hand_model(kind: int) -> Node3D:
+	var holder: Node3D = Node3D.new()
+	if kind < FISH.size():
+		var fish: Node3D = make_fish(kind)
+		fish.scale *= 0.8
+		holder.add_child(fish)
+		return holder
+	var pic: Sprite3D = Sprite3D.new()
+	pic.texture = art(item_art(kind))
+	pic.pixel_size = 0.0045
+	pic.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	holder.add_child(pic)
+	return holder

@@ -21,11 +21,11 @@ Sound, mouse speed, fullscreen, screen shake and graphics quality are under Sett
 | 4 | Red Moon | Blood Snappers, richer sky prizes, falling hooks |
 | 5 | The Big One | Hook the beast itself and drag it down |
 
-- Bank enough fish at the red cooler before time runs out. Unbanked fish are lost at the end of the day.
+- Throw enough fish into the red cooler before time runs out. See **The cooler** below. Fish still in your bag are lost at the end of the day.
 - Miss a quota and a lantern goes out. Three lost lanterns end the run.
 - Coins and everything they buy are shared by the crew.
 - Bubbling water has rarer fish and faster bites.
-- Fusefish are valuable, but bank or sell them within 30 seconds.
+- Fusefish are valuable, but get them in the cooler or sell them within 30 seconds.
 - Sky prizes grow while you hold on. Yellow line: let go. Red line: you're hooked.
 
 ## Your look
@@ -37,6 +37,19 @@ Press **Your look** beside your name on the start screen, or in the pause menu d
 - **Surprise me** picks everything at random. **Start over** goes back to the plain raincoat.
 
 Your look is saved on your computer and goes with you into every run. In co-op everyone sees it, and your coat's colour marks you on the map. A hat from the Hats & Pets store goes on over your own, and tall hair tucks in under any hat.
+
+## The cooler
+Walking up to the cooler doesn't empty your bag any more. You choose each fish and throw it.
+
+1. Press **R** near the cooler to take out your most valuable fish. You can also pick one in the backpack and press **Take it out to throw**.
+2. Turn the **mouse wheel** or press **Z** to change which fish you're holding.
+3. Stand outside the gold ring and face the cooler. Hold **click** to wind up, and let go when the ring turns green.
+4. The next fish is in your hand straight away. **R** or right click puts it back.
+
+- A miss on land flops about until somebody picks it up with **E**. A miss in the water swims off.
+- Tied-on fish stay in your bag. Everything you don't throw is yours to sell, cook or keep.
+- A fish still in the air when time runs out counts.
+- On a controller: LB takes a fish out, right trigger throws, clicking the right stick changes fish and B puts it back.
 
 ## Saving
 The game saves by itself at every market between days, and again whenever you buy something there. **Continue** on the start screen picks up the most recent run. If you quit in the middle of a day, that day starts over from its market.
@@ -165,7 +178,7 @@ There are 12 quests. The last one opens when Jo, Moss and Dr. Fathom have nothin
 13 new kinds: four for the rod and nine for the harpoon, each at its own depth. They have their own page in the journal (**J**).
 
 ## What to do with a fish
-- **Red cooler:** counts toward the day's quota.
+- **Red cooler:** throw it in, and it counts toward the day's quota.
 - **Fish Market:** pays coins. The rate changes daily, and the wanted fish pays double.
 - **Campfire:** press **R** to eat one.
 
@@ -255,6 +268,7 @@ Type **Nell** as your name on the start screen and the Deep Sea Adventure button
 - Boat handling: `drive` in `scripts/game.gd`
 - Survival: `CHILL` in `scripts/kit.gd`, `HUNGER` and friends at the top of `scripts/game.gd`
 - Bounties and difficulty: `JOBS` and `LEVELS` in `scripts/kit.gd`
+- Cooler: throwing range, the gold ring and what counts as a hit are in `scripts/cooler.gd`
 - Looks: every choice and colour is in `FIELDS` in `scripts/looks.gd`, with the models below it. The screen is `scripts/mirror.gd`
 - Tools: names and prices are in `TOOLS` in `scripts/kit.gd`. Reload times, reach and what they do are in `scripts/tools.gd`
 - Fish, upgrades, quotas, rods, lures, boats and stores: tables at the top of `scripts/kit.gd`

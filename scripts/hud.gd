@@ -14,7 +14,7 @@ const CORAL: Color = Color(1.0, 0.46, 0.36)
 const TEAL: Color = Color(0.34, 0.86, 0.76)
 const GOLD: Color = Color(1.0, 0.79, 0.32)
 
-const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   Q uses your tool, Z or the wheel swaps it\nT points something out   1 to 4 emote   P photo   B boss lure\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot,\nand clicking the right stick uses your tool."
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler fills the day's quota (R takes a fish\nout, the wheel picks which, hold click and let go to throw),\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   Q uses your tool, Z or the wheel swaps it\nT points something out   1 to 4 emote   P photo   B boss lure\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot,\nand clicking the right stick uses your tool."
 
 var main: Node3D
 var _paint: Control
@@ -1091,7 +1091,7 @@ func _my_pots(me: Node3D) -> int:
 
 
 func _loot_hint(lid: int) -> String:
-	return ["E  open the crate", "E  eat the berries", "E  dig here", "E  grab the star", "E  grab the fish", "E  open the oyster", "E  open the chest", "E  pick it up"][int(main.loot[lid][0])]
+	return ["E  open the crate", "E  eat the berries", "E  dig here", "E  grab the star", "E  grab the fish", "E  open the oyster", "E  open the chest", "E  pick it up", "E  pick the fish back up"][int(main.loot[lid][0])]
 
 
 ## What E and R would do here, or an empty string.
@@ -1126,6 +1126,8 @@ func _camp_hint(me: Node3D) -> String:
 	if main.near_wood(me.global_position) != 0:
 		return "E  pick up driftwood"
 	var at: Vector3 = me.global_position
+	if not main.near_fire(at) and not main.world.near_brazier(at) and main.near_boat(at) < 0 and main.cooler.in_reach(at) and not main.cooler.choices().is_empty():
+		return "R  take out a fish for the cooler"
 	if not main.near_fire(at) and not main.world.near_brazier(at):
 		return "E  board the boat" if main.near_boat(at) >= 0 else ""
 	var parts: PackedStringArray = PackedStringArray()
@@ -1285,6 +1287,8 @@ func _draw_action(me: Node3D, view: Vector2, mid: Vector2) -> void:
 	match me.act:
 		"charge":
 			_bar(low + Vector2(-120, 0), Vector2(240, 14), me.charge, TEAL if me.can_land else CORAL)
+		"heave":
+			_draw_hand(me, low)
 		"waiting":
 			_text(low, "Wait for it ...   (click to reel in)", 18, CREAM, true)
 		"bite":
@@ -1294,7 +1298,9 @@ func _draw_action(me: Node3D, view: Vector2, mid: Vector2) -> void:
 		"fight":
 			_draw_fight(me, low)
 		"idle":
-			if _draw_ware(me, low):
+			if main.cooler.hand != 0:
+				_draw_hand(me, low)
+			elif _draw_ware(me, low):
 				pass
 			elif main.playing() and main.bait_near(me.global_position):
 				_text(low, "E  grab the free prize (what could go wrong?)", 24, GOLD, true)
@@ -1312,6 +1318,38 @@ func _draw_action(me: Node3D, view: Vector2, mid: Vector2) -> void:
 				_text(low, _camp_hint(me), 24, GOLD, true)
 			elif (main.phase == "boss" or main.phase == "vault") and not me.aiming_boss:
 				_text(low, _boss_hint(me), 20, CREAM, true)
+
+
+## The fish in your hand, with its neighbours in the bag on either side.
+func _draw_hand(me: Node3D, low: Vector2) -> void:
+	var list: Array = main.cooler.choices()
+	var at: int = main.cooler.place(list)
+	if at < 0:
+		return
+	var item: Array = list[at]
+	var top: Vector2 = low + Vector2(-240, -58)
+	_plate(Rect2(top, Vector2(480, 108)), DEEP)
+	for side: int in [-1, 0, 1]:
+		if side != 0 and list.size() < (3 if side < 0 else 2):
+			continue
+		var other: Array = list[posmod(at + side, list.size())]
+		var pic: Texture2D = _art(Kit.item_art(int(other[1])))
+		if pic == null:
+			continue
+		var room: Vector2 = Vector2(120, 78) if side == 0 else Vector2(62, 42)
+		var fit: Vector2 = pic.get_size() * minf(room.x / pic.get_width(), room.y / pic.get_height())
+		_paint.draw_texture_rect(pic, Rect2(top + Vector2(240 + side * 178, 42) - fit * 0.5, fit), false, Color(1, 1, 1, 1.0 if side == 0 else 0.5))
+	_text(top + Vector2(240, 98), "%s   +%d      %d of %d" % [Kit.item_name(int(item[1])), int(item[2]), at + 1, list.size()], 18, GOLD, true)
+	if list.size() > 1:
+		_text(top + Vector2(12, 48), "<", 24, SOFT)
+		_text(top + Vector2(454, 48), ">", 24, SOFT)
+	if me.act == "heave":
+		_bar(top + Vector2(120, -30), Vector2(240, 14), me.charge, TEAL if me.can_land else GOLD)
+		_text(top + Vector2(240, -44), "Let go!" if me.can_land else "Let go when the ring turns green", 20, TEAL if me.can_land else CREAM, true)
+	elif main.cooler.too_close(me.global_position):
+		_text(top + Vector2(240, -16), "Step back behind the gold ring", 20, CORAL, true)
+	else:
+		_text(top + Vector2(240, -16), "Hold RT to throw      Right stick click changes fish      B puts it away" if main.using_pad else "Hold click to throw      Wheel or Z changes fish      R puts it away", 17, CREAM, true)
 
 
 ## The card for whatever is on the counter in front of you.

@@ -136,6 +136,7 @@ func _fish() -> Array[Dictionary]:
 		if item[4]:
 			words += "\nTied on. Nothing can take it"
 		var acts: Array = [
+			["Take it out to throw", "hold", item[0], main.playing() and not item[4], GOLD],
 			["Untie it" if item[4] else "Tie it on (keep)", "keep", item[0], true, GOLD],
 			["Sell it" if market else "Sell it (at the Fish Market)", "sell_one", item[0], market, TEAL],
 		]
@@ -308,7 +309,7 @@ func _show_side(entry: Dictionary) -> void:
 	words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	words.custom_minimum_size.x = 290
 	for act: Array in entry.acts:
-		var b: Button = hud._button(_side, act[0], act[4], main.ask.bind(act[1], act[2]))
+		var b: Button = hud._button(_side, act[0], act[4], main.ask.bind(act[1], act[2]) if act[1] != "hold" else main.take_fish.bind(act[2]))
 		b.custom_minimum_size.y = 34
 		b.add_theme_font_size_override("font_size", 15)
 		b.disabled = not act[3]

@@ -65,6 +65,11 @@ func _physics_process(delta: float) -> void:
 	if me == null or me.cam == null:
 		return
 	var kind: int = held_by(me.id)
+	if main.using_pad and main.cooler.hand != 0:
+		# Controllers have no wheel, so this button turns through the fish instead.
+		kind = 0
+		if main.controls_on() and Input.is_action_just_pressed("tool"):
+			main.cooler.swap(1)
 	var able: bool = kind > 0 and (main.playing() or main.phase == "shop") and not me.fainted and main.bait_held_by(me.id).is_empty()
 	var on: bool = able and main.controls_on()
 	var want: bool = false

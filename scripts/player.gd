@@ -24,7 +24,7 @@ const LINE_BITE: int = 3
 const LINE_FIGHT: int = 4
 const LINE_BOSS: int = 5
 ## Seconds each one-off move takes
-const CLIPS: Dictionary = {"cast": 0.5, "hook": 0.45, "reach": 0.5, "eat": 1.5, "hurt": 0.45, "buy": 0.8, "shot": 0.35, "wake": 0.9, "dig": 1.0, "flare": 0.7}
+const CLIPS: Dictionary = {"cast": 0.5, "hook": 0.45, "reach": 0.5, "eat": 1.5, "hurt": 0.45, "buy": 0.8, "shot": 0.35, "wake": 0.9, "dig": 1.0, "flare": 0.7, "heave": 0.4}
 
 var main: Node3D
 var id: int = 0
@@ -108,6 +108,8 @@ var _head: Node3D  # everything above the collar, so it can look around
 var _crank: Node3D  # the handle on the reel
 var _gun: Node3D
 var _tool: Node3D
+var _snack: Node3D  # the fish in the right hand
+var _snack_kind: int = -1
 var _tool_id: int = 0
 var _tool_t: float = 0.0  # shows the tool a moment longer than its button is held
 var _zip_to: Vector3 = Vector3.ZERO
@@ -810,15 +812,26 @@ func _fish_local(delta: float, held: bool) -> void:
 		if on and Input.is_action_just_pressed("jump"):
 			main.ask("let_go", 0)
 		return
+	if on and Input.is_action_just_pressed("cancel") and act == "idle" and main.cooler.hand != 0:
+		main.cooler.put_away()
+		return
 	if on and Input.is_action_just_pressed("cancel") and act != "idle":
-		if act != "charge":
+		if act != "charge" and act != "heave":
 			main.ask("cancel", 0)
 		act = "idle"
 		return
 	if on and Input.is_action_just_pressed("grab"):
 		main.ask("use", 0)
 	if on and Input.is_action_just_pressed("cook") and not swimming():
-		main.ask("cook", 0)
+		var here: Vector3 = global_position
+		if main.cooler.hand != 0:
+			if act == "heave":
+				act = "idle"
+			main.cooler.put_away()
+		elif main.near_fire(here) or main.world.near_brazier(here) or not main.cooler.in_reach(here):
+			main.ask("cook", 0)
+		else:
+			main.cooler.take_out()
 	if on and Input.is_action_just_pressed("throw"):
 		if act == "tether":
 			main.ask("cancel", 0)
@@ -827,7 +840,10 @@ func _fish_local(delta: float, held: bool) -> void:
 			main.ask("throw", lock_id)
 	match act:
 		"idle":
-			if cast_hit and not swimming() and main.phase != "shop":
+			if cast_hit and main.cooler.hand != 0:
+				act = "heave"
+				charge = 0.0
+			elif cast_hit and not swimming() and main.phase != "shop":
 				if aiming_boss:
 					main.ask("boss", 0)
 				else:
@@ -835,6 +851,8 @@ func _fish_local(delta: float, held: bool) -> void:
 					charge = 0.0
 		"charge":
 			_charge(delta, on, cast_down)
+		"heave":
+			_heave(delta, on, cast_down)
 		"waiting", "bite":
 			if cast_hit:
 				if act == "waiting":
@@ -866,6 +884,44 @@ func _charge(delta: float, on: bool, cast_down: bool) -> void:
 			main.ask_cast(spot)
 		else:
 			main.hud.toast("Aim for open water", 1)
+
+
+## Winding up to throw a fish. The marker turns green when it would land in the cooler.
+func _heave(delta: float, on: bool, cast_down: bool) -> void:
+	if swimming() or not on or main.cooler.hand == 0:
+		act = "idle"
+		return
+	charge = minf(charge + delta * 0.55, 1.0)
+	var spot: Vector3 = global_position + Vector3(0, 0, -1).rotated(Vector3.UP, _yaw) * lerpf(main.cooler.NEAREST, main.cooler.FARTHEST, charge)
+	can_land = main.cooler.goes_in(spot) and not main.cooler.too_close(global_position)
+	_marker.visible = true
+	_marker.global_position = Vector3(spot.x, 1.65 if can_land else main.world.floor_at(Vector3(spot.x, global_position.y, spot.z)) + 0.2, spot.z)
+	var mm: StandardMaterial3D = _marker.material_override
+	mm.albedo_color = Color(0.5, 1.0, 0.7) if can_land else Color(1.0, 0.85, 0.4)
+	mm.emission = mm.albedo_color
+	if cast_down:
+		return
+	act = "idle"
+	if main.cooler.too_close(global_position):
+		main.hud.toast("Step back behind the gold ring", 1)
+		return
+	main.cooler.let_fly(spot)
+
+
+## The fish everyone sees in this player's right hand.
+func _show_snack(kind: int) -> void:
+	if kind == _snack_kind:
+		return
+	_snack_kind = kind
+	if _snack != null:
+		_snack.queue_free()
+		_snack = null
+	if kind >= 0:
+		_snack = Kit.hand_model(kind)
+		_arm_r.add_child(_snack)
+		_snack.position = Vector3(0, -0.62, 0)
+		_snack.scale *= 0.8
+		_squash = maxf(_squash, 0.08)
 
 
 func _fight(delta: float, reeling: bool) -> void:
@@ -1139,6 +1195,14 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 			_body.position.y += absf(sin(_prize_t * 7.0)) * 0.12 * clampf(_prize_t - 0.9, 0.0, 1.0)
 	var lifted: bool = _tool != null and bool(main.tools.raised.get(id, false)) and not held and not fainted
 	_tool_t = maxf(_tool_t - delta, 0.0)
+	var fishy: bool = _snack != null and not held and not fainted and not swimming()
+	if fishy:
+		# Holding it up by the tail, then right back behind the ear.
+		right = Vector2(1.45 + sin(time * 9.0) * 0.05, 0.12)
+		if is_local and act == "heave":
+			right = Vector2(1.6 + charge * 1.7, 0.1)
+			left = Vector2(1.3, -0.1)
+			lean = 0.1 + charge * 0.2
 	if lifted and _prize_t <= 0.0:
 		match _tool_id:
 			1:
@@ -1194,6 +1258,11 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 						right = Vector2(1.1, 0.0)
 						left = Vector2(1.75 + 0.4 * (1.0 - k), -0.1)
 					lean += 0.22 * (1.0 - k)
+				"heave":
+					var fling: float = smoothstep(0.0, 0.4, k)
+					right = Vector2(lerpf(3.0, 0.7, fling), 0.0)
+					left = Vector2(lerpf(1.3, -0.5, fling), 0.0)
+					lean = lerpf(0.2, -0.35, fling) * (1.0 - smoothstep(0.6, 1.0, k))
 				"dig":
 					# Down, and up over the shoulder, twice.
 					var heave: float = sin(k * TAU * 2.0 - PI * 0.5) * 0.5 + 0.5
@@ -1226,6 +1295,10 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	_head.rotation.x = lerpf(_head.rotation.x, nod.x, clampf(delta * 9.0, 0.0, 1.0))
 	_head.rotation.y = lerpf(_head.rotation.y, nod.y, clampf(delta * 9.0, 0.0, 1.0))
 	_rod.visible = not held and not fainted and _emote_t <= 0.0 and not deep_down and not (wet and pace > 0.6) and _prize_t <= 0.0 and not (_tool_t > 0.0 and _tool_id == 2)
+	if fishy:
+		_rod.visible = false
+	if _snack != null:
+		_snack.visible = fishy and _clip != "heave" and _prize_t <= 0.0
 	if _tool != null:
 		# Lanterns hang and screens face you, whatever the arm is doing.
 		_tool.rotation.x = -_arm_l.rotation.x - _body.rotation.x if _tool_id == 3 or _tool_id == 6 else 0.0
@@ -1258,6 +1331,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 			_prize.position = (Vector3(0, 2.35 + sin(_prize_t * 4.0) * 0.08, 0)).lerp(basket, away)
 			if _prize_t <= 0.0:
 				_prize.queue_free()
+	_show_snack(int(main.cooler.hands.get(id, -1)))
 	var stats: Array = main.stats_of(id)
 	if stats.size() > 4:
 		var bag: int = stats[3]

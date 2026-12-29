@@ -55,6 +55,8 @@ var _cheer: Array[float] = []  # seconds of celebrating left for each shopkeeper
 var _greeted: Array[float] = []  # how pleased each one is to see you, 0 to 1
 var _lid: Node3D  # the cooler's
 var _lid_t: float = 0.0
+var hungry: bool = false  # somebody nearby is about to throw something
+var _gape: float = 0.0
 var _boat_yaw: Array[float] = []
 var _boat_tilt: Array[float] = []
 var _boat_rock: Array[float] = []
@@ -507,7 +509,8 @@ func clap_lid() -> void:
 ## The small things that never quite keep still.
 func _sway(delta: float) -> void:
 	_lid_t = maxf(_lid_t - delta * 1.4, 0.0)
-	_lid.rotation.x = 1.0 + sin(_lid_t * PI * 3.0) * 0.75 * _lid_t + sin(_t * 0.8) * 0.015
+	_gape = lerpf(_gape, 0.55 if hungry else 0.0, clampf(delta * 6.0, 0.0, 1.0))
+	_lid.rotation.x = 1.0 + _gape + sin(_lid_t * PI * 3.0) * 0.75 * _lid_t + sin(_t * 0.8) * 0.015
 	var gust: float = _look.wind
 	for i in _fronds.size():
 		_fronds[i].rotation.x = (sin(_t * 1.3 + i * 0.7) * 0.05 + sin(_t * 3.1 + i) * 0.02) * gust
@@ -975,7 +978,7 @@ func _build_island() -> void:
 		radii.append(170.0)
 	_build_ground(Vector3.ZERO, radii, 120, 11.6, true)
 
-	# The cooler: walk up to it to bank your catch.
+	# The cooler. Fish go in from outside the gold ring, by air.
 	var top: float = GROUND_Y
 	Kit.add(self, Kit.box(Vector3(1.9, 0.85, 1.2)), Color(0.85, 0.24, 0.2), Vector3(0, top + 0.45, 0))
 	Kit.add(self, Kit.box(Vector3(1.94, 0.1, 1.24)), Color(1.0, 0.96, 0.88), Vector3(0, top + 0.72, 0))
@@ -1565,6 +1568,18 @@ func set_loot(pieces: Dictionary) -> void:
 				flop.tween_property(drop, "rotation:x", 0.35, 0.16)
 				flop.tween_property(drop, "rotation:x", -0.35, 0.16)
 				flop.tween_interval(0.25)
+			8:
+				# Somebody's aim was off.
+				var lost: Node3D = Kit.hand_model(int(row[2]))
+				node.add_child(lost)
+				lost.position.y = 0.2
+				lost.rotation.z = PI * 0.5
+				var wriggle: Tween = node.create_tween().set_loops()
+				wriggle.tween_property(lost, "position:y", 0.45, 0.12)
+				wriggle.parallel().tween_property(lost, "rotation:x", 0.4, 0.12)
+				wriggle.tween_property(lost, "position:y", 0.2, 0.14)
+				wriggle.parallel().tween_property(lost, "rotation:x", -0.3, 0.14)
+				wriggle.tween_interval(0.5)
 			5:
 				# An oyster, open just enough.
 				for lip: float in [-1.0, 1.0]:

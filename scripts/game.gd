@@ -9,6 +9,7 @@ const Hud := preload("res://scripts/hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Intro := preload("res://scripts/intro.gd")
 const Pack := preload("res://scripts/pack.gd")
+const Cooler := preload("res://scripts/cooler.gd")
 const Looks := preload("res://scripts/looks.gd")
 const Tools := preload("res://scripts/tools.gd")
 const Dream := preload("res://scripts/dream.gd")
@@ -114,6 +115,7 @@ var cut: String = ""  # the scene playing now
 var director: Node3D
 var pack: Node  # what everyone is carrying
 var dream: Node  # nothing to see here
+var cooler: Node  # throwing fish into the big red box
 var tools: Node  # what everyone holds in the other hand
 var voyage: Node  # diving and quests on the deep sea map
 var sky_home: bool = false  # beaten, but back above the clouds
@@ -158,6 +160,10 @@ func _ready() -> void:
 	dream.name = "Dream"
 	dream.main = self
 	add_child(dream)
+	cooler = Cooler.new()
+	cooler.name = "Cooler"
+	cooler.main = self
+	add_child(cooler)
 	tools = Tools.new()
 	tools.name = "Tools"
 	tools.main = self
@@ -1028,6 +1034,10 @@ func _command(what: String, value: int = 0) -> void:
 func _next_tool(way: int) -> void:
 	if crew.is_empty() or not (playing() or phase == "shop"):
 		return
+	if cooler.hand != 0:
+		# With a fish out, the same buttons choose which fish.
+		cooler.swap(way)
+		return
 	var mine: Array = crew.tools.duplicate()
 	if mine.is_empty():
 		hud.toast("No tools yet. The Tool Shed sells them", 0)
@@ -1055,6 +1065,12 @@ func toggle_bag(open: bool) -> void:
 		hud.close_bag()
 		if not paused and phase != "won" and phase != "lost":
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## From the backpack: this one, please.
+func take_fish(item_id: int) -> void:
+	toggle_bag(false)
+	cooler.take_out(item_id)
 
 
 ## Saves a picture without the display in the way.
@@ -1130,7 +1146,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and not paused and not hud.bag_open():
 		if controls_on() and (event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN):
 			# Without any tools the wheel keeps quiet.
-			if not crew.tools.is_empty():
+			if not crew.tools.is_empty() or cooler.hand != 0:
 				_command("next_tool", 1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
 			return
 		if (playing() or phase == "lobby" or phase == "shop" or phase == "vault" or phase == "dream") and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -1282,6 +1298,10 @@ func _process(delta: float) -> void:
 		node.get_child(0).rotation.y += delta * 1.5
 		focus = node.position
 	_steer_angler(focus)
+	world.hungry = false
+	for pid: int in players:
+		if int(cooler.hands.get(pid, -1)) >= 0 and cooler.in_reach(players[pid].global_position):
+			world.hungry = true
 	if not frozen():
 		_float_boats(delta)
 		_watch_area()
@@ -1398,6 +1418,7 @@ func _physics_process(delta: float) -> void:
 	if phase == "dream":
 		dream.srv_tick(delta)
 	if playing():
+		cooler.srv_tick()
 		_srv_baits(delta)
 		_srv_marks(delta)
 		_srv_hotspot(delta)
@@ -1609,6 +1630,7 @@ func _srv_begin_day() -> void:
 
 
 func _srv_clear_lake(keep_bags: bool = false) -> void:
+	cooler.srv_clear()
 	_baits.clear()
 	_marks.clear()
 	_srv_end_event()
@@ -1634,6 +1656,8 @@ func _boss_size(which: int) -> int:
 
 
 func _srv_finish_day() -> void:
+	# A fish in the air when the horn goes still counts.
+	cooler.srv_tick(true)
 	if free_play():
 		if phase == "boss":
 			_srv_end_call(int(crew.boss) <= 0)
@@ -2386,6 +2410,9 @@ func _srv_take(pid: int, lid: int) -> void:
 	_gesture.rpc(pid, "eat" if kind == 1 else "reach")
 	_srv_find_scrap(kind)
 	_set_loot.rpc(loot)
+	if kind == cooler.DROPPED:
+		cooler.srv_pick_up(pid, piece)
+		return
 	if kind >= 5:
 		voyage.srv_found(pid, piece)
 		return
@@ -2741,9 +2768,6 @@ func _srv_fishing() -> void:
 		elif p.fs == "idle" and p.line_off > 0.0 and _clock >= p.line_off:
 			p.line_off = 0.0
 			_set_line.rpc(pid, Player.LINE_NONE, Vector3.ZERO, 0)
-		var at: Vector3 = players[pid].global_position
-		if p.loose > 0 and playing() and p.down <= 0.0 and _held_bait(pid) == 0 and Vector2(at.x, at.z).length() < World.COOLER_RADIUS and at.y < 3.0:
-			_srv_bank(pid)
 		if p.fuse > 0.0 and _clock >= p.fuse:
 			p.fuse = 0.0
 			# The fish goes with its own bang, and takes half of everything loose.
@@ -2757,19 +2781,19 @@ func _srv_fishing() -> void:
 			_boom.rpc(pid, lost)
 
 
-func _srv_bank(pid: int) -> void:
-	var p: Dictionary = _srv[pid]
-	var amount: int = pack.srv_empty(pid)
+## One fish is in the cooler. Whoever threw it may have left since.
+func _srv_bank(pid: int, amount: int, kind: int) -> void:
 	var before: int = crew.banked
-	p.score += amount
-	_srv_job("haul", amount, true)
+	if _srv.has(pid):
+		_srv[pid].score += amount
+	_srv_job("haul", amount)
 	crew.banked = before + amount
 	if free_play():
 		# With no quota to fill, the cooler just pays.
 		crew.wallet = int(crew.wallet) + amount
 		_crew_dirty = true
 	_dirty = true
-	_banked.rpc(pid, amount)
+	_banked.rpc(pid, amount, kind)
 	if phase == "day" and before < int(crew.quota) and before + amount >= int(crew.quota):
 		_quota_met.rpc()
 
@@ -3380,6 +3404,7 @@ func _register(player_name: String, look: Array) -> void:
 		_event.rpc_id(pid, _event_kind, _event_left, _event_value)
 	voyage.srv_welcome(pid)
 	tools.srv_welcome(pid)
+	cooler.srv_welcome(pid)
 	_launch.rpc_id(pid, _fleet_now())
 	_toast.rpc("%s joined the crew" % clean, 0)
 
@@ -3530,8 +3555,9 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 		"day":
 			sfx.play("horn")
 			if int(crew.day) == 1 and seconds > DAY_TIME - 1.0:
-				hud.toast("Eat, keep warm and feed the fire. R cooks a fish beside it", 0)
+				hud.toast("Throw fish in the red cooler to fill the quota. Press R near it to take one out", 0)
 			if seconds > DAY_TIME - 1.0:
+				cooler.new_day()
 				hud.announce_day(int(crew.day))
 		"boss":
 			sfx.play("roar")
@@ -3591,6 +3617,7 @@ func _sky_today() -> int:
 
 @rpc("authority", "call_local", "reliable")
 func _new_day(day: int) -> void:
+	cooler.new_day()
 	crew.day = day
 	time_left = DAY_TIME
 	world.set_look(_sky_today())
@@ -3916,7 +3943,7 @@ func _caught(pid: int, fish: int, worth: int, big: float) -> void:
 		hud.toast("%s%s, %.1f kg   +%d in your bag%s" % [size_word, row[0], kg, worth, "   NEW!" if fresh else ""], 2)
 		hud.show_catch(fish, "%s%s" % [size_word, row[0]], "%.1f kg     +%d" % [kg, worth])
 		if fish == Kit.FUSEFISH:
-			hud.toast("It's fizzing! Bank it or sell it in 30 seconds or it blows", 1)
+			hud.toast("It's fizzing! Get it in the cooler or sell it in 30 seconds or it blows", 1)
 	elif fish >= 8:
 		hud.toast("%s landed %s!" % [who(pid), row[0]], 0)
 
@@ -3942,16 +3969,8 @@ func _zapped(pid: int, lost: int, type: int) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _banked(pid: int, amount: int) -> void:
-	_gesture(pid, "reach")
-	world.clap_lid()
-	if is_me(pid):
-		sfx.play("bank")
-		hud.toast(("The cooler pays %d coins" if free_play() else "Banked %d") % amount, 2)
-		if amount >= 150:
-			trophy("haul")
-	else:
-		hud.toast("%s banked %d" % [who(pid), amount], 0)
+func _banked(pid: int, amount: int, kind: int) -> void:
+	cooler.fed(pid, amount, kind)
 
 
 @rpc("authority", "call_local", "reliable")
