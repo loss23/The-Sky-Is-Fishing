@@ -33,11 +33,24 @@ The game saves by itself at every market between days, and again whenever you bu
 
 There is one solo save and one co-op save, and a new run replaces the old one at its first market. In co-op the host keeps the save. Friends who rejoin with the same name get their rod, hat, pet and bag back. Losing your last lantern deletes the save.
 
+## Backpack
+Press **I** or **Tab** (left stick click on a controller) to open it. The day carries on while you look.
+
+- **Fish:** every catch has its own slot. You can sell, cook, let go or hand over any one of them. There are 16 slots, and the Outfitter's Bigger Basket adds 8 at a time, twice.
+- **Tie it on:** keep up to three fish. They don't get sold or banked, and gulls, sharks and lightning can't take them. They still spoil at the end of a day on the lake, and passing out loses everything.
+- **Full bag:** a better fish pushes out your cheapest loose one. Otherwise the new one goes back.
+- **Gear:** swap rods, lures, hats and pets anywhere, without going back to the store.
+- **Supplies:** carry up to five each of Hot Chowder (**5**), Grilled Fish (**6**) and First Aid Kits (**7**). The keys work without opening the backpack. The Outfitter sells chowder and first aid. Grill fish yourself by any fire.
+- In co-op, stand near a friend to give them a fish.
+
 ## Crab pots
 Buy pots at the Outfitter, up to four each. Press **G** near water to drop one, and **E** beside it to take the crabs. They fill slowly, up to five crabs, and faster in deep water. The round map shows them in orange, and they come back to you at the end of the day.
 
 ## Surprises
 Once or twice a day something happens: a feeding frenzy, a golden hour, a star shower, raining fish or a weigh-in with a prize.
+
+## Octagon intro
+Plays when the game starts, for about 14 seconds. Any key skips it, and Settings turns it off.
 
 ## Cutscenes
 The story is told in short scenes: one at the start of every day for all three weeks, plus each boss's fall, the secret level and losing. It starts with a letter from Nell Marrow, the lighthouse keeper who vanished thirty years ago, and ends after day 15. The clock waits while scenes play. In free play only the bosses you call have scenes.
@@ -140,7 +153,7 @@ Six stores with shopkeepers stand around the home island. Walk up to something o
 | Rod Shop | Four rods, plus line and reel upgrades |
 | Boatyard | Five boats and a motor upgrade |
 | Hats & Pets | Five hats and three pets |
-| Outfitter | Coat, boots, knife, lunch box, fire pit, hot chowder, firewood and crab pots |
+| Outfitter | Coat, boots, knife, lunch box, fire pit, bigger basket, hot chowder, first aid, firewood and crab pots |
 
 ## Boats
 Press **E** beside a boat to board. The first person aboard drives with **WASD**. Everyone aboard can fish, but the driver can't steer while fishing. **E** hops out, and Space ducks a gull.
@@ -210,6 +223,8 @@ Type **Nell** as your name on the start screen and the Deep Sea Adventure button
 - The story: `STORY` in `scripts/kit.gd` for the journal, and `scripts/cast.gd` for Nell and the props
 - Boss lures and free-play weather: `CALLS` and `FREE_DAYS` in `scripts/kit.gd`. Boss toughness: `_boss_size` in `scripts/game.gd`
 - Animations: `_animate` and `CLIPS` in `scripts/player.gd` for anglers, `_tend`, `_sway` and `_scuttle` in `scripts/world.gd` for shopkeepers, the cooler and crabs
+- Octagon intro: timing is in `CUTS` at the top of `scripts/intro.gd`
+- Backpack: rules in `scripts/pack.gd`, the screen in `scripts/backpack.gd`
 - Cutscenes: camera moves, captions and timing are all in `_write` in `scripts/cutscene.gd`
 - Reeling difficulty: `_fight` in `scripts/player.gd`
 - Colours and weather for each day: `LOOKS` in `scripts/world.gd`

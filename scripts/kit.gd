@@ -2,6 +2,10 @@ extends RefCounted
 ## Mesh and particle helpers, plus the game's tables: fish, upgrades and days.
 
 const BOSS_FISH: int = 99
+## Things in a bag that aren't in the fish table
+const CRAB: int = 100
+const PRIZE: int = 101
+const LEFTOVERS: int = 102
 const FUSEFISH: int = 9
 ## The deep sea is the last map. Fish from this number on only live there.
 const DEEP_MAP: int = 3
@@ -107,6 +111,7 @@ const UPGRADES: Dictionary = {
 	"lunch": ["Lunch Box", "Get hungry 20% slower", 40, 2],
 	"motor": ["Outboard Motor", "Boats go 20% faster", 45, 2],
 	"pit": ["Stone Fire Pit", "The fire burns 25% slower", 35, 2],
+	"basket": ["Bigger Basket", "Carry 8 more fish", 45, 2],
 	"tank": ["Air Tank", "25 more seconds underwater", 60, 3],
 	"suit": ["Diving Suit", "Dive much deeper without getting crushed", 80, 3],
 	"fins": ["Flippers", "Swim 15% faster underwater", 50, 2],
@@ -210,7 +215,7 @@ const BOATS: Array = [
 const STORES: Array = [
 	["FISH MARKET", "food", 1.07, Color(0.25, 0.62, 0.75), [["sell", ""]]],
 	["LURES & BAIT", "up_lure", 1.98, Color(0.3, 0.72, 0.55), [["lure", 1], ["lure", 2], ["lure", 3], ["lure", 4], ["lure", 5], ["call", 1], ["call", 2], ["call", 3]]],
-	["OUTFITTER", "up_coat", 2.74, Color(0.92, 0.7, 0.28), [["up", "coat"], ["up", "boots"], ["up", "knife"], ["up", "lunch"], ["up", "pit"], ["meal", ""], ["logs", ""], ["pot", ""]]],
+	["OUTFITTER", "up_coat", 2.74, Color(0.92, 0.7, 0.28), [["up", "coat"], ["up", "boots"], ["up", "knife"], ["up", "lunch"], ["up", "pit"], ["up", "basket"], ["meal", ""], ["kit", ""], ["logs", ""], ["pot", ""]]],
 	["ROD SHOP", "up_rod", 5.12, Color(0.85, 0.36, 0.32), [["rod", 1], ["rod", 2], ["rod", 3], ["rod", 4], ["up", "line"], ["up", "reel"]]],
 	["BOATYARD", "store_boat", 5.88, Color(0.42, 0.45, 0.8), [["boat", 1], ["boat", 2], ["boat", 3], ["boat", 4], ["boat", 5], ["up", "motor"]]],
 	["HATS & PETS", "hat_1", 3.6, Color(0.68, 0.42, 0.72), [["hat", 1], ["hat", 2], ["hat", 3], ["hat", 4], ["hat", 5], ["pet", 1], ["pet", 2], ["pet", 3]]],
@@ -277,6 +282,7 @@ const STORE_RADIUS: float = 10.0
 const MEAL_PRICE: int = 15
 const LOGS_PRICE: int = 12
 const POT_PRICE: int = 30
+const KIT_PRICE: int = 25
 
 ## name, hint, quota for one player
 const DAYS: Array = [
@@ -365,6 +371,18 @@ const NELL_SAYS: Array[String] = [
 	"Red moon. Just the one, thankfully.",
 ]
 const NELL_DEEP: Array[String] = ["Calm out. Good day for a long swim.", "Fog on top, clear underneath.", "It's only wet up here. It's always wet down there.", "Red moon. The deep ones come up for a look."]
+
+
+static func item_name(kind: int) -> String:
+	if kind < FISH.size():
+		return FISH[kind][0]
+	return {CRAB: "Blue Crab", PRIZE: "Sky Prize"}.get(kind, "Mixed Catch")
+
+
+static func item_art(kind: int) -> String:
+	if kind < FISH.size():
+		return "fish_%d" % kind
+	return {CRAB: "crab", PRIZE: "prize"}.get(kind, "up_basket")
 
 
 static func material(color: Color, glow: float = 0.0, rough: float = 0.75) -> StandardMaterial3D:

@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const Kit := preload("res://scripts/kit.gd")
 const Player := preload("res://scripts/player.gd")
+const Backpack := preload("res://scripts/backpack.gd")
 
 const INK: Color = Color(0.05, 0.09, 0.16, 0.86)
 const DEEP: Color = Color(0.09, 0.15, 0.25, 0.95)
@@ -12,7 +13,7 @@ const CORAL: Color = Color(1.0, 0.46, 0.36)
 const TEAL: Color = Color(0.34, 0.86, 0.76)
 const GOLD: Color = Color(1.0, 0.79, 0.32)
 
-const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   T points something out   1 to 4 emote   P photo   B boss lure\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot."
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler counts toward the day's quota,\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE also buys at the stores and boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   T points something out   1 to 4 emote   P photo   B boss lure\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot."
 
 var main: Node3D
 var _paint: Control
@@ -30,6 +31,7 @@ var _pause: Control
 var _end: Control
 var _log: Control
 var _log_title: Label
+var _backpack: Node
 var _log_tip: Label
 var _log_story: GridContainer
 var _log_page: int = 0  # 0 lake fish, 1 deep-sea fish, 2 the story
@@ -81,6 +83,11 @@ func _ready() -> void:
 	_build_help()
 	_build_settings()
 	_build_cabinet()
+	_backpack = Backpack.new()
+	_backpack.hud = self
+	_backpack.main = main
+	add_child(_backpack)
+	_backpack.build()
 	show_menu("")
 
 
@@ -160,6 +167,11 @@ func announce_day(day: int) -> void:
 	_banner_age = 0.0
 
 
+func replay_menu() -> void:
+	_menu.visible = false
+	_menu.visible = true
+
+
 func show_menu(message: String) -> void:
 	_menu.visible = true
 	_pause.visible = false
@@ -168,10 +180,23 @@ func show_menu(message: String) -> void:
 	_help.visible = false
 	_settings.visible = false
 	_cabinet.visible = false
+	close_bag()
 	_note.text = message
 	_note.visible = message != ""
 	_toasts.clear()
 	_shown_coins = -1.0
+
+
+func bag_open() -> bool:
+	return _backpack != null and _backpack.is_open()
+
+
+func open_bag() -> void:
+	_backpack.open()
+
+
+func close_bag() -> void:
+	_backpack.close()
 
 
 func show_pause(on: bool) -> void:
@@ -182,6 +207,7 @@ func show_pause(on: bool) -> void:
 
 
 func enter_phase(phase: String) -> void:
+	close_bag()
 	_menu.visible = false
 	_pause.visible = false
 	_settings.visible = false
@@ -403,6 +429,7 @@ func _build_settings() -> void:
 	_switch(col, "full", "Fullscreen: on", "Fullscreen: off")
 	_switch(col, "shake", "Screen shake: on", "Screen shake: off")
 	_switch(col, "scenes", "Cutscenes: on", "Cutscenes: off")
+	_switch(col, "intro", "Octagon intro: on", "Octagon intro: off")
 	_button(col, "Done", GOLD, func() -> void: _settings.visible = false)
 	_settings.visible = false
 
@@ -680,7 +707,7 @@ func _for_pad(text: String) -> String:
 
 ## Lets a controller into whichever panel is open. Returns true if it just picked a button.
 func pad_focus() -> bool:
-	for panel: Control in [_cabinet, _settings, _help, _end, _pause, _menu]:
+	for panel: Control in [_backpack.panel(), _cabinet, _settings, _help, _end, _pause, _menu]:
 		if not panel.visible:
 			continue
 		var now: Control = get_viewport().gui_get_focus_owner()
@@ -696,6 +723,7 @@ func pad_focus() -> bool:
 
 ## Panels stay out of the way until the scene is done.
 func start_cut() -> void:
+	close_bag()
 	_held_end = _end.visible
 	_end.visible = false
 	_log.visible = false
@@ -797,7 +825,9 @@ func _on_draw() -> void:
 	_draw_catch(mid)
 	_draw_trophy(view)
 	_draw_jackpot(view, mid)
-	if _log.visible:
+	if bag_open() and me.fainted:
+		main.toggle_bag(false)
+	if _log.visible or bag_open():
 		return
 	_draw_action(me, view, mid)
 	if main.deep_sea():
@@ -915,10 +945,28 @@ func _draw_bag(me: Node3D, view: Vector2) -> void:
 		_paint.draw_texture_rect(purse, Rect2(236, view.y - 50, 26, 26), false)
 	_text(Vector2(266, view.y - 30), Kit.commas(int(round(_shown_coins))), (20 if coins < 100000.0 else 15) + int(sin(_purse_pop * PI) * 7.0), GOLD)
 	_text(Vector2(34, view.y - 54), "Bag  %d" % bag, 28 + int(sin(_bag_pop * PI) * 9.0), GOLD if bag > 0 else CREAM)
-	_text(Vector2(190, view.y - 56), "%d fish" % int(row[4]), 17, SOFT)
-	_text(Vector2(34, view.y - 29), "Cooler, market or campfire" if bag > 0 else "Go catch something", 15, SOFT)
+	_text(Vector2(190, view.y - 56), "%d of %d" % [int(row[4]), main.pack.room()], 17, CORAL if int(row[4]) >= main.pack.room() else SOFT)
+	_draw_supplies(view)
+	_text(Vector2(34, view.y - 29), "I  opens your backpack" if bag > 0 else "Go catch something", 15, SOFT)
 	if me.fuse > 0.0:
 		_text(Vector2(364, view.y - 40), "FUSE %d" % ceili(me.fuse), 34, CORAL if fmod(me.fuse, 0.5) > 0.25 else GOLD)
+
+
+## Food and first aid within easy reach, when you have any.
+func _draw_supplies(view: Vector2) -> void:
+	var x: float = 16.0
+	for i in main.pack.SUPPLIES.size():
+		var what: String = main.pack.SUPPLIES[i]
+		var have: int = main.pack.held(what)
+		if have < 1:
+			continue
+		_plate(Rect2(x, view.y - 268, 104, 54))
+		var pic: Texture2D = _art(what)
+		if pic != null:
+			_paint.draw_texture_rect(pic, Rect2(x + 28, view.y - 264, 44, 44), false)
+		_text(Vector2(x + 10, view.y - 234), str(i + 5), 16, SOFT)
+		_text(Vector2(x + 74, view.y - 226), "x%d" % have, 15, GOLD)
+		x += 110.0
 
 
 ## Colour creeps over the screen when something is wrong.

@@ -2092,6 +2092,10 @@ func _put_ware(store: Node3D, kind: String, id: Variant, x: float) -> void:
 			for k in 4:
 				Kit.add(show_piece, Kit.box(Vector3(0.035, 0.3, 0.035)), Color(0.5, 0.36, 0.24), Vector3(0.18, 0.16, 0.18).rotated(Vector3.UP, k * PI * 0.5))
 			Kit.add(show_piece, Kit.ball(0.1), Color(1.0, 0.45, 0.2), Vector3(0, 0.42, 0))
+		"kit":
+			Kit.add(show_piece, Kit.box(Vector3(0.36, 0.26, 0.2)), Color(0.96, 0.96, 0.94), Vector3(0, 0.15, 0))
+			Kit.add(show_piece, Kit.box(Vector3(0.12, 0.05, 0.05)), Color(0.85, 0.3, 0.3), Vector3(0, 0.31, 0))
+			_picture(show_piece, "health", Vector3(0, 0.15, 0.11), 0.0016)
 		"logs":
 			for k in 3:
 				var stick2: MeshInstance3D = Kit.add(show_piece, Kit.tube(0.07, 0.07, 0.5), Color(0.6, 0.45, 0.32), Vector3(0, 0.08 + 0.11 * float(k / 2), (k % 2) * 0.15 - 0.07 * float(k / 2)))
