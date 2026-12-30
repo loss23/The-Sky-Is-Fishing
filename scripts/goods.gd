@@ -31,7 +31,7 @@ static func make(kind: String, id: Variant, world: Node3D) -> Node3D:
 			Kit.add(root, Kit.ball(0.42), Color(0.68, 0.42, 0.72), Vector3(0, 0.07, 0)).scale = Vector3(1.0, 0.3, 1.0)
 			_put(root, Kit.make_pet(int(id)), Vector3(0, 0.15, 0), 1.45, PI)
 		"boat":
-			_put(root, world.make_boat(int(id), false), Vector3(0, 0.2, 0), 0.21, -0.95)
+			_put(root, world.make_boat(int(id), false), Vector3(0, 0.2 if int(id) != 3 and int(id) != 5 else 0.1, 0), 0.21 if int(id) != 3 and int(id) != 5 else 0.056, -0.95)
 		"tool":
 			var thing: Node3D = Kit.make_tool(int(id))
 			for part in thing.get_children():

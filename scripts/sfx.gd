@@ -11,6 +11,7 @@ var _music: AudioStreamPlayer
 var _motor: AudioStreamPlayer
 var _songs: Dictionary = {}
 var _mood: String = "calm"
+var _shanty: bool = false
 var _wet: bool = false
 var _mix: PackedFloat32Array = PackedFloat32Array()
 
@@ -129,8 +130,23 @@ func set_mood(mood: String) -> void:
 	if mood == _mood and _music.playing:
 		return
 	_mood = mood
+	if _shanty:
+		return
 	if _songs.has(mood):
 		_music.stream = _songs[mood]
+		_music.play()
+
+
+## The gramophone takes over from whatever was playing.
+func set_shanty(on: bool) -> void:
+	if on and not _songs.has("shanty"):
+		return
+	if on == _shanty:
+		return
+	_shanty = on
+	var song: String = "shanty" if on else _mood
+	if _songs.has(song):
+		_music.stream = _songs[song]
 		_music.play()
 
 
@@ -146,6 +162,9 @@ func _compose() -> void:
 	if _mood == "tense":
 		_music.stop()
 		set_mood("tense")
+	# Something with a swing to it, for the gramophone.
+	var shanty: Array = [[-12, [0, 7, 12, 16]], [-7, [5, 9, 12, 17]], [-12, [0, 7, 12, 16]], [-5, [2, 7, 11, 14]], [-15, [-3, 4, 9, 12]], [-7, [5, 9, 12, 17]], [-5, [2, 7, 11, 17]], [-12, [0, 4, 7, 12]]]
+	_songs["shanty"] = await _song(shanty, 0.15, [3, 2, 1, 2, 3, 1, 2, 0], 0.4)
 
 
 func _song(bars: Array, step: float, order: Array, ring_time: float) -> AudioStreamWAV:

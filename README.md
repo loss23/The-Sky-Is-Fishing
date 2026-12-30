@@ -166,7 +166,7 @@ It plays like free play: no quotas, no lanterns, and days that roll into each ot
 The first stretch, out to about 200 metres, is on the chart: six islands, a trench, the people with quests, and the Dive Shop. Past that the sea makes itself as you sail, and it doesn't stop.
 
 - Every run gets a new ocean of its own and keeps it. In co-op everyone sees the same one.
-- **Islands** come in five landscapes: meadow, palm, snow, autumn and glowing mushrooms. Each has something on it: a wreck to salvage, a brazier and berries, a hot spring, a shrine, buried treasure, a stone arch or a live volcano.
+- **Islands** come in five landscapes: meadow, palm, snow, autumn and glowing mushrooms. They run from rocks you can cross in a few steps to places 100 m across, and the large ones have a village with a fire going. Each has something on it: a wreck to salvage, a brazier and berries, a hot spring, a shrine, buried treasure, a stone arch or a live volcano.
 - **Under the water** there are plains, long trenches, coral fields and kelp, with shipwrecks, drowned towns, whale bones, crystals, giant stone heads and air vents.
 - **Charting:** set foot on a new island to put it on the map. It pays 20 to 90 coins, more the farther out you are.
 - Beaches and wrecks restock every day. Fish and the shark follow the crew.
@@ -227,9 +227,29 @@ Press **E** beside a boat to board. The first person aboard drives with **WASD**
 | Old Dinghy | free | Four seats |
 | Swan Boat | 80 | The shark leaves your line alone |
 | Red Rocket | 130 | Speed |
-| The Stout Trawler | 170 | Staying warm, rarer fish, four seats |
+| The Stout Trawler | 170 | A 20 m ship you can walk around in, with room for the whole crew |
 | Hovercraft | 220 | Driving right onto beaches |
-| The Gilded Hog | 500,000 | Showing off |
+| The Gilded Hog | 500,000 | The same ship in gold. Showing off |
+
+### The ship
+The trawler is big enough to live on. It waits off the end of the east dock, and in the deep sea you start with one.
+
+- **E** beside the hull puts you on deck. You walk about freely, even while a friend is steering.
+- **Steer:** go into the wheelhouse and press **E** at the wheel. **E** again lets go of it.
+- **Fish** from anywhere on deck. **E** at the side climbs off, or jump the rail.
+- **Below deck:** the stairs behind the mast go down into the hull, where the view switches to first person.
+- **Cook and warm up:** press **R** at the stove below or at the fire on the foredeck. Neither goes out.
+- **Sleep:** press **E** at a bunk. You heal while you lie there. In free play and the deep sea, once the whole crew is asleep it's the next day.
+- **Socialize:** sit at the mess table, on the deck benches or in the wheelhouse. **R** raises a mug, which warms and heals everyone sitting down. There's a gramophone below.
+- **Radio:** in the wheelhouse, Nell tells you what weather is coming next.
+
+### Weather and waves
+The weather changes about once a minute: calm, breeze, long swells, rain, fog, snow, squalls and gales. The line above the round map tells you what it's doing and how high the waves are.
+
+- Boats and swimmers go up and down with the waves. They're biggest in the open sea and flat near land.
+- Big seas slow small boats down, and rough water brings up rarer fish.
+- Rain, snow and storms cost warmth. Being inside the ship doesn't.
+- Lakes get the milder kinds, and the waves there are less than half as high.
 
 ## Maps
 Pick one on the start screen: **Lantern Isle**, **Frostbite Bay** (colder) or **Coral Lagoon** (hungrier). In co-op the host's choice counts. Each has six places to sail to:
@@ -283,6 +303,8 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 ## Where to change things
 - Deep sea: `DIVE`, `QUESTS`, `FOLK`, `SUIT_DEPTH` and `TANK_AIR` in `scripts/kit.gd`. Rules are in `scripts/voyage.gd`, and the sea floor and everything on it is in `scripts/reef.gd`
 - Endless ocean: island kinds, landscapes, names and how close together things are sit at the top of `scripts/ocean.gd`. `bed` and `rise` in the same file shape the floor and the islands
+- Ship: rooms, walls, seats and bunks are lists at the top of `scripts/ship.gd`
+- Weather: what follows what is in `scripts/weather.gd`. How it looks and how high the waves go is `WEATHERS` in `scripts/world.gd`
 - Voices: `CAST` in `extras/voices/make.py` picks each character's voice. After changing a spoken line, run that script again to record it. Playback is `scripts/voice.gd`
 - Hats, pets, trophies and surprises: `HATS`, `PETS`, `TROPHIES` and `EVENTS` in `scripts/kit.gd`
 - Maps, their colours and where the islands sit: `MAPS` in `scripts/kit.gd`

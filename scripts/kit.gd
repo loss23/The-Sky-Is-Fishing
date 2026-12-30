@@ -209,9 +209,9 @@ const BOATS: Array = [
 	["Old Dinghy", "Honest and slow", 0, 8.5, 1.2, 4, 1.0, 0.2, -0.45],
 	["Swan Boat", "The shark is scared of swans", 80, 8.0, 1.3, 2, 1.0, 0.25, -0.45],
 	["Red Rocket", "Very fast, seats two", 130, 16.0, 1.4, 2, 1.0, 0.2, -0.45],
-	["The Stout Trawler", "Warm aboard, rarer fish, seats four", 170, 9.0, 0.95, 4, 1.3, 0.35, -0.6],
+	["The Stout Trawler", "A real ship. Walk the deck, steer from the wheelhouse, and go below to warm up and cook", 170, 10.0, 0.6, 5, 1.3, 0.35, -1.1],
 	["Hovercraft", "Glides right up onto beaches", 220, 12.5, 1.6, 3, 1.0, 0.45, 0.35],
-	["The Gilded Hog", "Solid gold, very fast, warm, completely unnecessary", 500000, 20.0, 1.5, 4, 1.3, 0.35, -0.6],
+	["The Gilded Hog", "The same ship in solid gold. Very fast, completely unnecessary", 500000, 18.0, 0.85, 5, 1.3, 0.35, -1.1],
 ]
 
 ## name, icon, where it stands around the island, awning colour, goods as [kind, id]

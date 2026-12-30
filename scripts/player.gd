@@ -1,6 +1,7 @@
 extends CharacterBody3D
 ## One angler. The owner moves it; everyone else sees a smoothed copy.
 
+const Ship := preload("res://scripts/ship.gd")
 const Kit := preload("res://scripts/kit.gd")
 const Looks := preload("res://scripts/looks.gd")
 
@@ -53,6 +54,17 @@ var spear_t: float = 0.0  # until the harpoon is loaded
 var _bubbles: GPUParticles3D
 var _torch: SpotLight3D
 var driving: bool = false
+var on_ship: bool = false  # aboard something big enough to walk about on
+var afoot: bool = false  # aboard, and not at the wheel
+var deck_pos: Vector3 = Vector3.ZERO  # where on the ship, measured from the ship
+var _net_deck: Vector3 = Vector3.ZERO
+var _last_deck: Vector3 = Vector3.ZERO
+var resting: int = -1  # which of the ship's seats or bunks this is, or -1
+var _lift: float = 0.0  # rising or falling, on deck
+var _standing: bool = true
+var _went_over: bool = false
+var _aboard_t: float = 0.0
+var _far_back: float = 0.0  # the camera pulls away at the wheel, 0 to 1
 var _boat_yaw: float = 0.0
 var fainted: bool = false  # passed out, waiting for a friend
 var line_mode: int = LINE_NONE
@@ -172,8 +184,11 @@ func look_along(yaw: float) -> void:
 	_pivot.rotation = Vector3(_pitch, _yaw, 0)
 
 
-func net_move(p: Vector3, y: float) -> void:
-	_net_pos = p
+func net_move(p: Vector3, y: float, aboard: bool = false) -> void:
+	if aboard:
+		_net_deck = p
+	else:
+		_net_pos = p
 	_net_yaw = y
 
 
@@ -390,6 +405,11 @@ func _animate_pet(delta: float) -> void:
 	var back: Vector3 = Vector3(0.75, 0, 0.7).rotated(Vector3.UP, _body.rotation.y)
 	var goal: Vector3 = global_position + back
 	var here: Vector3 = _pet.global_position
+	if on_ship:
+		goal = global_position + back * 0.8
+		_pet.global_position = here.lerp(goal, clampf(delta * 11.0, 0.0, 1.0)) if here.distance_to(goal) < 9.0 else goal
+		_pet.rotation.y = lerp_angle(_pet.rotation.y, _body.rotation.y, clampf(delta * 6.0, 0.0, 1.0))
+		return
 	if seated:
 		goal = global_position + Vector3(0.45, 0.15, -0.35).rotated(Vector3.UP, _boat_yaw)
 		_pet.global_position = here.lerp(goal, clampf(delta * 14.0, 0.0, 1.0))
@@ -515,13 +535,25 @@ func _physics_process(delta: float) -> void:
 	fainted = main.vital(id, 3) > 0.0
 	var seat: Array = main.seat_of(id)
 	if seat.is_empty() and seated and is_local and not held:
-		global_position = main.world.landing_spot(global_position)
+		if not on_ship:
+			global_position = main.world.landing_spot(global_position)
+		elif not _went_over:
+			_climb_off()
+		_went_over = false
 	if not seat.is_empty() and not seated:
 		_boat_yaw = main.boats[seat[0]].view_yaw
 		_hop = 0.0
 		_hop_from = global_position
+		_climb_on(seat)
 	seated = not seat.is_empty()
 	driving = seated and int(seat[1]) == 0
+	on_ship = seated and Ship.is_ship(int(main.boats[seat[0]].type))
+	afoot = on_ship and not driving
+	var was_at: int = resting
+	resting = int(main.rests.get(id, -1)) if afoot else -1
+	if was_at >= 0 and resting < 0 and afoot:
+		deck_pos = Ship.rise_spot(was_at)
+		_net_deck = deck_pos
 	if held:
 		var hang: Vector3 = bait.node.global_position - Vector3(0, HOLD_OFFSET, 0)
 		global_position = global_position.lerp(hang, clampf(delta * 14.0, 0.0, 1.0))
@@ -545,7 +577,7 @@ func _physics_process(delta: float) -> void:
 		_send_t -= delta
 		if _send_t <= 0.0:
 			_send_t = 0.05
-			main.send_move(id, global_position, _body.rotation.y)
+			main.send_move(id, deck_pos if on_ship else global_position, _body.rotation.y, on_ship)
 	_animate(delta, held, bait)
 
 
@@ -554,8 +586,8 @@ func _watch_gull(delta: float, held: bool) -> void:
 	if gull <= 0.0:
 		return
 	gull -= delta
-	var ducked: bool = seated and Input.is_action_pressed("jump")
-	if gull < 0.3 and (main.tools.up(id, main.tools.UMBRELLA) or held or swimming() or ducked or (not seated and not is_on_floor())):
+	var ducked: bool = seated and not afoot and Input.is_action_pressed("jump")
+	if gull < 0.3 and (main.tools.up(id, main.tools.UMBRELLA) or held or swimming() or ducked or (afoot and Ship.indoors(deck_pos)) or ((not seated or afoot) and not _footing())):
 		_dodged = true
 	if gull <= 0.0:
 		main.ask("gull", 1 if _dodged else 0)
@@ -581,12 +613,169 @@ func bait_spot() -> Vector3:
 
 
 func swimming() -> bool:
-	return global_position.y < -0.35
+	return not seated and global_position.y < sea_here() - 0.35
+
+
+## How high the water is standing where you are.
+func sea_here() -> float:
+	return main.world.level_at(global_position.x, global_position.z) if absf(global_position.y) < 60.0 else 0.0
 
 
 ## Properly below the surface, not just bobbing in it.
 func under() -> bool:
-	return global_position.y < -1.6 and main.world.deep
+	return not seated and main.world.deep and global_position.y < sea_here() - 1.6
+
+
+## Standing on something, whether that's the ground or a moving ship.
+func _footing() -> bool:
+	return _standing if afoot else is_on_floor()
+
+
+func _climb_on(seat: Array) -> void:
+	if not Ship.is_ship(int(main.boats[seat[0]].type)):
+		return
+	var from: Vector3 = main.on_boat(int(seat[0]), global_position)
+	# Already up there, or hauled up over the side.
+	deck_pos = from if from.y > Ship.DECK - 0.4 and not Ship.outside(from) else Ship.entry(from)
+	_net_deck = deck_pos
+	_last_deck = deck_pos
+	_lift = 0.0
+	_standing = true
+
+
+## Back to a dock or a beach if there's one in reach, otherwise into the water beside the hull.
+func _climb_off() -> void:
+	var index: int = -1
+	for i in main.boats.size():
+		if Ship.is_ship(int(main.boats[i].type)) and (index < 0 or main.boats[i].view.distance_to(global_position) < main.boats[index].view.distance_to(global_position)):
+			index = i
+	if index < 0:
+		return
+	var water: Vector3 = main.from_boat(index, Ship.beside(deck_pos))
+	var dry: Vector3 = main.world.landing_spot(water)
+	global_position = dry if Ship.gap(main.on_boat(index, dry)) > 0.4 else water + Vector3(0, 0.2, 0)
+
+
+## Follows the ship on every frame drawn, not just every step of the physics, or the deck would shiver.
+func _process(_delta: float) -> void:
+	if on_ship and seated and _hop >= 1.0 and not main.frozen():
+		var seat: Array = main.seat_of(id)
+		if not seat.is_empty():
+			global_position = main.world.boat_frame(int(seat[0])) * deck_pos
+
+
+func _ride_ship(delta: float, index: int) -> void:
+	var boat: Dictionary = main.boats[index]
+	var turned: float = wrapf(boat.view_yaw - _boat_yaw, -PI, PI)
+	_boat_yaw = boat.view_yaw
+	if is_local:
+		_yaw = wrapf(_yaw + turned, -PI, PI)
+		_body.rotation.y += turned
+	if driving:
+		deck_pos = deck_pos.lerp(Ship.HELM, clampf(delta * 9.0, 0.0, 1.0))
+		_standing = true
+		_lift = 0.0
+	elif resting >= 0:
+		_rest(delta)
+	elif is_local:
+		_walk_deck(delta)
+	else:
+		deck_pos = deck_pos.lerp(_net_deck, clampf(delta * 14.0, 0.0, 1.0)) if deck_pos.distance_to(_net_deck) < 5.0 else _net_deck
+	global_position = main.world.boat_frame(index) * deck_pos
+	if _hop < 1.0:
+		_hop = minf(_hop + delta * 2.2, 1.0)
+		if _hop_from.distance_to(global_position) < 14.0:
+			global_position = _hop_from.lerp(global_position, smoothstep(0.0, 1.0, _hop)) + Vector3(0, sin(_hop * PI) * 1.6, 0)
+		if _hop >= 1.0:
+			_squash = 0.25
+	_net_pos = global_position
+	velocity = Vector3.ZERO
+	if not is_local:
+		_body.rotation.y = lerp_angle(_body.rotation.y, _net_yaw, clampf(delta * 14.0, 0.0, 1.0))
+		return
+	_pivot.rotation = Vector3(_pitch, _yaw, 0)
+	if driving and act == "idle" and not _inside:
+		_body.rotation.y = lerp_angle(_body.rotation.y, _boat_yaw, clampf(delta * 12.0, 0.0, 1.0))
+	elif act != "idle" or (_inside and resting < 0):
+		_body.rotation.y = lerp_angle(_body.rotation.y, _yaw, clampf(delta * 12.0, 0.0, 1.0))
+
+
+## Sitting or lying down. Any step gets you up again.
+func _rest(delta: float) -> void:
+	var spot: Array = Ship.SPOTS[resting]
+	deck_pos = deck_pos.lerp(spot[1], clampf(delta * 8.0, 0.0, 1.0))
+	_standing = true
+	_lift = 0.0
+	_net_yaw = _boat_yaw + float(spot[2])
+	if not is_local:
+		return
+	if act == "idle":
+		_body.rotation.y = lerp_angle(_body.rotation.y, _net_yaw, clampf(delta * 10.0, 0.0, 1.0))
+	_aboard_t -= delta
+	if main.controls_on() and act == "idle" and _aboard_t <= 0.0 and (Input.get_vector("left", "right", "forward", "back").length() > 0.4 or Input.is_action_just_pressed("jump")):
+		_aboard_t = 0.4
+		var up: Vector3 = Ship.rise_spot(resting)
+		main.ask("rise", 0)
+		deck_pos = up
+
+
+func _walk_deck(delta: float) -> void:
+	var stick: Vector2 = Vector2.ZERO
+	var speed: float = WALK
+	if main.controls_on() and not fainted and _hop >= 1.0:
+		stick = Input.get_vector("left", "right", "forward", "back")
+		if Input.is_action_pressed("sprint") and main.vital(id, 0) > 20.0:
+			speed = SPRINT
+		if Input.is_action_just_pressed("jump") and _standing:
+			_lift = JUMP
+			_standing = false
+	speed *= 1.0 + 0.1 * main.level("boots")
+	if act != "idle":
+		speed *= 0.38
+	if not _standing:
+		_lift -= GRAVITY * delta
+	var wish: Vector3 = Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, _yaw) * speed
+	var step: Array = Ship.walk(deck_pos, wish.rotated(Vector3.UP, -_boat_yaw), _lift, _standing, delta)
+	deck_pos = step[0]
+	_lift = step[1]
+	_standing = step[2]
+	if wish.length() > 0.1 and act == "idle" and not _inside:
+		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-wish.x, -wish.z), clampf(delta * 12.0, 0.0, 1.0))
+	_aboard_t -= delta
+	if Ship.outside(deck_pos) and _aboard_t <= 0.0:
+		# Over the side. The host lets go of you, and the sea does the rest.
+		_went_over = true
+		_aboard_t = 0.4
+		main.ask("overboard", 0)
+	if deck_pos.y < -0.6:
+		deck_pos.y = -0.6
+		_lift = 0.0
+
+
+## The hull is solid from outside, and anyone who lands on deck is aboard.
+func _meet_ships(delta: float) -> void:
+	_aboard_t -= delta
+	for i in main.boats.size():
+		if not Ship.is_ship(int(main.boats[i].type)):
+			continue
+		var here: Vector3 = main.on_boat(i, global_position)
+		if here.y > 9.0 or here.y < -Ship.DRAFT - 1.7 or absf(here.z) > Ship.LONG * 0.5 + 0.3:
+			continue
+		var wide: float = Ship.half_at(here.z, 0.8) + Ship.BODY
+		if absf(here.x) > wide:
+			continue
+		if here.y > Ship.DECK - 0.4:
+			if _aboard_t <= 0.0 and velocity.y <= 0.0 and not Ship.outside(here):
+				_aboard_t = 0.5
+				main.ask("aboard", 0)
+			if here.y < Ship.DECK and not Ship.outside(here):
+				global_position.y += Ship.DECK - here.y
+				velocity.y = maxf(velocity.y, 0.0)
+			continue
+		here.x = wide * (1.0 if here.x >= 0.0 else -1.0)
+		var out: Vector3 = main.from_boat(i, here)
+		global_position.x = out.x
+		global_position.z = out.z
 
 
 func _ride(delta: float, seat: Array) -> void:
@@ -596,6 +785,9 @@ func _ride(delta: float, seat: Array) -> void:
 		if main.controls_on() and not fainted and act == "idle":
 			stick = Input.get_vector("left", "right", "forward", "back")
 		main.drive(index, delta, -stick.y, stick.x)
+	if on_ship:
+		_ride_ship(delta, index)
+		return
 	var boat: Dictionary = main.boats[index]
 	var kind: Array = Kit.BOATS[int(boat.type)]
 	var spot: Vector3 = SEATS[int(seat[1])] * float(kind[6])
@@ -651,14 +843,14 @@ func _move_local(delta: float) -> void:
 			diving = true
 			velocity.y = -3.0
 			main.sfx.play("splash", 0.7)
-		if global_position.y < -2.2:
+		if global_position.y < sea_here() - 2.2:
 			diving = true
 		if diving:
 			_swim_down(delta, stick)
 			return
 	if wet:
 		speed = minf(speed, SWIM)
-		velocity.y = lerpf(velocity.y, (-0.95 - global_position.y) * 4.0, clampf(delta * 6.0, 0.0, 1.0))
+		velocity.y = lerpf(velocity.y, (sea_here() - 0.95 - global_position.y) * 5.0, clampf(delta * 6.0, 0.0, 1.0))
 	elif not grounded:
 		velocity.y -= GRAVITY * delta
 		if gliding:
@@ -679,6 +871,7 @@ func _move_local(delta: float) -> void:
 		global_position.x = flat.x
 		global_position.z = flat.y
 	_stay_above()
+	_meet_ships(delta)
 	if global_position.y < (-400.0 if main.world.deep else -12.0):
 		teleport(Vector3(4, 2, 4))
 	if act != "idle" or _inside:
@@ -721,6 +914,7 @@ func _swim_down(delta: float, stick: Vector2) -> void:
 		global_position.x = flat.x
 		global_position.z = flat.y
 	_stay_above()
+	_meet_ships(delta)
 	if main.phase == "dream":
 		# The dream has edges.
 		if flat.length() > 34.0:
@@ -736,7 +930,7 @@ func _swim_down(delta: float, stick: Vector2) -> void:
 			waist = waist.normalized() * 10.0
 			global_position.x = waist.x
 			global_position.z = waist.y
-	if global_position.y > -0.8 and not sinking:
+	if global_position.y > sea_here() - 0.8 and not sinking:
 		# Head's out. Back to bobbing.
 		diving = false
 	if _inside:
@@ -845,13 +1039,17 @@ func _fish_local(delta: float, held: bool) -> void:
 		return
 	if on and Input.is_action_just_pressed("grab"):
 		main.press_use()
-	if on and Input.is_action_just_pressed("cook") and not swimming():
+	if on and Input.is_action_just_pressed("cook") and resting >= 0 and main.pack.items.is_empty():
+		main.ask("cheers", 0)
+	elif on and Input.is_action_just_pressed("cook") and resting >= 0 and not main.by_stove(global_position):
+		main.ask("cheers", 0)
+	elif on and Input.is_action_just_pressed("cook") and not swimming():
 		var here: Vector3 = global_position
 		if main.cooler.hand != 0:
 			if act == "heave":
 				act = "idle"
 			main.cooler.put_away()
-		elif main.near_fire(here) or main.world.near_brazier(here) or not main.cooler.in_reach(here):
+		elif main.near_fire(here) or main.world.near_brazier(here) or main.by_stove(here) or not main.cooler.in_reach(here):
 			main.ask("cook", 0)
 		else:
 			main.cooler.take_out()
@@ -867,7 +1065,11 @@ func _fish_local(delta: float, held: bool) -> void:
 				act = "heave"
 				charge = 0.0
 			elif cast_hit and not swimming() and main.phase != "shop":
-				if aiming_boss:
+				if resting >= 0 and Ship.SPOTS[resting][0] == "sleep":
+					pass
+				elif afoot and Ship.below(deck_pos):
+					main.hud.toast("Go up on deck to fish", 0)
+				elif aiming_boss:
 					main.ask("boss", 0)
 				else:
 					act = "charge"
@@ -1064,9 +1266,15 @@ func act_out(kind: String) -> void:
 func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	var moved: Vector3 = global_position - _last_pos
 	_last_pos = global_position
+	# Aboard a ship, only your own steps count.
+	var place: String = Ship.SPOTS[resting][0] if resting >= 0 else ""
+	var sitting: bool = (seated and not on_ship) or place == "sit"
+	if on_ship:
+		moved = (deck_pos - _last_deck).rotated(Vector3.UP, _boat_yaw)
+	_last_deck = deck_pos
 	var pace: float = Vector2(moved.x, moved.z).length() / maxf(delta, 0.001)
 	var rise: float = moved.y / maxf(delta, 0.001)
-	if seated:
+	if sitting or driving:
 		pace = 0.0
 	_walk_t += delta * pace * 1.7
 	var stride: float = clampf(pace / 6.0, 0.0, 1.0)
@@ -1075,7 +1283,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	var ease_in: float = clampf(delta * 12.0, 0.0, 1.0)
 	var deep_down: bool = under()
 	var wet: bool = swimming() and not deep_down
-	var airborne: bool = not seated and not held and not wet and not deep_down and (not is_on_floor() if is_local else absf(rise) > 2.2)
+	var airborne: bool = not sitting and not driving and not held and not wet and not deep_down and (not _footing() if is_local else absf(rise) > 2.2)
 	var down: bool = not airborne
 	if down and not _was_down:
 		_squash = 0.22
@@ -1099,8 +1307,9 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		nod = Vector2(clampf(_pitch * 0.6, -0.45, 0.5), clampf(wrapf(_yaw - _body.rotation.y, -PI, PI), -1.0, 1.0))
 	else:
 		nod = Vector2(sin(time * 0.6 + id) * 0.08, sin(time * 0.43 + id * 2.0) * 0.35)
-	if seated:
+	if sitting:
 		legs = Vector2(1.3, 1.3)
+	if seated:
 		if driving and line_mode == LINE_NONE:
 			left = Vector2(1.0 + sin(time * 3.0) * 0.04, -0.15)
 	if held:
@@ -1149,7 +1358,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		right = Vector2(1.35 + sin(time * 9.0) * 0.06, 0.0)
 		lean = 0.24 + sin(time * 9.0) * 0.05 + (0.1 if surging else 0.0)
 		roll = sin(time * 4.3) * 0.06
-		legs = Vector2(0.35, -0.25) if not seated else legs
+		legs = Vector2(0.35, -0.25) if not sitting else legs
 		_crank.rotation.x = -wind
 	elif line_mode == LINE_BITE:
 		left = Vector2(1.15, -0.2)
@@ -1170,7 +1379,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		right = Vector2(1.25, -0.55)
 		roll = sin(time * 45.0) * 0.02
 		nod.x = -0.25
-	var idle: bool = down and pace < 0.3 and line_mode == LINE_NONE and act == "idle" and not seated and not held and not swimming() and not fainted
+	var idle: bool = down and pace < 0.3 and line_mode == LINE_NONE and act == "idle" and not sitting and not held and not swimming() and not fainted
 	_still = _still + delta if idle and _emote_t <= 0.0 and _clip == "" and _prize_t <= 0.0 else 0.0
 	if _still > 5.0:
 		_fidget_t -= delta
@@ -1194,6 +1403,13 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 				nod.y -= 0.2 * k
 			_:
 				roll += sin(time * 1.8) * 0.12 * k
+	if place == "sleep":
+		lean = 1.5
+		left = Vector2(0.25, 0.1)
+		right = Vector2(0.25, 0.1)
+		legs = Vector2(0.05, 0.0)
+		nod = Vector2(0.1, 0.35)
+		_body.position.y = 0.1 + sin(time * 1.3) * 0.015
 	if fainted:
 		lean = -1.5
 		_body.position.y = 0.3
@@ -1215,7 +1431,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		right = Vector2(PI - 0.25, 0.12)
 		nod = Vector2(0.35, 0.0)
 		lean = 0.08
-		if not seated:
+		if not sitting:
 			_body.position.y += absf(sin(_prize_t * 7.0)) * 0.12 * clampf(_prize_t - 0.9, 0.0, 1.0)
 	var lifted: bool = _tool != null and bool(main.tools.raised.get(id, false)) and not held and not fainted
 	_tool_t = maxf(_tool_t - delta, 0.0)
@@ -1263,7 +1479,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 				"reach":
 					left = Vector2(1.0 + hump * 0.4, -0.15)
 					lean = -0.75 * hump
-					legs = Vector2(0.25, -0.35) * hump if not seated else legs
+					legs = Vector2(0.25, -0.35) * hump if not sitting else legs
 				"eat":
 					left = Vector2(2.25 + sin(time * 16.0) * 0.14, -0.62)
 					nod = Vector2(0.12 + sin(time * 16.0) * 0.08, 0.0)
@@ -1307,7 +1523,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 		right.x = maxf(right.x - 1.3, 1.1)
 	if _emote_t > 0.0:
 		_emote_t -= delta
-		if held or fainted or seated or pace > 1.5 or line_mode != LINE_NONE or swimming():
+		if held or fainted or sitting or pace > 1.5 or line_mode != LINE_NONE or swimming():
 			_emote_t = 0.0
 	if _emote_t > 0.0:
 		_body.rotation.z = 0.0
@@ -1322,7 +1538,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	_body.rotation.x = lerpf(_body.rotation.x, lean, maxf(ease_in, snap if _clip != "" else 0.0))
 	_head.rotation.x = lerpf(_head.rotation.x, nod.x, clampf(delta * 9.0, 0.0, 1.0))
 	_head.rotation.y = lerpf(_head.rotation.y, nod.y, clampf(delta * 9.0, 0.0, 1.0))
-	_rod.visible = not held and not fainted and _emote_t <= 0.0 and not deep_down and not (wet and pace > 0.6) and _prize_t <= 0.0 and not (_tool_t > 0.0 and _tool_id == 2)
+	_rod.visible = place != "sleep" and not (place == "sit" and act == "idle" and line_mode == LINE_NONE) and not held and not fainted and _emote_t <= 0.0 and not deep_down and not (wet and pace > 0.6) and _prize_t <= 0.0 and not (_tool_t > 0.0 and _tool_id == 2)
 	if fishy:
 		_rod.visible = false
 	if _snack != null:
@@ -1336,7 +1552,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	if _blink < -0.12:
 		_blink = randf_range(1.5, 5.0)
 	for eye in _eyes:
-		eye.scale.y = 0.1 if _blink < 0.0 or fainted else (1.4 if held or _prize_t > 0.6 or line_mode == LINE_BITE else 1.0)
+		eye.scale.y = 0.1 if _blink < 0.0 or fainted or (resting >= 0 and Ship.SPOTS[resting][0] == "sleep") else (1.4 if held or _prize_t > 0.6 or line_mode == LINE_BITE else 1.0)
 	_bang_t = maxf(_bang_t - delta, 0.0)
 	_bang.visible = _bang_t > 0.0 and line_mode == LINE_BITE
 	if _bang.visible:
@@ -1400,14 +1616,26 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 ## follow your eyes, and the rest of the body is put out of sight. Everyone else still sees all of you.
 func _look_out(delta: float, pace: float) -> void:
 	# Fainting and dancing are better seen from outside.
-	var want: bool = bool(main.prefs.first) and not fainted and _emote_t <= 0.0 and main.phase != "won" and main.phase != "lost"
+	# Below deck and in the wheelhouse, a camera over your shoulder would only show you planks.
+	var walls: bool = afoot and resting < 0 and Ship.indoors(deck_pos)
+	var want: bool = (bool(main.prefs.first) or walls) and resting < 0 and not fainted and _emote_t <= 0.0 and main.phase != "won" and main.phase != "lost"
 	_near = move_toward(_near, 1.0 if want else 0.0, delta * 3.5)
 	var k: float = smoothstep(0.0, 1.0, _near)
 	var eye: float = 1.5 * _frame.y
-	if seated and Kit.BOATS[int(main.boats[main.seat_of(id)[0]].type)][6] > 1.1:
+	if seated and not on_ship and Kit.BOATS[int(main.boats[main.seat_of(id)[0]].type)][6] > 1.1:
 		eye += 0.35  # over the wheelhouse roof
-	_boom.spring_length = lerpf(5.0, 0.0, k)
-	_pivot.position.y = lerpf(2.2, eye, k)
+	# At the wheel of a ship you need to see the ship.
+	_far_back = move_toward(_far_back, 1.0 if on_ship and driving else 0.0, delta * 1.4)
+	var away: float = smoothstep(0.0, 1.0, _far_back)
+	_boom.spring_length = lerpf(lerpf(5.0, 14.0, away), 0.0, k)
+	_pivot.position.y = lerpf(lerpf(1.35 if resting >= 0 else 2.2, 4.6, away), eye, k)
+	if afoot and k < 0.99:
+		# Walls and decks on board aren't physics, so the camera has to be told about them.
+		var seat: Array = main.seat_of(id)
+		if not seat.is_empty():
+			var from: Vector3 = main.on_boat(int(seat[0]), _pivot.global_position)
+			var to: Vector3 = main.on_boat(int(seat[0]), _pivot.global_position + _pivot.global_transform.basis.z * _boom.spring_length)
+			_boom.spring_length = minf(_boom.spring_length, Ship.sight(from, to))
 	var was: bool = _inside
 	_inside = _near > 0.85 and want and main.cut == ""
 	if _inside != was or _fresh_parts:
@@ -1426,7 +1654,7 @@ func _look_out(delta: float, pace: float) -> void:
 		return
 	if main.prefs.shake:
 		# Footsteps.
-		var stride: float = clampf(pace / 6.0, 0.0, 1.0) if is_on_floor() else 0.0
+		var stride: float = clampf(pace / 6.0, 0.0, 1.0) if _footing() else 0.0
 		cam.v_offset += absf(sin(_walk_t)) * 0.05 * stride
 		cam.h_offset += sin(_walk_t) * 0.025 * stride
 	var turned: Basis = Basis.from_euler(Vector3(_pitch, _yaw, 0))
@@ -1535,7 +1763,7 @@ func _draw_line(time: float) -> void:
 	var sag: float = 0.0
 	match line_mode:
 		LINE_WAIT:
-			to.y = 0.08 + sin(time * 2.0) * 0.05
+			to.y = main.world.level_at(to.x, to.z) + 0.08 + sin(time * 2.0) * 0.05
 			sag = 0.9
 		LINE_BITE:
 			to.y = -0.12 + sin(time * 30.0) * 0.18

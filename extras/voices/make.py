@@ -57,6 +57,8 @@ def lines():
     out += [(row[0], row[4]) for row in folk]
     for row in table(kit, "QUESTS"):
         out += [(folk[row[0]][0], row[2]), (folk[row[0]][0], row[3])]
+    radio = re.search(r"(?ms)^const RADIO[^=]*= (\{.*?^\})", read("weather"))[1]
+    out += [("Nell", said) for said in ast.literal_eval(radio).values()]
     shop = read("shop")
     for i, pair in enumerate(table(shop, "HELLOS")):
         out += [("Keeper %d" % i, said) for said in pair + table(shop, "THANKS")]

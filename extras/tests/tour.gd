@@ -4,6 +4,7 @@ extends SceneTree
 ## Any line starting with FAIL, or a SCRIPT ERROR in the output, stops the Windows build.
 
 const Kit := preload("res://scripts/kit.gd")
+const Ship := preload("res://scripts/ship.gd")
 
 const DEEP_SCENES: Array[String] = ["voyage", "dream", "slept", "first_light"]
 
@@ -75,6 +76,8 @@ func _tour() -> void:
 		if main.deep_sea():
 			await _shops()
 			await _scenes(true)
+			await _ship()
+			await _weather()
 			await _sail_far()
 			_voices()
 	_check(main.deep_sea(), "the last map is the deep sea")
@@ -240,6 +243,205 @@ func _scenes(deep: bool) -> void:
 	Engine.time_scale = 1.0
 
 
+## Walks one step at a time toward a place on the ship, the way a held key would.
+func _stroll(me: Node3D, to: Vector3, seconds: float = 6.0) -> void:
+	for i in int(seconds * 60.0):
+		var way: Vector3 = Vector3(to.x - me.deck_pos.x, 0, to.z - me.deck_pos.z)
+		if way.length() < 0.12:
+			return
+		var step: Array = Ship.walk(me.deck_pos, way.normalized() * minf(5.0, way.length() * 60.0), 0.0, me._standing, 1.0 / 60.0)
+		me.deck_pos = step[0]
+		me._standing = step[2]
+		if i % 6 == 0:
+			await physics_frame
+
+
+## All over the big boat: aboard, at the wheel, down below, and over the side.
+func _ship() -> void:
+	_calm()
+	var me: Node3D = main.my_player()
+	var b: Dictionary = main.boats[0]
+	_check(Ship.is_ship(int(b.type)), "the deep sea starts you with a ship")
+	_check(not main.world.boat_blocked(b.pos, b.yaw, 1.0, Kit.BOATS[int(b.type)][8], true), "she isn't moored on top of anything")
+	me.teleport(main.from_boat(0, Vector3(-4.6, 0.9, 6.0)))
+	await _live(0.2)
+	_check(main.near_boat(me.global_position) == 0, "she's in reach from beside the hull")
+	main.press_use()
+	await _live(1.2)
+	_check(me.on_ship and me.afoot and absf(me.deck_pos.y - Ship.DECK) < 0.05, "E puts you on deck, on your feet (%s)" % me.deck_pos)
+	await _stroll(me, Vector3(-2.2, 0, 7.05))
+	await _stroll(me, Vector3(0, 0, 7.05))
+	_check(Ship.indoors(me.deck_pos) and not Ship.below(me.deck_pos), "the wheelhouse door lets you in (%s)" % me.deck_pos)
+	await _stroll(me, Vector3(0, 0, 6.4))
+	await _live(0.3)
+	_check(Ship.at_wheel(me.deck_pos), "you can reach the wheel")
+	main.press_use()
+	await _live(0.5)
+	_check(me.driving, "E takes the wheel")
+	var from: Vector3 = b.pos
+	for i in 240:
+		main.drive(0, 1.0 / 60.0, 1.0, 0.25)
+		if i % 4 == 0:
+			await physics_frame
+	_check(b.pos.distance_to(from) > 12.0, "she sails (%.0f m)" % b.pos.distance_to(from))
+	await _live(0.4)
+	_check(main.on_boat(0, me.global_position).distance_to(me.deck_pos) < 0.6, "you stay put on board while she moves")
+	main.press_use()
+	await _live(0.4)
+	_check(me.afoot and me.on_ship, "E leaves the wheel without leaving the ship")
+	await _stroll(me, Vector3(0, 0, 7.05))
+	await _stroll(me, Vector3(2.2, 0, 7.05))
+	await _stroll(me, Vector3(2.2, 0, 3.6))
+	await _stroll(me, Vector3(0, 0, 3.6))
+	_check(absf(me.deck_pos.x) < 0.2 and me.deck_pos.y > Ship.DECK - 0.05, "round to the top of the stairs (%s)" % me.deck_pos)
+	await _stroll(me, Vector3(0, 0, -2.2 + 1.2))
+	_check(Ship.below(me.deck_pos) and absf(me.deck_pos.y - Ship.HOLD) < 0.05, "the stairs take you down into the hull (%s)" % me.deck_pos)
+	await _live(0.8)
+	_check(me._inside, "the view goes first person down there")
+	var home: Vector3 = me.deck_pos
+	for way: Vector3 in [Vector3(9, 0, -1), Vector3(-9, 0, -1), Vector3(0.5, 0, -30), Vector3(1.4, 0, 30)]:
+		me.deck_pos = home
+		await _stroll(me, way, 5.0)
+		_check(absf(me.deck_pos.x) < Ship.half_at(me.deck_pos.z, Ship.HOLD) and absf(me.deck_pos.z) < 8.4 and me.deck_pos.y > Ship.HOLD - 0.05, "the hull keeps you in (%s)" % me.deck_pos)
+	me.deck_pos = home
+	await _stroll(me, Vector3(1.75, 0, -1.0))
+	await _stroll(me, Vector3(1.75, 0, 3.4))
+	await _stroll(me, Vector3(-0.7, 0, 3.6))
+	await _live(0.3)
+	_check(Ship.by_stove(me.deck_pos) and main.cozy(me.global_position), "past the stairs to the stove (%s)" % me.deck_pos)
+	main.pack.srv_add(1, 2, 20, 1.0)
+	main._srv[1].food = 40.0
+	main.ask("cook", 0)
+	await physics_frame
+	await physics_frame
+	_check(float(main._srv[1].food) > 45.0, "you can cook on it (%.0f)" % float(main._srv[1].food))
+	await _stroll(me, Vector3(1.75, 0, 3.4))
+	await _stroll(me, Vector3(1.75, 0, -1.0))
+	await _stroll(me, Vector3(0, 0, -1.0))
+	await _stroll(me, Vector3(0, 0, 3.4))
+	_check(absf(me.deck_pos.y - Ship.DECK) < 0.05, "and back up (%s)" % me.deck_pos)
+	await _stroll(me, Vector3(2.0, 0, 3.4))
+	await _stroll(me, Vector3(2.0, 0, -1.0))
+	await _stroll(me, Vector3(0.77, 0, -3.2))
+	await _stroll(me, Vector3(0.77, 0, -5.8))
+	_check(me.deck_pos.z < -5.0, "the foredeck is open (%s)" % me.deck_pos)
+	await _life(me)
+	me.deck_pos = Vector3(1.9, Ship.DECK, -1.2)
+	await _stroll(me, Vector3(9, 0, -1.5), 2.0)
+	_check(not Ship.outside(me.deck_pos) and me.on_ship, "the bulwark stops you (%s)" % me.deck_pos)
+	main.ask_cast(main.from_boat(0, Vector3(16, 0, -1.5)))
+	await _live(0.5)
+	_check(main._srv[1].fs == "waiting", "you can fish over the side (%s)" % main._srv[1].fs)
+	main.ask("cancel", 0)
+	me.deck_pos = Vector3(3.6, Ship.DECK + 0.8, 1.0)
+	await _live(1.6)
+	_check(not me.seated and me.swimming(), "over the side is over the side (%s)" % me.global_position)
+	me.teleport(main.from_boat(0, Vector3(0.5, 0.0, 2.0)))
+	await _live(0.4)
+	var outside: Vector3 = main.on_boat(0, me.global_position)
+	_check(absf(outside.x) > Ship.half_at(outside.z, 0.8), "you can't swim through the hull (%s)" % outside)
+	me.teleport(main.from_boat(0, Vector3(2.0, 6.0, -1.0)))
+	await _live(1.6)
+	_check(me.on_ship and me.deck_pos.y > Ship.DECK - 0.1, "drop onto the deck and you're aboard (%s)" % me.deck_pos)
+	await _tap("forward", 0.6)
+	await _tap("jump", 0.4)
+	_check(me.on_ship, "keys walk you about")
+	await _stroll(me, Vector3(2.4, 0, 0.0))
+	main.press_use()
+	await _live(0.5)
+	_check(not me.seated, "E at the side climbs off")
+
+
+## Sitting, warming up, music, the radio, and a night's sleep.
+func _life(me: Node3D) -> void:
+	for i in Ship.SPOTS.size():
+		var spot: Array = Ship.SPOTS[i]
+		me.deck_pos = Ship.rise_spot(i) if spot[0] == "sit" or spot[0] == "sleep" else spot[1]
+		_check(Ship._free(me.deck_pos), "there's room to stand by spot %d, %s (%s)" % [i, spot[0], me.deck_pos])
+		await _live(0.15)
+		var what: Array = Ship.action(me.deck_pos, [])
+		_check(not what.is_empty() and what[0] == spot[0], "E does %s at spot %d (%s)" % [spot[0], i, what])
+	me.deck_pos = Ship.rise_spot(1)
+	await _live(0.2)
+	main.press_use()
+	await _live(0.5)
+	_check(me.resting >= 0 and Ship.SPOTS[me.resting][0] == "sit", "E sits you down at the table")
+	main._srv[1].warm = 50.0
+	main.ask("cheers", 0)
+	_check(float(main._srv[1].warm) > 55.0, "a mug warms you up")
+	main.press_use()
+	await _live(0.4)
+	_check(me.resting < 0 and Ship._free(me.deck_pos), "and E gets you up")
+	me.deck_pos = Ship.SPOTS[13][1]
+	await _live(0.2)
+	main.press_use()
+	await _live(0.5)
+	_check(main.gramophone, "the gramophone plays")
+	main.press_use()
+	await _live(0.3)
+	_check(not main.gramophone, "and stops")
+	me.deck_pos = Ship.SPOTS[14][1]
+	await _live(0.2)
+	main.press_use()
+	await _live(0.3)
+	_check(float(main.voyage.speech[2]) > 1.0 and str(main.voyage.speech[0]).begins_with("Nell"), "Nell answers the radio")
+	me.deck_pos = Ship.HEARTH + Vector3(0, 0, 1.3)
+	await _live(0.2)
+	_check(main.cozy(me.global_position), "the fire on deck warms you")
+	me.deck_pos = Ship.rise_spot(9)
+	await _live(0.2)
+	var day: int = int(main.crew.day)
+	main.press_use()
+	await _live(5.5)
+	_check(int(main.crew.day) == day + 1, "sleep takes you to the next day (%d to %d)" % [day, int(main.crew.day)])
+	_check(me.on_ship and me.resting < 0, "and you wake up aboard")
+	_calm()
+
+
+## Every kind of weather, and what it does to the water.
+func _weather() -> void:
+	var out: Vector3 = Vector3(0, 0, 0)
+	var sea: Node3D = main.world.ocean
+	# Somewhere with no land near it.
+	for i in 400:
+		out = Vector3(randf_range(-1500.0, 1500.0), 0, randf_range(-1500.0, 1500.0))
+		if out.length() > 500.0 and sea.isles_near(out, 110.0).is_empty():
+			break
+	var me: Node3D = main.my_player()
+	var high: Dictionary = {}
+	for kind: String in main.weather.NEXT:
+		_check(main.voice.length_of("Nell", main.weather.RADIO[kind]) > 0.3, "voice: %s" % main.weather.RADIO[kind])
+		main.weather._change(kind, "calm", false)
+		main.world.rough = main.world._rough_goal
+		me.teleport(out + Vector3(0, 0.5, 0))
+		await _live(0.8)
+		var most: float = 0.0
+		for i in 200:
+			most = maxf(most, absf(main.world.level_at(out.x + i * 1.7, out.z + i * 0.9)))
+		high[kind] = most
+	_check(high.gale > high.squall and high.squall > high.breeze and high.breeze > high.calm and high.gale > 1.1, "worse weather, bigger waves (%s)" % high)
+	main.weather._change("gale", "calm", false)
+	main.world.rough = main.world._rough_goal
+	_check(absf(main.world.level_at(10.0, 5.0)) < 0.01, "the harbour stays quiet")
+	var b: Dictionary = main.boats[0]
+	b.pos = out
+	b.view = out
+	var low: float = 9.0
+	var top: float = -9.0
+	for i in 150:
+		await physics_frame
+		var y: float = main.world.boat_frame(0).origin.y
+		low = minf(low, y)
+		top = maxf(top, y)
+	_check(top - low > 0.5, "the ship rides them (%.1f m)" % (top - low))
+	me.teleport(out + Vector3(30, 0, 0))
+	await _live(2.5)
+	var gap: float = me.global_position.y - me.sea_here()
+	_check(gap > -1.9 and gap < -0.3, "so do swimmers (%.1f)" % gap)
+	main.weather._change("calm", "breeze", true)
+	main.world.rough = 0.1
+
+
 ## Sails a long way out, twice, and checks that the endless part of the sea is really there and the same each time.
 func _sail_far() -> void:
 	_calm()
@@ -253,6 +455,20 @@ func _sail_far() -> void:
 	twin.start(sea.seed_now)
 	_check(str(twin.isles_near(Vector3(4000, 0, 4000), 600.0)) == before[2] and before[2].length() > 50, "every player gets the same islands")
 	twin.queue_free()
+	var sizes: Array = [0, 0, 0]
+	var towns: int = 0
+	for isle: Dictionary in sea.isles_near(Vector3(3000, 0, 0), 1500.0):
+		sizes[0 if float(isle.size) < 16.0 else (1 if float(isle.size) < 32.0 else 2)] += 1
+		towns += int(isle.lived_in)
+	_check(sizes[0] > 20 and sizes[1] > 20 and sizes[2] > 15 and towns > 10, "small, middling and large islands: %s, %d with a village" % [sizes, towns])
+	for isle: Dictionary in sea.isles_near(Vector3(3000, 0, 0), 900.0):
+		if isle.lived_in:
+			var square: Vector3 = isle.camp + Vector3(1.8, 0, 0)
+			square.y = main.world.height(square.x, square.z) + 0.5
+			me.teleport(square)
+			await _live(3.0)
+			_check(main.cozy(me.global_position) and me.global_position.distance_to(square) < 2.0, "a village fire on %s" % isle.name)
+			break
 	var kinds: Dictionary = {}
 	for spot: Vector3 in [Vector3(700, 0, 200), Vector3(-1500, 0, 900), Vector3(9000, 0, -7000), Vector3(40000, 0, 41000)]:
 		var found: Array = sea.isles_near(spot, 700.0)

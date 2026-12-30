@@ -4,6 +4,7 @@ extends CanvasLayer
 const Kit := preload("res://scripts/kit.gd")
 const Player := preload("res://scripts/player.gd")
 const Backpack := preload("res://scripts/backpack.gd")
+const Ship := preload("res://scripts/ship.gd")
 const Shop := preload("res://scripts/shop.gd")
 const Mirror := preload("res://scripts/mirror.gd")
 
@@ -38,6 +39,7 @@ var _shop: Node  # a shopkeeper's counter
 var _mirror: Node  # the "Your look" screen
 var _log_tip: Label
 var _log_story: GridContainer
+var _doze_t: float = 0.0
 var _log_page: int = 0  # 0 lake fish, 1 deep-sea fish, 2 the story
 var _note: Label
 var _name_edit: LineEdit
@@ -758,7 +760,19 @@ func end_cut() -> void:
 	_held_end = false
 
 
+## Eyes shut, night, eyes open.
+func doze() -> void:
+	_doze_t = 5.0
+
+
 func _draw_cut(view: Vector2) -> void:
+	if _doze_t > 0.0:
+		_doze_t -= get_process_delta_time()
+		var me: Node3D = main.my_player()
+		if me != null and me.resting < 0:
+			# Up already? Then let the light back in.
+			_doze_t = minf(_doze_t, 1.0)
+		_paint.draw_rect(Rect2(Vector2.ZERO, view), Color(0.01, 0.01, 0.04, clampf(minf((5.0 - _doze_t) * 0.8, _doze_t * 0.9), 0.0, 1.0)))
 	var tall: float = view.y * 0.115 * smoothstep(0.0, 1.0, _bars)
 	_paint.draw_rect(Rect2(0, 0, view.x, tall), Color.BLACK)
 	_paint.draw_rect(Rect2(0, view.y - tall, view.x, tall), Color.BLACK)
@@ -822,7 +836,7 @@ func _bar(pos: Vector2, size: Vector2, value: float, color: Color) -> void:
 
 
 func _on_draw() -> void:
-	if main != null and (main.cut != "" or _bars > 0.0):
+	if main != null and (main.cut != "" or _bars > 0.0 or _doze_t > 0.0):
 		_draw_cut(_paint.size)
 		if main.cut != "":
 			return
@@ -858,7 +872,7 @@ func _on_draw() -> void:
 	_draw_action(me, view, mid)
 	if main.deep_sea():
 		_draw_dive(me, view, mid)
-		_draw_speech(view)
+	_draw_speech(view)
 
 
 func _draw_top(mid: Vector2) -> void:
@@ -1106,9 +1120,48 @@ func _loot_hint(lid: int) -> String:
 	return ["E  open the crate", "E  eat the berries", "E  dig here", "E  grab the star", "E  grab the fish", "E  open the oyster", "E  open the chest", "E  pick it up", "E  pick the fish back up"][int(main.loot[lid][0])]
 
 
+## The same, for whoever is aboard something big.
+func _ship_hint(me: Node3D) -> String:
+	if me.driving:
+		return "WASD steers      E  leave the wheel"
+	var at: Vector3 = me.deck_pos
+	if me.resting >= 0:
+		if Ship.SPOTS[me.resting][0] == "sit":
+			return "R  raise a mug      E  get up"
+		if not main.free_play():
+			return "Resting      E  get up"
+		var asleep: int = 0
+		for pid: int in main.rests:
+			asleep += int(Ship.SPOTS[int(main.rests[pid])][0] == "sleep")
+		return "Good night" if asleep >= main.players.size() else "Asleep: %d of %d. Everyone, and it's tomorrow" % [asleep, main.players.size()]
+	var what: Array = Ship.action(at, main.rests.values())
+	var doing: String = what[0] if not what.is_empty() else ""
+	if doing == "wheel":
+		var seat: Array = main.seat_of(me.id)
+		var busy: int = 0 if seat.is_empty() else int(main.boats[seat[0]].seats[0])
+		return "E  take the wheel" if busy == 0 else "%s is steering" % main.who(busy)
+	var cook: String = "      R  cook a fish" if Ship.by_stove(at) and not main.pack.items.is_empty() else ""
+	match doing:
+		"sit":
+			return "E  sit down" + cook
+		"sleep":
+			return "E  sleep until tomorrow" if main.free_play() else "E  lie down and rest"
+		"music":
+			return "E  %s the gramophone" % ("stop" if main.gramophone else "play")
+		"radio":
+			return "E  ask Nell about the weather"
+	if Ship.by_stove(at):
+		return "R  cook a fish" if cook != "" else "Warming up by the fire"
+	if doing == "rail":
+		return "E  climb off      hold click to fish"
+	return ""
+
+
 ## What E and R would do here, or an empty string.
 func _camp_hint(me: Node3D) -> String:
 	if main.phase == "lobby":
+		if me.on_ship:
+			return _ship_hint(me)
 		if me.seated:
 			return "WASD steers      E  hop out"
 		return "E  board the boat" if main.near_boat(me.global_position) >= 0 else ""
@@ -1122,6 +1175,8 @@ func _camp_hint(me: Node3D) -> String:
 		var who: int = main.voyage.near_folk(me.global_position)
 		if who >= 0:
 			return "E  talk to %s" % main.voyage.folk_name(who)
+	if me.on_ship:
+		return _ship_hint(me)
 	if me.seated:
 		return "WASD steers      E  hop out      hold click to fish" if me.driving else "E  hop out      hold click to fish"
 	var lid: int = main.near_loot(me.global_position)
@@ -1180,9 +1235,11 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 	var here: Vector3 = me.global_position
 	_blip(mid, size, here, turn, Vector3.ZERO, 7.0, GOLD, "Home")
 	var tints: Array = [Color(0.85, 0.65, 0.42), Color(0.5, 0.85, 0.45), Color(0.35, 0.75, 1.0), Color(1.0, 0.6, 0.55), Color(0.45, 1.0, 0.8), Color(1.0, 0.85, 0.35), Color(1.0, 0.42, 0.25), Color(0.8, 0.78, 0.88)]
+	if main.phase == "day" and (main.deep_sea() or main.world.rough > 0.2):
+		_edge_text(view, 234.0, "%s, %.1f m waves" % [main.weather.title(), main.weather.waves()], CORAL if main.world.rough > 0.9 else CREAM)
 	if main.deep_sea():
 		var home: float = Vector2(here.x, here.z).length()
-		_text(Vector2(mid.x, view.y - 216.0), "%s m from home   %d charted" % [Kit.commas(int(home)), main.crew.charted.size()], 14, SOFT, true)
+		_edge_text(view, 216.0, "%s m from home   %d charted" % [Kit.commas(int(home)), main.crew.charted.size()], SOFT)
 		for isle: Dictionary in main.world.ocean.isles_near(here, 430.0):
 			var known: bool = main.crew.charted.has(isle.key)
 			_blip(mid, size, here, turn, isle.pos, 5.0 if known else 4.0, tints[int(isle.kind) - 1] if known else Color(0.6, 0.68, 0.78), isle.name if known else "Uncharted")
@@ -1213,6 +1270,12 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 		if pid != me.id:
 			_blip(mid, size, here, turn, main.players[pid].global_position, 4.0, main.tint_of(main.stats_of(pid)), "")
 	_paint.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -7), mid + Vector2(5, 6), mid + Vector2(-5, 6)]), CREAM)
+
+
+## A line over the round map, kept clear of the edge of the screen.
+func _edge_text(view: Vector2, up: float, words: String, tint: Color) -> void:
+	var wide: float = _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	_text(Vector2(minf(view.x - 96.0 - wide * 0.5, view.x - 18.0 - wide), view.y - up), words, 14, tint)
 
 
 func _blip(mid: Vector2, size: float, here: Vector3, turn: float, there: Vector3, r: float, tint: Color, words: String) -> void:

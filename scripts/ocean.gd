@@ -6,8 +6,8 @@ extends Node3D
 const Kit := preload("res://scripts/kit.gd")
 const TILE: float = 100.0
 const STEP: float = 5.0
-const SECTOR: float = 220.0
-const CALM: float = 330.0  # islands start past here; the home waters are made by hand
+const SECTOR: float = 170.0
+const CALM: float = 285.0  # islands start about here, and the biggest ones a bit farther out
 const ISLE_FAR: float = 370.0  # how close an island has to be before it's built
 const SITE_FAR: float = 160.0
 const TILE_FAR: float = 135.0
@@ -135,19 +135,24 @@ func cell_isle(key: Vector2i) -> Dictionary:
 	if _lands.size() > 9000:
 		_lands.clear()
 	var rng: RandomNumberGenerator = _dice(key, 0)
-	var at: Vector3 = Vector3((key.x + 0.5) * SECTOR + rng.randf_range(-58.0, 58.0), 0, (key.y + 0.5) * SECTOR + rng.randf_range(-58.0, 58.0))
+	var at: Vector3 = Vector3((key.x + 0.5) * SECTOR + rng.randf_range(-38.0, 38.0), 0, (key.y + 0.5) * SECTOR + rng.randf_range(-38.0, 38.0))
 	var kind: int = ISLE_KINDS[rng.randi() % ISLE_KINDS.size()]
-	var big: float = rng.randf_range(11.0, 25.0)
+	# Mostly small, some middling, and now and then a place big enough to get lost on.
+	var luck: float = rng.randf()
+	var big: float = rng.randf_range(10.0, 15.0) if luck < 0.34 else (rng.randf_range(17.0, 29.0) if luck < 0.7 else rng.randf_range(34.0, 54.0))
 	var biome: int = rng.randi() % BIOMES.size()
 	if kind == VOLCANO:
-		big = rng.randf_range(24.0, 30.0)
+		big = rng.randf_range(26.0, 40.0)
 		biome = 3
 	var called: String = "%s %s" % [FIRST[rng.randi() % FIRST.size()], LAST[rng.randi() % LAST.size()]]
-	var hill: float = 16.0 if kind == VOLCANO else rng.randf() * clampf((big - 11.0) * 0.55, 0.0, 6.0)
+	var hill: float = 16.0 if kind == VOLCANO else rng.randf_range(0.35, 1.0) * clampf((big - 11.0) * 0.42, 0.0, 14.0)
 	var number: int = rng.randi() % 100000
 	var isle: Dictionary = {}
-	if rng.randf() < 0.66 and at.length() > CALM:
-		isle = {"key": key, "name": called, "kind": kind, "pos": at, "size": big, "biome": biome, "seed": number, "hill": hill}
+	# Large islands have a village as well, off to one side.
+	var way: float = rng.randf() * TAU
+	var camp: Vector3 = at + Vector3(sin(way), 0, cos(way)) * big * 0.55
+	if rng.randf() < 0.82 and at.length() > CALM + big * 2.2:
+		isle = {"key": key, "name": called, "kind": kind, "pos": at, "size": big, "biome": biome, "seed": number, "hill": hill, "camp": camp, "lived_in": big > 32.0 and kind != VOLCANO}
 	_lands[key] = isle
 	return isle
 
@@ -173,8 +178,9 @@ func cell(key: Vector2i) -> Dictionary:
 	var away: float = rng.randf_range(0.0, 40.0) if isle.is_empty() else float(isle.size) + rng.randf_range(62.0, 84.0)
 	var spot: Vector3 = from + Vector3(sin(turn), 0, cos(turn)) * away
 	var what: int = rng.randi() % Site.size()
-	if rng.randf() < 0.85 and spot.length() > 270.0:
-		spot.y = world.height(spot.x, spot.z)
+	spot.y = world.height(spot.x, spot.z) if spot.length() > 270.0 else 0.0
+	# Never on somebody else's beach.
+	if rng.randf() < 0.85 and spot.y < -9.0:
 		out.site = {"kind": what, "pos": spot, "turn": rng.randf() * TAU, "seed": rng.randi() % 100000}
 		for i in 4 if what == Site.VENTS else 1:
 			var a: float = turn + 1.0 + i * 1.6
@@ -273,7 +279,7 @@ func rise(isle: Dictionary, x: float, z: float) -> float:
 	var mid: Vector3 = isle.pos
 	var far: float = Vector2(x - mid.x, z - mid.z).length()
 	var size: float = isle.size
-	if far > size + 78.0:
+	if far > size + 76.0:
 		return -90.0
 	var shift: float = float(isle.seed) * 0.13
 	# Bays and headlands. The middle stays flat, because something is standing there.
@@ -284,6 +290,10 @@ func rise(isle: Dictionary, x: float, z: float) -> float:
 	else:
 		var lumps: float = clampf(_fine.get_noise_2d(x * 0.3, z * 0.3 + shift) * 1.8 + 0.45, 0.0, 1.0)
 		h += float(isle.hill) * lumps * smoothstep(8.0, 8.0 + size * 0.4, r) * (1.0 - smoothstep(size * 0.55, size * 0.95, r))
+	if isle.lived_in:
+		# Level ground for the houses.
+		var near: float = Vector2(x - isle.camp.x, z - isle.camp.z).length()
+		h = lerpf(1.5, h, smoothstep(8.5, 14.0, near))
 	if r > size:
 		var past: float = r - size
 		h -= past * 0.3 if past < 14.0 else 4.2 + (past - 14.0) * 1.15
@@ -428,10 +438,11 @@ func _shape_isle(out: Dictionary, isle: Dictionary) -> void:
 	var tints: PackedColorArray = PackedColorArray()
 	var r: float = 0.05
 	var burnt: bool = int(isle.kind) == VOLCANO
+	var columns: int = clampi(int(size * 4.2), 84, 200)
 	# Everything is measured from the island's middle, so it stays sharp however far out it is.
 	while r < size * 1.4 + 26.0:
-		for j in 96:
-			var a: float = TAU * j / 96.0
+		for j in columns:
+			var a: float = TAU * j / columns
 			var x: float = sin(a) * r
 			var z: float = cos(a) * r
 			var h: float = maxf(rise(isle, mid.x + x, mid.z + z), bed(mid.x + x, mid.z + z))
@@ -448,11 +459,11 @@ func _shape_isle(out: Dictionary, isle: Dictionary) -> void:
 			spots.append(Vector3(x, h, z))
 			tints.append(tint)
 		r += 0.8 if r < size + 4.0 else 2.6
-	_weave(out, spots, tints, 96, true)
+	_weave(out, spots, tints, columns, true)
 	# Grass, then trees, then rocks.
 	var blades: PackedFloat32Array = PackedFloat32Array()
 	if not burnt:
-		for i in int(size * size * 4.2):
+		for i in mini(int(size * size * 4.2), 7500):
 			var a: float = rng.randf() * TAU
 			var far: float = sqrt(rng.randf()) * size * 0.86
 			var at: Vector3 = Vector3(sin(a) * far, 0, cos(a) * far)
@@ -462,12 +473,14 @@ func _shape_isle(out: Dictionary, isle: Dictionary) -> void:
 			_pack(blades, Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.7, 1.4)), at - Vector3(0, 0.04, 0))
 	out.grass = blades
 	var trees: Array = []
-	for i in int(size * (0.3 if burnt else 0.95)):
+	for i in int(size * 0.3) if burnt else mini(int(size * 0.9 + size * size * 0.028), 120):
 		var a: float = rng.randf() * TAU
 		var far: float = rng.randf_range(8.5, maxf(size * 0.84, 9.0))
 		var at: Vector3 = Vector3(sin(a) * far, 0, cos(a) * far)
 		at.y = rise(isle, mid.x + at.x, mid.z + at.z)
 		var clear_of: bool = at.y > 0.5 and (not burnt or at.y < 3.0)
+		if isle.lived_in and Vector2(mid.x + at.x - isle.camp.x, mid.z + at.z - isle.camp.z).length() < 10.5:
+			clear_of = false
 		for other: Array in trees:
 			clear_of = clear_of and at.distance_to(other[0]) > 2.6
 		if clear_of:
@@ -636,8 +649,57 @@ func _build_isle(isle: Dictionary, out: Dictionary) -> void:
 			_build_crater(node)
 		ARCH:
 			_build_arch(node, row[4], int(isle.seed))
+	if isle.lived_in:
+		_build_village(isle)
 	world.into = before
 	world.tree_sort = ""
+
+
+## Four houses round a fire. Whoever lives here is out fishing.
+func _build_village(isle: Dictionary) -> void:
+	var mid: Vector3 = isle.camp
+	mid.y = rise(isle, mid.x, mid.z)
+	world._build_brazier(mid)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = int(isle.seed) + 5
+	for i in 4:
+		var a: float = TAU * i / 4.0 + 0.5 + rng.randf_range(-0.2, 0.2)
+		var at: Vector3 = mid + Vector3(sin(a), 0, cos(a)) * 6.6
+		at.y = rise(isle, at.x, at.z)
+		var wall: Color = [Color(0.93, 0.86, 0.74), Color(0.62, 0.78, 0.8), Color(0.9, 0.66, 0.56), Color(0.8, 0.84, 0.66)][(i + int(isle.seed)) % 4]
+		var roof: Color = [Color(0.72, 0.3, 0.24), Color(0.28, 0.42, 0.52), Color(0.46, 0.34, 0.26)][rng.randi() % 3]
+		var made: Node3D = Node3D.new()
+		Kit.add(made, Kit.box(Vector3(3.5, 0.5, 3.1)), Color(0.45, 0.45, 0.48), Vector3(0, 0.0, 0))
+		Kit.add(made, Kit.box(Vector3(3.2, 2.2, 2.8)), wall, Vector3(0, 1.3, 0))
+		var top: PrismMesh = PrismMesh.new()
+		top.size = Vector3(4.0, 1.6, 3.5)
+		Kit.add(made, top, roof, Vector3(0, 3.18, 0))
+		Kit.add(made, Kit.box(Vector3(0.85, 1.6, 0.1)), Color(0.38, 0.25, 0.17), Vector3(0, 1.05, -1.43))
+		Kit.add(made, Kit.ball(0.05), Color(0.95, 0.75, 0.35), Vector3(0.28, 1.05, -1.5))
+		for side: float in [-1.0, 1.0]:
+			Kit.add(made, Kit.box(Vector3(0.6, 0.6, 0.1)), Color(1.0, 0.82, 0.5), Vector3(1.08 * side, 1.5, -1.42), 1.6)
+			Kit.add(made, Kit.box(Vector3(0.75, 0.08, 0.16)), Color(0.95, 0.93, 0.88), Vector3(1.08 * side, 1.17, -1.45))
+			for z: float in [-1.4, 1.4]:
+				Kit.add(made, Kit.box(Vector3(0.14, 2.2, 0.14)), Color(0.4, 0.28, 0.2), Vector3(1.6 * side, 1.3, z))
+		Kit.add(made, Kit.box(Vector3(0.5, 1.3, 0.5)), Color(0.5, 0.45, 0.44), Vector3(1.0, 3.5, 0.6))
+		var house: MeshInstance3D = Kit.add_mat(world.into, Kit.bake(made), null, at)
+		made.free()
+		house.rotation.y = a
+		world._solid(world._crate(Vector3(3.3, 4.0, 2.9)), at + Vector3(0, 1.8, 0), a)
+	# Racks of fish drying in the wind.
+	for i in 2:
+		var a: float = 1.3 + i * 2.9
+		var rack: Vector3 = mid + Vector3(sin(a), 0, cos(a)) * 3.6
+		rack.y = rise(isle, rack.x, rack.z)
+		for side: float in [-1.0, 1.0]:
+			Kit.add(world.into, Kit.tube(0.05, 0.06, 1.8), Color(0.42, 0.3, 0.2), rack + Vector3(1.0 * side, 0.85, 0))
+		Kit.add(world.into, Kit.tube(0.03, 0.03, 2.1), Color(0.42, 0.3, 0.2), rack + Vector3(0, 1.65, 0)).rotation.z = PI * 0.5
+		for k in 4:
+			var hung: Node3D = Kit.make_fish(2 + (k + i) % 4)
+			world.into.add_child(hung)
+			hung.scale *= 0.45
+			hung.position = rack + Vector3(-0.7 + k * 0.46, 1.32, 0)
+			hung.rotation.x = PI * 0.5
 
 
 func _build_crater(node: Node3D) -> void:

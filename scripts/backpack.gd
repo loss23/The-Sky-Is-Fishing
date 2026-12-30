@@ -110,7 +110,7 @@ func _fish() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var me: Node3D = main.my_player()
 	var at: Vector3 = me.global_position
-	var warm: bool = main.playing() and main.cozy(at) and (main.near_fire(at) or main.world.near_brazier(at))
+	var warm: bool = main.playing() and main.cozy(at) and (main.near_fire(at) or main.world.near_brazier(at) or main.by_stove(at))
 	var market: bool = main.at_market(at)
 	var friend: int = main.pack.near_friend(me.id)
 	var list: Array = main.pack.items.duplicate()

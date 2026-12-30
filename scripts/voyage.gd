@@ -41,9 +41,9 @@ func reach() -> float:
 
 
 func _process(delta: float) -> void:
+	speech[2] = maxf(float(speech[2]) - delta, 0.0)
 	if not on() or main.world.reef == null:
 		return
-	speech[2] = maxf(float(speech[2]) - delta, 0.0)
 	main.world.reef.talking = speech[0] if float(speech[2]) > 1.5 else ""
 	var viewer: Camera3D = get_viewport().get_camera_3d()
 	if viewer != null and not main.frozen():
@@ -57,6 +57,13 @@ func _process(delta: float) -> void:
 		deepest = maxf(deepest, -me.global_position.y)
 		if deepest > 40.0 and main.phase == "day":
 			main.trophy("abyss")
+
+
+## Somebody a long way off, saying one thing.
+func radio(who: String, words: String) -> void:
+	speech = [who, words, maxf(4.0, main.voice.length_of("Nell", words) + 1.5)]
+	main.sfx.play("tick", 0.7)
+	main.voice.say("Nell", words)
 
 
 # ------------------------------------------------------------------ small questions
@@ -280,8 +287,8 @@ func _srv_scatter(c: Dictionary) -> bool:
 	if not c.isle.is_empty():
 		var isle: Dictionary = c.isle
 		var what: int = {1: 0, 2: 1, 6: 2, 7: 2, 8: 0}.get(int(isle.kind), -1)
-		for i in 0 if what < 0 else 3 + int(float(isle.size) / 7.0):
-			for attempt in 8:
+		for i in 0 if what < 0 else mini(3 + int(float(isle.size) / 6.0), 11):
+			for attempt in 14:
 				var a: float = randf() * TAU
 				var r: float = randf_range(4.6, float(isle.size) * 0.95)
 				var at: Vector3 = isle.pos + Vector3(sin(a) * r, 0, cos(a) * r)
@@ -306,7 +313,7 @@ func _srv_scatter(c: Dictionary) -> bool:
 func srv_breathe(pid: int, p: Dictionary, at: Vector3, delta: float) -> float:
 	if not on():
 		return 0.0
-	if at.y > -1.6:
+	if at.y > main.world.level_at(at.x, at.z) - 1.6:
 		p.air = minf(p.air + 45.0 * delta, 100.0)
 		return 0.0
 	srv_quest("depth", 0, int(-at.y), true)

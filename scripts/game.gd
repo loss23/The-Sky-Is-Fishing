@@ -13,6 +13,8 @@ const Cooler := preload("res://scripts/cooler.gd")
 const Looks := preload("res://scripts/looks.gd")
 const Tools := preload("res://scripts/tools.gd")
 const Dream := preload("res://scripts/dream.gd")
+const Ship := preload("res://scripts/ship.gd")
+const Weather := preload("res://scripts/weather.gd")
 const Voice := preload("res://scripts/voice.gd")
 const Voyage := preload("res://scripts/voyage.gd")
 const Cutscene := preload("res://scripts/cutscene.gd")
@@ -121,6 +123,11 @@ var pack: Node  # what everyone is carrying
 var dream: Node  # nothing to see here
 var cooler: Node  # throwing fish into the big red box
 var tools: Node  # what everyone holds in the other hand
+var weather: Node  # what the sky and the sea are doing
+var rests: Dictionary = {}  # player -> the spot on a ship they're sitting or lying on
+var gramophone: bool = false
+var _sleep_t: float = 0.0
+var _cheer_t: float = 0.0
 var voice: Node  # spoken lines
 var voyage: Node  # diving and quests on the deep sea map
 var sky_home: bool = false  # beaten, but back above the clouds
@@ -185,6 +192,10 @@ func _ready() -> void:
 	director = Cutscene.new()
 	director.main = self
 	add_child(director)
+	weather = Weather.new()
+	weather.name = "Weather"
+	weather.main = self
+	add_child(weather)
 	voyage = Voyage.new()
 	voyage.name = "Voyage"
 	voyage.main = self
@@ -226,6 +237,8 @@ func build_world(index: int, sea: int = 0) -> void:
 	world.sea = sea
 	add_child(world)
 	world.set_quality(high)
+	if weather != null:
+		weather.again()
 	_show_boats()
 
 
@@ -357,6 +370,8 @@ func _open_lobby(alone: bool) -> void:
 
 
 func leave(message: String = "") -> void:
+	gramophone = false
+	rests.clear()
 	_finish_cut()
 	if hosting() and free_play() and playing() and _srv.has(1):
 		_srv_save()
@@ -490,7 +505,28 @@ func near_fire(pos: Vector3) -> bool:
 
 ## Close enough to something burning to get warm or cook.
 func cozy(pos: Vector3) -> bool:
-	return (near_fire(pos) and fire > 0.0) or world.near_brazier(pos)
+	if (near_fire(pos) and fire > 0.0) or world.near_brazier(pos):
+		return true
+	return by_stove(pos)
+
+
+## Below deck next to a ship's stove, which never goes out.
+func by_stove(pos: Vector3) -> bool:
+	if pos.y > 9.0 or pos.y < -3.0:
+		return false
+	for i in boats.size():
+		if Ship.is_ship(int(boats[i].type)) and Ship.by_stove(on_boat(i, pos)):
+			return true
+	return false
+
+
+## A place in the world, seen from aboard a boat.
+func on_boat(index: int, pos: Vector3) -> Vector3:
+	return world.boat_frame(index).affine_inverse() * pos
+
+
+func from_boat(index: int, pos: Vector3) -> Vector3:
+	return world.boat_frame(index) * pos
 
 
 func near_pot(pos: Vector3) -> int:
@@ -707,7 +743,12 @@ func near_boat(pos: Vector3) -> int:
 		return -1
 	for i in boats.size():
 		var at: Vector3 = boats[i].pos
-		if Vector2(at.x - pos.x, at.z - pos.z).length() < 3.8 and boats[i].seats.has(0):
+		if not boats[i].seats.has(0):
+			continue
+		if Ship.is_ship(int(boats[i].type)):
+			if pos.y < 6.0 and Ship.gap(on_boat(i, pos)) < 3.0:
+				return i
+		elif Vector2(at.x - pos.x, at.z - pos.z).length() < 3.8:
 			return i
 	return -1
 
@@ -717,13 +758,17 @@ func drive(index: int, delta: float, gas: float, turn: float) -> void:
 	var b: Dictionary = boats[index]
 	var kind: Array = Kit.BOATS[int(b.type)]
 	var top: float = float(kind[3]) * (1.0 + 0.2 * level("motor"))
+	if not Ship.is_ship(int(b.type)):
+		# Big seas are hard work in something small.
+		top *= 1.0 - 0.35 * clampf(world.rough - 0.4, 0.0, 1.0)
 	var big: float = kind[6]
 	var climb: float = kind[8]
+	var ship: bool = Ship.is_ship(int(b.type))
 	var aim: float = gas * top if gas >= 0.0 else gas * top * 0.4
 	b.speed = move_toward(b.speed, aim, (top * 0.65 if absf(gas) > 0.05 else 3.5) * delta)
 	var bite: float = clampf(absf(b.speed) / 4.0, 0.0, 1.0) * signf(b.speed)
 	var yaw: float = wrapf(b.yaw - turn * float(kind[4]) * bite * delta, -PI, PI)
-	if not world.boat_blocked(b.pos, yaw, big, climb):
+	if not world.boat_blocked(b.pos, yaw, big, climb, ship):
 		b.yaw = yaw
 	var next: Vector3 = b.pos + Vector3(0, 0, -1).rotated(Vector3.UP, b.yaw) * b.speed * delta
 	if undertow_up() and phase == "boss" and crew.rage:
@@ -732,7 +777,7 @@ func drive(index: int, delta: float, gas: float, turn: float) -> void:
 		drag.y = 0.0
 		if drag.length() < 34.0:
 			next += drag.normalized() * 3.2 * delta
-	if world.boat_blocked(next, b.yaw, big, climb):
+	if world.boat_blocked(next, b.yaw, big, climb, ship):
 		if absf(b.speed) > 2.5:
 			sfx.play("snap", 0.6)
 			my_player().shake = 0.35
@@ -767,7 +812,8 @@ func _float_boats(delta: float) -> void:
 		world.place_boat(i, b.view, b.view_yaw, b.speed, hover)
 		var rush: float = absf(b.speed) / 11.0
 		if wake and rush > 0.25 and world.height(b.view.x, b.view.z) < 0.0:
-			world.ripple(b.view + Vector3(0, 0, 2.2).rotated(Vector3.UP, b.view_yaw), 1.2 + rush * 1.6)
+			var stern: float = 10.4 if Ship.is_ship(int(b.type)) else 2.2
+			world.ripple(b.view + Vector3(0, 0, stern).rotated(Vector3.UP, b.view_yaw), (1.2 + rush * 1.6) * (2.4 if stern > 5.0 else 1.0))
 		if not mine.is_empty() and int(mine[0]) == i:
 			hum = 0.25 + rush
 	sfx.set_motor(hum)
@@ -1353,6 +1399,11 @@ func _process(delta: float) -> void:
 		_float_boats(delta)
 		_watch_area()
 	var viewer: Camera3D = get_viewport().get_camera_3d()
+	if not crew.is_empty() and (phase == "day" or phase == "boss"):
+		world.keep_time(float(int(crew.day) % 40) * DAY_TIME + DAY_TIME - time_left)
+	var self_node: Node3D = my_player()
+	world.sheltered = self_node != null and self_node.afoot and Ship.indoors(self_node.deck_pos)
+	sfx.set_shanty(gramophone and self_node != null and self_node.on_ship)
 	world.tick(0.0 if frozen() else delta, viewer.global_position if viewer != null else Vector3.ZERO)
 	if phase == "menu":
 		var t: float = Time.get_ticks_msec() * 0.00006
@@ -1475,6 +1526,8 @@ func _physics_process(delta: float) -> void:
 		_srv_undertow(delta)
 		_srv_heron(delta)
 		voyage.srv_tick(delta)
+		weather.srv_tick(delta)
+		_srv_rest(delta)
 		_srv_crabs(delta)
 		_srv_pots(delta)
 		_srv_events(delta)
@@ -1681,6 +1734,7 @@ func _srv_begin_day() -> void:
 	_flush()
 	_set_phase.rpc("boss" if day == LAST_DAY else "day", BOSS_TIME if day == LAST_DAY else DAY_TIME)
 	voyage.srv_begin()
+	weather.srv_new_day()
 
 
 func _srv_clear_lake(keep_bags: bool = false) -> void:
@@ -1779,6 +1833,7 @@ func _srv_roll_day() -> void:
 	time_left = DAY_TIME
 	_flush()
 	_new_day.rpc(int(crew.day))
+	weather.srv_new_day()
 	_srv_save()
 
 
@@ -1956,6 +2011,8 @@ func _srv_shark(delta: float) -> void:
 				continue
 			var at: Vector3 = players[pid].global_position
 			var wet: bool = at.y < -0.35 and at.y > (-34.0 if deep_sea() else -3.0)
+			if not seat_of(pid).is_empty():
+				wet = false
 			if not wet and (_srv[pid].fs != "fight" or lure_of(pid)[6] or _aboard(pid) == 1):
 				continue
 			var spot: Vector3 = at if wet else _srv[pid].spot
@@ -2008,12 +2065,16 @@ func _srv_launch() -> void:
 
 ## Where each boat ties up: both sides of all four docks.
 func _berth(slot: int, type: int) -> Array:
-	var angle: float = [0.0, PI * 0.5, PI, PI * 1.5][(slot / 2) % 4]
+	var ship: bool = Ship.is_ship(type)
+	# Ships lie off the end of the east dock, or the west one, where the water is deep enough.
+	var angle: float = [0.0, PI * 0.5, PI, PI * 1.5][(slot / 2) % 4] if not ship else [PI * 0.5, PI * 1.5][(slot / 2) % 2]
 	var side: float = 3.7 if slot % 2 == 0 else -3.7
+	if ship:
+		side = 4.9 if slot % 2 == 0 else -4.9
 	var seats: Array = []
 	seats.resize(int(Kit.BOATS[type][5]))
 	seats.fill(0)
-	return [Vector3(side, 0, 19.5).rotated(Vector3.UP, angle), wrapf(angle + PI, -PI, PI), type, seats]
+	return [Vector3(side, 0, 32.5 if ship else 19.5).rotated(Vector3.UP, angle), wrapf(angle + PI, -PI, PI), type, seats]
 
 
 ## The kind of boat someone is sitting in, or -1.
@@ -2460,9 +2521,122 @@ func _srv_board(pid: int) -> bool:
 	if i < 0:
 		return false
 	srv_cancel(pid)
-	boats[i].seats[boats[i].seats.find(0)] = pid
+	# Everybody walks aboard a ship. Whoever wants to steer goes to the wheel.
+	var place: int = boats[i].seats.find(0, 1) if Ship.is_ship(int(boats[i].type)) else -1
+	boats[i].seats[place if place > 0 else boats[i].seats.find(0)] = pid
 	_send_seats()
 	return true
+
+
+## E aboard a ship: take the wheel, leave it, or climb over the side. Returns false on anything smaller.
+func _srv_ship_use(pid: int) -> bool:
+	var seat: Array = seat_of(pid)
+	if seat.is_empty() or not Ship.is_ship(int(boats[seat[0]].type)):
+		return false
+	var seats: Array = boats[seat[0]].seats
+	var at: Vector3 = players[pid].deck_pos
+	if int(seat[1]) == 0:
+		var place: int = seats.find(0, 1)
+		if place > 0:
+			seats[0] = 0
+			seats[place] = pid
+			_send_seats()
+		return true
+	if rests.has(pid):
+		_srv_rise(pid)
+		return true
+	var what: Array = Ship.action(at, rests.values())
+	if what.is_empty():
+		return true
+	if what[0] == "wheel":
+		if int(seats[0]) != 0:
+			_note.rpc_id(pid, "%s is steering" % who(int(seats[0])), "tick")
+			return true
+		srv_cancel(pid)
+		seats[seat[1]] = 0
+		seats[0] = pid
+		_send_seats()
+		return true
+	match what[0]:
+		"sit", "sleep":
+			if p_busy(pid) and what[0] == "sleep":
+				srv_cancel(pid)
+			rests[pid] = what[1]
+			_set_rests.rpc(rests)
+		"music":
+			_set_music.rpc(not gramophone)
+		"radio":
+			_radio.rpc_id(pid)
+		"rail":
+			srv_cancel(pid)
+			_srv_unseat(pid)
+	return true
+
+
+func p_busy(pid: int) -> bool:
+	return _srv[pid].fs != "idle"
+
+
+func _srv_rise(pid: int) -> void:
+	if rests.erase(pid):
+		_set_rests.rpc(rests)
+
+
+## Sleep mends you, company cheers you up, and a whole crew asleep wakes up to a new day.
+func _srv_rest(delta: float) -> void:
+	_cheer_t = maxf(_cheer_t - delta, 0.0)
+	var asleep: int = 0
+	var up: int = 0
+	var sitting: int = 0
+	for pid: int in rests:
+		sitting += int(Ship.SPOTS[int(rests[pid])][0] == "sit")
+	for pid: int in _srv:
+		if _srv[pid].down > 0.0:
+			continue
+		if not rests.has(pid):
+			up += 1
+			continue
+		var p: Dictionary = _srv[pid]
+		if Ship.SPOTS[int(rests[pid])][0] == "sleep":
+			asleep += 1
+			p.hp = minf(p.hp + 5.0 * delta, 100.0)
+		else:
+			p.hp = minf(p.hp + (2.5 if sitting > 1 else 1.0) * delta, 100.0)
+	if asleep == 0 or up > 0 or not free_play() or phase != "day" or asleep < _srv.size():
+		_sleep_t = 0.0
+		return
+	var before: float = _sleep_t
+	_sleep_t += delta
+	if before == 0.0:
+		_doze.rpc()
+	if _sleep_t < 3.2:
+		return
+	_sleep_t = 0.0
+	for pid: int in _srv:
+		_srv[pid].hp = 100.0
+		_srv[pid].warm = 100.0
+		_srv[pid].food = maxf(_srv[pid].food - 12.0, 25.0)
+	rests.clear()
+	_set_rests.rpc(rests)
+	_send_vitals()
+	_srv_roll_day()
+
+
+## Mugs up. Everyone sitting down gets the good of it.
+func _srv_cheers(pid: int) -> void:
+	if not rests.has(pid) or Ship.SPOTS[int(rests[pid])][0] != "sit" or _cheer_t > 0.0:
+		return
+	_cheer_t = 12.0
+	var round_of: Array = []
+	for other: int in rests:
+		if Ship.SPOTS[int(rests[other])][0] == "sit" and _srv.has(other):
+			round_of.append(other)
+	for other: int in round_of:
+		_srv[other].warm = minf(_srv[other].warm + 12.0, 100.0)
+		_srv[other].hp = minf(_srv[other].hp + 4.0 * round_of.size(), 100.0)
+		_gesture.rpc(other, "eat")
+		_note.rpc_id(other, "Cheers!" if round_of.size() > 1 else "Here's to the fish", "bank")
+	_send_vitals()
 
 
 func _srv_unseat(pid: int) -> void:
@@ -2470,6 +2644,7 @@ func _srv_unseat(pid: int) -> void:
 	if seat.is_empty():
 		return
 	boats[seat[0]].seats[seat[1]] = 0
+	_srv_rise(pid)
 	_send_seats()
 
 
@@ -2637,7 +2812,8 @@ func _srv_survive(delta: float) -> bool:
 			p.warm = minf(p.warm + 9.0 * delta, 100.0)
 		else:
 			var chill: float = maxf(float(Kit.CHILL[day - 1]) + float(land.chill), 0.1)
-			if at.y < -0.35:
+			chill += weather.cold() * (0.0 if players[pid].on_ship and Ship.indoors(players[pid].deck_pos) else 1.0)
+			if at.y < -0.35 and seat_of(pid).is_empty():
 				chill += 1.1 if deep_sea() else 3.0
 			chill *= tools.srv_chill(pid)
 			p.warm = maxf(p.warm - chill * CALM * harsh * pow(0.75, level("coat")) * delta, 0.0)
@@ -2706,7 +2882,9 @@ func _srv_use(pid: int) -> void:
 	if not players.has(pid) or _held_bait(pid) != 0:
 		return
 	if phase == "lobby":
-		if seat_of(pid).is_empty():
+		if _srv_ship_use(pid):
+			pass
+		elif seat_of(pid).is_empty():
 			_srv_board(pid)
 		else:
 			_srv_unseat(pid)
@@ -2741,8 +2919,9 @@ func _srv_use(pid: int) -> void:
 		_srv_empty_pot(pid, pot)
 		return
 	if not seat_of(pid).is_empty():
-		srv_cancel(pid)
-		_srv_unseat(pid)
+		if not _srv_ship_use(pid):
+			srv_cancel(pid)
+			_srv_unseat(pid)
 		return
 	if world.near_shrine(at):
 		_srv_offer(pid)
@@ -2781,7 +2960,7 @@ func _srv_cook(pid: int, item_id: int = 0) -> void:
 	if not playing() or not players.has(pid):
 		return
 	var at: Vector3 = players[pid].global_position
-	if not near_fire(at) and not world.near_brazier(at):
+	if not near_fire(at) and not world.near_brazier(at) and not by_stove(at):
 		return
 	var p: Dictionary = _srv[pid]
 	if not cozy(at):
@@ -2933,7 +3112,8 @@ func rare_at(pid: int, spot: Vector3) -> float:
 		rare += 0.35
 	if world.area_kind(spot) == 3:
 		rare += 0.35
-	return minf(rare, 1.35)
+	# Rough water brings up things that don't come up otherwise.
+	return minf(rare + 0.12 * world.rough, 1.35)
 
 
 func _srv_cast(pid: int, spot: Vector3) -> void:
@@ -3466,9 +3646,10 @@ func ask_cast(spot: Vector3) -> void:
 	_req_cast.rpc_id(1, spot)
 
 
-func send_move(pid: int, pos: Vector3, yaw: float) -> void:
+## Aboard a ship the place is measured from the ship, so it stays right however fast she's going.
+func send_move(pid: int, pos: Vector3, yaw: float, aboard: bool = false) -> void:
 	if multiplayer.get_peers().size() > 0:
-		_move.rpc(pid, pos, yaw)
+		_move.rpc(pid, pos, yaw, aboard)
 
 
 ## Who sent the current message (this machine, when it called itself).
@@ -3499,6 +3680,8 @@ func _register(player_name: String, look: Array) -> void:
 	if _event_kind != "":
 		_event.rpc_id(pid, _event_kind, _event_left, _event_value)
 	voyage.srv_welcome(pid)
+	weather.srv_welcome(pid)
+	_set_rests.rpc_id(pid, rests)
 	tools.srv_welcome(pid)
 	cooler.srv_welcome(pid)
 	_launch.rpc_id(pid, _fleet_now())
@@ -3535,6 +3718,18 @@ func _req(what: String, value: int) -> void:
 			srv_cancel(pid)
 		"result":
 			_srv_result(pid, value == 1)
+		"rise":
+			_srv_rise(pid)
+		"cheers":
+			_srv_cheers(pid)
+		"overboard":
+			var place: Array = seat_of(pid)
+			if not place.is_empty() and int(place[1]) != 0 and Ship.is_ship(int(boats[place[0]].type)):
+				srv_cancel(pid)
+				_srv_unseat(pid)
+		"aboard":
+			if seat_of(pid).is_empty() and _held_bait(pid) == 0:
+				_srv_board(pid)
 		"use":
 			_srv_use(pid)
 		"buy":
@@ -3583,9 +3778,9 @@ func _req(what: String, value: int) -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _move(pid: int, pos: Vector3, yaw: float) -> void:
+func _move(pid: int, pos: Vector3, yaw: float, aboard: bool) -> void:
 	if multiplayer.get_remote_sender_id() == pid and players.has(pid) and pos.is_finite() and pos.length() < world.brink + 420.0:
-		players[pid].net_move(pos, yaw)
+		players[pid].net_move(pos, yaw, aboard)
 
 
 # ------------------------------------------------------------------ news from the host
@@ -3650,6 +3845,7 @@ func _set_phase(new_phase: String, seconds: float) -> void:
 		for pid: int in players:
 			players[pid].seated = false
 			players[pid].teleport(_home_spot(pid))
+		rests.clear()
 	var free_mouse: bool = new_phase == "won" or new_phase == "lost"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if free_mouse else Input.MOUSE_MODE_CAPTURED
 	world.set_look(0 if new_phase == "lobby" else _sky_today())
@@ -3812,6 +4008,27 @@ func _won_contest(pid: int) -> void:
 	hud.toast("%s won the weigh-in!  +60 coins" % ("You" if is_me(pid) else who(pid)), 2)
 	if is_me(pid):
 		trophy("contest")
+
+
+@rpc("authority", "call_local", "reliable")
+func _set_rests(data: Dictionary) -> void:
+	rests = data.duplicate()
+
+
+@rpc("authority", "call_local", "reliable")
+func _set_music(on: bool) -> void:
+	gramophone = on
+
+
+## Everybody's asleep. Lights out until morning.
+@rpc("authority", "call_local", "reliable")
+func _doze() -> void:
+	hud.doze()
+
+
+@rpc("authority", "call_local", "reliable")
+func _radio() -> void:
+	voyage.radio("Nell, on the radio", weather.RADIO[weather.coming])
 
 
 @rpc("authority", "call_local", "reliable")

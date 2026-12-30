@@ -8,6 +8,7 @@ const Heron := preload("res://scripts/heron.gd")
 const Undertow := preload("res://scripts/undertow.gd")
 const Sleeper := preload("res://scripts/sleeper.gd")
 const Ocean := preload("res://scripts/ocean.gd")
+const Ship := preload("res://scripts/ship.gd")
 const Reef := preload("res://scripts/reef.gd")
 const Piggy := preload("res://scripts/piggy.gd")
 
@@ -42,6 +43,13 @@ var heron: Node3D
 var piggy: Node3D
 var sleeper: Node3D  # best left alone
 var sea: int = 0  # the number the endless ocean grows from, set before the world enters the tree
+var clock: float = 0.0  # what the waves run on; kept in step for the whole crew
+var rough: float = 0.1  # how high the big waves are, in metres
+var _rough_goal: float = 0.1
+var weather: String = "calm"
+var sheltered: bool = false  # the player on this screen has a roof overhead
+var _lees: Array[Vector3] = []  # x, radius, z of land that keeps the water round it quiet
+var _lee_t: float = 0.0
 var ocean: Node3D  # the endless part, past the home waters
 var into: Node3D  # where new pieces go: this world, or one far-off island
 var tree_sort: String = ""  # the only kind of tree to plant, or nothing for this map's own
@@ -247,7 +255,10 @@ func near_brazier(p: Vector3) -> bool:
 	if deep and p.y > -1.0:
 		var wild: Dictionary = ocean.isle_at(p)
 		if not wild.is_empty() and [2, 4, 7].has(int(wild.kind)):
-			return Vector2(p.x - wild.pos.x, p.z - wild.pos.z).length() < (float(wild.size) if int(wild.kind) == 7 else 4.5)
+			if Vector2(p.x - wild.pos.x, p.z - wild.pos.z).length() < (float(wild.size) if int(wild.kind) == 7 else 4.5):
+				return true
+		if not wild.is_empty() and wild.lived_in and Vector2(p.x - wild.camp.x, p.z - wild.camp.z).length() < 5.5:
+			return true
 	return false
 
 
@@ -282,10 +293,16 @@ func near_shrine(p: Vector3) -> bool:
 	return false
 
 
-func boat_blocked(at: Vector3, yaw: float, big: float = 1.0, climb: float = -0.45) -> bool:
+const SHIP_EDGE: Array[Vector3] = [Vector3(0, 0, -9.8), Vector3(-1.6, 0, -7.5), Vector3(1.6, 0, -7.5), Vector3(-2.8, 0, -3.5), Vector3(2.8, 0, -3.5), Vector3(-3.0, 0, 1.0), Vector3(3.0, 0, 1.0), Vector3(-2.7, 0, 5.5), Vector3(2.7, 0, 5.5), Vector3(-2.3, 0, 9.8), Vector3(2.3, 0, 9.8)]
+
+
+func boat_blocked(at: Vector3, yaw: float, big: float = 1.0, climb: float = -0.45, ship: bool = false) -> bool:
 	if Vector2(at.x, at.z).length() > brink - 2.0:
 		return true
-	for corner: Vector3 in [Vector3(0, 0, -2.0), Vector3(0, 0, 1.9), Vector3(-0.8, 0, 0), Vector3(0.8, 0, 0), Vector3(-0.5, 0, -1.3), Vector3(0.5, 0, -1.3)]:
+	var edge: Array = SHIP_EDGE if ship else [Vector3(0, 0, -2.0), Vector3(0, 0, 1.9), Vector3(-0.8, 0, 0), Vector3(0.8, 0, 0), Vector3(-0.5, 0, -1.3), Vector3(0.5, 0, -1.3)]
+	if ship:
+		big = 1.0
+	for corner: Vector3 in edge:
 		var q: Vector3 = at + corner.rotated(Vector3.UP, yaw) * big
 		if on_dock(q) or height(q.x, q.z) > climb:
 			return true
@@ -373,14 +390,120 @@ func is_water(p: Vector3) -> bool:
 	return height(p.x, p.z) < -0.3 and not (on_dock(p) and Vector2(p.x, p.z).length() > 10.0)
 
 
+# ------------------------------------------------------------------ waves
+
+## Three long swells: which way each one runs, how tight, how fast, and its share of the height.
+## shaders/water.gdshader draws exactly the same ones.
+const SWELLS: Array = [[Vector2(0.8, 0.6), 0.131, 1.13, 0.5], [Vector2(0.35, 0.937), 0.203, 1.41, 0.3], [Vector2(0.98, -0.2), 0.33, 1.8, 0.2]]
+const LEE: float = 34.0  # how far from land it takes for the waves to reach their full height
+
+
+## How high the sea is standing at one spot.
+func level_at(x: float, z: float) -> float:
+	if rough < 0.02:
+		return 0.0
+	var share: float = 1.0
+	for lee in _lees:
+		share = minf(share, smoothstep(lee.y, lee.y + LEE, Vector2(x - lee.x, z - lee.z).length()))
+	if share <= 0.0:
+		return 0.0
+	var h: float = 0.0
+	for row: Array in SWELLS:
+		h += sin((x * row[0].x + z * row[0].y) * float(row[1]) + clock * float(row[2])) * float(row[3])
+	return h * rough * share
+
+
+## Keeps this screen's waves in time with everybody else's.
+func keep_time(shared: float) -> void:
+	if absf(shared - clock) > 0.35:
+		clock = shared
+
+
+func _find_lees(at: Vector3) -> void:
+	var found: Array[Vector3] = []
+	for isle in isles:
+		found.append(Vector3(isle.pos.x, 9.0 if int(isle.kind) == 3 else 17.0, isle.pos.z))
+	if deep:
+		for wild: Dictionary in ocean.isles_near(at, 420.0):
+			found.append(Vector3(wild.pos.x, float(wild.size) + 7.0, wild.pos.z))
+	found.sort_custom(func(a: Vector3, b: Vector3) -> bool: return Vector2(a.x - at.x, a.z - at.z).length() - a.y < Vector2(b.x - at.x, b.z - at.z).length() - b.y)
+	# Home always counts, wherever you've got to: people and boats may still be there.
+	_lees = found.slice(0, 13)
+	_lees.append(Vector3(0, 30.0, 0))
+	var packed: PackedVector3Array = PackedVector3Array(_lees)
+	while packed.size() < 14:
+		packed.append(Vector3(0, -99.0, 9.0e7))
+	_water_mat.set_shader_parameter("lees", packed)
+
+
+## Tells the water where the boats are, so it leaves the inside of them dry.
+func _bail_out() -> void:
+	var frames: PackedVector3Array = PackedVector3Array()
+	var sizes: PackedVector3Array = PackedVector3Array()
+	var rims: PackedFloat32Array = PackedFloat32Array()
+	for i in 8:
+		var hull: Array = _boats[i].get_meta("hull", []) if i < _boats.size() else []
+		if hull.is_empty():
+			frames.append_array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+			sizes.append(Vector3.ZERO)
+			rims.append(0.0)
+			continue
+		var at: Transform3D = _boats[i].global_transform.orthonormalized()
+		frames.append_array([at.basis.x, at.basis.y, at.basis.z, at.origin])
+		sizes.append(Vector3(hull[0], hull[1], hull[2]))
+		rims.append(hull[3])
+	_water_mat.set_shader_parameter("hull_frames", frames)
+	_water_mat.set_shader_parameter("hull_sizes", sizes)
+	_water_mat.set_shader_parameter("hull_rims", rims)
+
+
 # ------------------------------------------------------------------ look and weather
+
+## What each kind of weather does: wave height, wind, rain, clouds, extra fog, gloom, and whether there's lightning or snow.
+const WEATHERS: Dictionary = {
+	"calm": [0.08, 0.6, 0.0, 0.0, 0.0, 0.0, false, false],
+	"breeze": [0.38, 1.2, 0.0, 0.0, 0.0, 0.0, false, false],
+	"swell": [1.15, 0.9, 0.0, 0.0, 0.0, 0.0, false, false],
+	"rain": [0.5, 1.5, 0.45, 0.8, 0.002, 0.35, false, false],
+	"fog": [0.15, 0.3, 0.0, 0.6, 0.013, 0.12, false, false],
+	"squall": [1.0, 2.5, 1.0, 0.95, 0.004, 0.55, true, false],
+	"gale": [1.7, 3.4, 0.85, 1.0, 0.005, 0.62, true, false],
+	"snow": [0.5, 1.3, 0.0, 0.85, 0.006, 0.18, false, true],
+}
+
+
+func set_weather(kind: String) -> void:
+	weather = kind
+	# There isn't room on a lake for the really big ones.
+	_rough_goal = float(WEATHERS[kind][0]) * (1.0 if deep else 0.42)
+	set_look(_day)
+
+
+func _weathered(look: Dictionary) -> Dictionary:
+	var row: Array = WEATHERS[weather]
+	var gloom: float = row[5]
+	var gray: Color = Color(0.34, 0.39, 0.45)
+	look.wind = maxf(float(row[1]), float(look.wind) * 0.7)
+	look.swell = maxf(float(look.swell) * 0.8, 0.5 + float(row[0]) * 0.9)
+	look.cover = maxf(float(look.cover), float(row[3]))
+	look.fog = float(look.fog) + float(row[4])
+	look.mist = float(look.mist) + float(row[4]) * 1.4
+	look.sun = float(look.sun) * (1.0 - gloom * 0.75)
+	look.ambient = float(look.ambient) * (1.0 - gloom * 0.25)
+	for key: String in ["top", "horizon", "lit", "dark"]:
+		look[key] = Color(look[key]).lerp(gray.darkened(0.3) if key == "dark" or key == "top" else gray.lightened(0.15), gloom)
+	look.deep = Color(look.deep).lerp(Color(0.03, 0.12, 0.15), gloom)
+	return look
+
 
 func set_look(day: int) -> void:
 	_day = clampi(day, 0, LOOKS.size() - 1)
-	_goal = _tinted(LOOKS[_day])
-	_rain.emitting = _day == 2
-	_flies.emitting = _day != 2 and map_index != 1
-	_snow.emitting = map_index == 1
+	_goal = _weathered(_tinted(LOOKS[_day]))
+	var wet_air: float = maxf(float(WEATHERS[weather][2]), 0.8 if _day == 2 else 0.0)
+	_rain.emitting = wet_air > 0.0
+	_rain.amount_ratio = clampf(wet_air, 0.05, 1.0)
+	_flies.emitting = wet_air <= 0.0 and rough < 0.7 and map_index != 1
+	_snow.emitting = map_index == 1 or bool(WEATHERS[weather][7])
 	for bird in _birds:
 		bird.visible = _day == 0
 
@@ -446,7 +569,7 @@ func _apply_look() -> void:
 
 ## Below the surface the light goes blue, then goes.
 func _apply_depth(cam_pos: Vector3) -> void:
-	var down: float = -cam_pos.y
+	var down: float = level_at(cam_pos.x, cam_pos.z) - cam_pos.y
 	var wet: bool = down > 0.05
 	if wet != under:
 		under = wet
@@ -476,6 +599,15 @@ func _apply_depth(cam_pos: Vector3) -> void:
 
 func tick(delta: float, cam_pos: Vector3) -> void:
 	_t += delta
+	clock += delta
+	rough = move_toward(rough, _rough_goal, delta * 0.07)
+	_lee_t -= delta
+	if _lee_t <= 0.0:
+		_lee_t = 0.5
+		_find_lees(cam_pos)
+	_water_mat.set_shader_parameter("clock", clock)
+	_water_mat.set_shader_parameter("rough", rough)
+	_bail_out()
 	for key: String in _goal:
 		_look[key] = lerp(_look[key], _goal[key], clampf(delta * 0.8, 0.0, 1.0))
 	_apply_look()
@@ -511,7 +643,9 @@ func tick(delta: float, cam_pos: Vector3) -> void:
 	piggy.tick(delta)
 	_move_shark(delta)
 	_move_thieves(delta)
-	if _day == 2:
+	_rain.visible = not under and not sheltered
+	_snow.visible = not under and not sheltered
+	if _day == 2 or bool(WEATHERS[weather][6]):
 		_storm_t -= delta
 		if _storm_t <= 0.0:
 			_storm_t = randf_range(5.0, 11.0)
@@ -755,7 +889,7 @@ func bolt(at: Vector3) -> void:
 
 func ripple(at: Vector3, size: float) -> void:
 	var mat: StandardMaterial3D = Kit.material(Color(1, 1, 1, 0.55), 0.3)
-	var mi: MeshInstance3D = Kit.add_mat(self, Kit.ring(0.9, 1.0), mat, Vector3(at.x, 0.12, at.z))
+	var mi: MeshInstance3D = Kit.add_mat(self, Kit.ring(0.9, 1.0), mat, Vector3(at.x, 0.12 + level_at(at.x, at.z), at.z))
 	Kit.no_shadow(mi)
 	mi.scale = Vector3(0.15, 0.1, 0.15)
 	var tw: Tween = create_tween()
@@ -871,7 +1005,8 @@ func _move_shark(delta: float) -> void:
 	if not shark.visible:
 		return
 	var before: Vector3 = shark.position
-	shark.position = shark.position.lerp(_shark_goal, clampf(delta * 6.0, 0.0, 1.0))
+	var goal: Vector3 = _shark_goal + Vector3(0, level_at(_shark_goal.x, _shark_goal.z) if _shark_goal.y > -1.0 else 0.0, 0)
+	shark.position = shark.position.lerp(goal, clampf(delta * 6.0, 0.0, 1.0))
 	var moved: Vector3 = shark.position - before
 	if moved.length() > 0.002:
 		shark.rotation.y = lerp_angle(shark.rotation.y, atan2(-moved.x, -moved.z), clampf(delta * 5.0, 0.0, 1.0))
@@ -1832,7 +1967,13 @@ func set_boats(types: Array) -> void:
 		var spray: GPUParticles3D = Kit.particles(26, 0.6, Color(0.95, 1.0, 1.0, 0.7), 0.3, Vector3(0.7, 0.05, 0.2), Vector2(1.5, 3.2), Vector3(0, -8.0, 0), 0.0)
 		spray.name = "Spray"
 		boat.add_child(spray)
-		spray.position = Vector3(0, 0.15, -2.1)
+		spray.position = Vector3(0, 0.15, -2.1 if not Ship.is_ship(type) else -8.8)
+		if Ship.is_ship(type):
+			spray.scale = Vector3.ONE * 2.6
+		boat.set_meta("ship", Ship.is_ship(type))
+		# Width, length, depth and rim of the part that has to stay dry. The hovercraft hasn't got one.
+		var shape: Vector3 = {1: Vector3(1.0, 1.1, 2.1), 2: Vector3(0.88, 0.9, 2.5)}.get(type, Vector3(0.95, 1.0, 2.25))
+		boat.set_meta("hull", [Ship.BEAM, Ship.LONG, Ship.DRAFT, Ship.RIM] if Ship.is_ship(type) else ([] if type == 4 else [0.95 * shape.x, 1.94 * shape.z, 0.35 * shape.y, 0.43 * shape.y]))
 		spray.emitting = false
 
 
@@ -1842,7 +1983,8 @@ func place_boat(index: int, at: Vector3, yaw: float, speed: float, hover: bool) 
 	var boat: Node3D = _boats[index]
 	var bob: float = float(_look.swell)
 	var ride: float = maxf(height(at.x, at.z), 0.0) + 0.12 if hover else 0.04
-	boat.position = Vector3(at.x, ride + sin(_t * 1.2 + index) * 0.05 * bob, at.z)
+	var ship: bool = boat.get_meta("ship", false)
+	boat.position = Vector3(at.x, ride + sin(_t * (0.7 if ship else 1.2) + index) * 0.05 * bob, at.z)
 	# Leans into turns, lifts its nose at speed, and rocks when somebody jumps in.
 	var delta: float = get_process_delta_time()
 	var turned: float = wrapf(yaw - _boat_yaw[index], -PI, PI) / maxf(delta, 0.001)
@@ -1851,10 +1993,30 @@ func place_boat(index: int, at: Vector3, yaw: float, speed: float, hover: bool) 
 	_boat_rock[index] = maxf(_boat_rock[index] - delta * 0.7, 0.0)
 	var rock: float = sin(_boat_rock[index] * 17.0) * _boat_rock[index]
 	boat.rotation = Vector3(speed * 0.011 + sin(_t * 0.9 + index) * 0.025 * bob + rock * 0.05, yaw, sin(_t * 1.1 + index) * 0.035 * bob + _boat_tilt[index] + rock * 0.13)
+	if ship:
+		# Something this size only nods. Much more and the sea would come in below deck.
+		boat.rotation = Vector3(speed * 0.0012 + sin(_t * 0.6 + index) * 0.005 * bob, yaw, clampf(sin(_t * 0.7 + index) * 0.007 * bob + _boat_tilt[index] * 0.14, -0.045, 0.045))
+	# And it goes up and over whatever the sea is doing under it.
+	var long: float = 8.5 if ship else 1.8
+	var side: float = 2.6 if ship else 0.8
+	var ahead: Vector3 = Vector3(-sin(yaw), 0, -cos(yaw))
+	var right: Vector3 = Vector3(cos(yaw), 0, -sin(yaw))
+	var bow: float = level_at(at.x + ahead.x * long, at.z + ahead.z * long)
+	var stern: float = level_at(at.x - ahead.x * long, at.z - ahead.z * long)
+	var star: float = level_at(at.x + right.x * side, at.z + right.z * side)
+	var port: float = level_at(at.x - right.x * side, at.z - right.z * side)
+	boat.position.y += (bow + stern + star + port) * 0.25
+	boat.rotation.x += atan2(bow - stern, long * 2.0)
+	boat.rotation.z += atan2(star - port, side * 2.0) * (0.8 if ship else 1.0)
 	var spray: GPUParticles3D = boat.get_node("Spray")
 	spray.emitting = absf(speed) > 5.0 and height(at.x, at.z) < 0.0
 	for prop: Node3D in boat.get_meta("props", []):
 		prop.rotation.z += speed * delta * 5.0
+
+
+## Where a boat is standing right now, nodding included.
+func boat_frame(index: int) -> Transform3D:
+	return _boats[index].global_transform if index < _boats.size() else Transform3D.IDENTITY
 
 
 func rock_boat(index: int, hard: float) -> void:
@@ -1871,11 +2033,11 @@ func make_boat(type: int, lit: bool) -> Node3D:
 		2:
 			boat = _make_rocket()
 		3:
-			boat = _make_trawler()
+			return Ship.build(false, lit)
 		4:
 			boat = _make_hover()
 		5:
-			boat = _make_hog()
+			return Ship.build(true, lit)
 		_:
 			boat = _make_dinghy()
 	if lit:
@@ -1964,42 +2126,6 @@ func _make_rocket() -> Node3D:
 		Kit.add(boat, Kit.box(Vector3(0.9, 0.5, 0.1)), Color(0.98, 0.95, 0.9), Vector3(0, 0.55, z + 0.3))
 	for side: float in [-1.0, 1.0]:
 		_outboard(boat, Vector3(0.32 * side, 0.7, 2.4), Color(0.88, 0.16, 0.14))
-	return boat
-
-
-func _make_trawler() -> Node3D:
-	var boat: Node3D = _hull(Color(0.14, 0.22, 0.4), Color(0.95, 0.92, 0.85), Vector3(1.3, 1.5, 2.9))
-	Kit.add(boat, Kit.box(Vector3(1.35, 1.35, 1.1)), Color(0.95, 0.92, 0.85), Vector3(0, 1.05, -1.75))
-	Kit.add(boat, Kit.box(Vector3(1.6, 0.12, 1.4)), Color(0.85, 0.3, 0.22), Vector3(0, 1.78, -1.75))
-	Kit.no_shadow(Kit.add(boat, Kit.box(Vector3(1.0, 0.45, 1.14)), Color(1.0, 0.82, 0.5), Vector3(0, 1.3, -1.75), 1.6))
-	Kit.add(boat, Kit.tube(0.13, 0.15, 0.7), Color(0.85, 0.3, 0.22), Vector3(0.4, 2.15, -1.5))
-	Kit.add(boat, Kit.tube(0.05, 0.07, 3.0), Color(0.45, 0.32, 0.22), Vector3(0, 2.0, -0.9))
-	var boom: MeshInstance3D = Kit.add(boat, Kit.tube(0.035, 0.045, 2.6), Color(0.45, 0.32, 0.22), Vector3(0, 2.7, 0.2))
-	boom.rotation.x = 1.1
-	for z: float in [-0.5, 0.4, 1.7]:
-		Kit.add(boat, Kit.box(Vector3(1.7, 0.09, 0.36)), Color(0.66, 0.47, 0.31), Vector3(0, 0.5, z))
-	for i in 5:
-		var tire: MeshInstance3D = Kit.add(boat, Kit.ring(0.12, 0.25), Color(0.08, 0.08, 0.1), Vector3(1.17 if i % 2 == 0 else -1.17, 0.3, -1.0 + i * 0.5))
-		tire.rotation.z = PI * 0.5
-	_outboard(boat, Vector3(0, 0.95, 2.75), Color(0.85, 0.3, 0.22))
-	return boat
-
-
-## The trawler again, dipped in gold, with a snout.
-func _make_hog() -> Node3D:
-	var boat: Node3D = _make_trawler()
-	var gold: StandardMaterial3D = Kit.material(Color(1.0, 0.78, 0.25), 0.18, 0.18)
-	gold.metallic = 0.7
-	gold.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for part in boat.get_children():
-		if part is MeshInstance3D:
-			part.material_override = gold
-	var snout: MeshInstance3D = Kit.add(boat, Kit.tube(0.3, 0.36, 0.3), Color(1.0, 0.56, 0.66), Vector3(0, 0.55, -2.75))
-	snout.rotation.x = PI * 0.5
-	for side: float in [-1.0, 1.0]:
-		Kit.add(boat, Kit.ball(0.07), Color(0.35, 0.1, 0.16), Vector3(0.12 * side, 0.57, -2.92))
-		var ear: MeshInstance3D = Kit.add(boat, Kit.tube(0.02, 0.24, 0.45), Color(1.0, 0.56, 0.66), Vector3(0.55 * side, 2.05, -2.0))
-		ear.rotation.z = -0.4 * side
 	return boat
 
 

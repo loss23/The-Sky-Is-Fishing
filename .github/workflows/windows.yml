@@ -19,7 +19,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v5
 
@@ -42,7 +42,7 @@ jobs:
           mkdir -p build && touch build/.gdignore
           timeout 300 godot --headless --path . --import > build/log.txt 2>&1 || echo "import ended with $?" >> build/log.txt
           code=0
-          timeout 1500 godot --headless --path . -s extras/tests/tour.gd >> build/log.txt 2>&1 || code=$?
+          timeout 2000 godot --headless --path . -s extras/tests/tour.gd >> build/log.txt 2>&1 || code=$?
           cat build/log.txt
           # Every script error or failed check becomes a note on the run, with the file and line in it.
           grep -A2 "SCRIPT ERROR\|Parse Error\|^FAIL" build/log.txt | grep -v '^--' | paste -sd' ' | sed 's/SCRIPT ERROR\|FAIL  /\n&/g' | cut -c1-420 | awk 'NF && !seen[$0]++' > build/errors.txt || true
