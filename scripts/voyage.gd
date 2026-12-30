@@ -192,7 +192,7 @@ func srv_tick(delta: float) -> void:
 	if _more_t <= 0.0:
 		_more_t = 3.0
 		_srv_thin()
-		for i in mini(PREY - _prey.size(), 5):
+		for i in mini(PREY - _prey.size(), 10):
 			var id: int = _srv_hatch()
 			if id != 0:
 				_new_prey.rpc(id, _prey[id])

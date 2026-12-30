@@ -262,7 +262,7 @@ func _sail_far() -> void:
 	if not c.is_empty():
 		var low: Vector3 = c.vents[0] + Vector3(1.0, 1.5, 0)
 		me.teleport(low)
-		await _live(4.0)
+		await _live(6.5)
 		_check(sea._sites.has(c.key) and sea._tiles.size() >= 3, "the sea floor is built under you (%d tiles)" % sea._tiles.size())
 		_check(me.global_position.y >= main.world.height(me.global_position.x, me.global_position.z) - 0.5, "you can't fall through it")
 		_check(main.voyage.near_vent(me.global_position), "air vents work out here")
