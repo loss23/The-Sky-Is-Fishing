@@ -14,16 +14,16 @@ const STEP_X: float = 1.32
 const STEP_Y: float = 1.42
 const PER_PAGE: int = 8  # fish at the market; stores never have more than twelve things
 const HELLOS: Array = [
-	["Fresh today? Let's see them.", "I pay by weight, and by mood."],
+	["Fresh today? Let's see them.", "I pay by weight, and a bit by mood."],
 	["Something here always bites.", "Don't lick that one."],
-	["Dress for the weather you'll get.", "Forgot your lunch again?"],
+	["Dress for the weather you'll get.", "You forgot your lunch again."],
 	["A good rod forgives a lot.", "Careful, that one's springy."],
 	["She floats. I checked twice.", "No refunds after sinking."],
 	["It suits you. Everything does.", "The otter picked you."],
 	["You'd be amazed what a shovel solves.", "Two hands, eight tools."],
 	["Down is easy. Up costs extra.", "Mind the pressure, love."],
 ]
-const THANKS: Array[String] = ["Good choice!", "Pleasure doing business.", "Look after it!", "You won't regret it. Probably."]
+const THANKS: Array[String] = ["Good choice!", "Pleasure doing business.", "Look after it.", "You won't regret it. Probably."]
 
 var hud: CanvasLayer
 var main: Node3D
@@ -130,7 +130,7 @@ func open(which: int) -> void:
 	_show_set.add_child(_keeper)
 	_keeper.position = Vector3(-0.72, -0.62, -1.0)
 	var lines: Array = HELLOS[which % HELLOS.size()]
-	say(lines[randi() % lines.size()])
+	speak(lines[randi() % lines.size()])
 	_full.visible = true
 	_check()
 
@@ -140,6 +140,7 @@ func close() -> void:
 		return
 	_full.visible = false
 	store = -1
+	main.voice.hush()
 	# Nothing here needs to exist until the next visit.
 	_clear_shelf()
 	if _model != null:
@@ -148,7 +149,13 @@ func close() -> void:
 
 
 func say(words: String) -> void:
-	_speech.text = "“%s”" % words
+	_speech.text = words
+
+
+## Out loud, in this keeper's own voice.
+func speak(words: String) -> void:
+	say(words)
+	main.voice.say("Keeper %d" % store, words)
 
 
 # ------------------------------------------------------------------ the two little stages
@@ -263,7 +270,7 @@ func _check() -> void:
 	if _seen != "" and _hope > 0.0:
 		_hope = 0.0
 		_glad = 1.5
-		say(THANKS[randi() % THANKS.size()])
+		speak(THANKS[randi() % THANKS.size()])
 	_seen = now
 	var same: bool = fresh.size() == _list.size() and not _slots.is_empty()
 	for i in fresh.size():

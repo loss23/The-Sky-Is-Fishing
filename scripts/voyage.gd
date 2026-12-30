@@ -18,7 +18,9 @@ var _next: int = 1
 var _more_t: float = 5.0
 var _ready_at: Dictionary = {}  # player -> when their harpoon is loaded again
 var _sting_t: Dictionary = {}
-var _hint_t: float = 0.0
+var _stocked: Dictionary = {}  # host: sectors that already have today's loot
+var _look_t: float = 0.0
+var _tow_t: float = 5.0
 
 
 func on() -> bool:
@@ -71,6 +73,9 @@ func near_folk(pos: Vector3) -> int:
 
 func near_vent(pos: Vector3) -> bool:
 	for at: Vector3 in main.world.reef.vents:
+		if Vector2(at.x - pos.x, at.z - pos.z).length() < VENT_REACH and pos.y - at.y < 7.0:
+			return true
+	for at: Vector3 in main.world.ocean.vents_near(pos):
 		if Vector2(at.x - pos.x, at.z - pos.z).length() < VENT_REACH and pos.y - at.y < 7.0:
 			return true
 	return false
@@ -145,10 +150,18 @@ func _srv_hatch() -> int:
 		if roll <= 0.0:
 			pick = row
 			break
+	# Near somebody, wherever they've got to.
+	var crowd: Array = main.players.keys()
+	var who: Vector3 = main.players[crowd[randi() % crowd.size()]].global_position if not crowd.is_empty() else Vector3.ZERO
+	var home: bool = Vector2(who.x, who.z).length() < 230.0
 	var sites: Array = main.world.reef.sites.values()
+	if not home:
+		sites = main.world.ocean.sites_near(who, 150.0)
+		if sites.is_empty():
+			sites = [who]
 	for attempt in 40:
-		var mid: Vector3 = Vector3.ZERO
-		var far: float = 170.0
+		var mid: Vector3 = Vector3.ZERO if home else who
+		var far: float = 170.0 if home else 85.0
 		if attempt < 28 and randf() < 0.8:
 			mid = sites[randi() % sites.size()]
 			far = 26.0
@@ -162,11 +175,11 @@ func _srv_hatch() -> int:
 		for k in 4:
 			ground = maxf(ground, main.world.height(x + cos(k * PI * 0.5) * wide, z + sin(k * PI * 0.5) * wide))
 		var low: float = minf(-ground - 2.0, float(pick[2]))
-		if low < float(pick[1]) or Vector2(x, z).length() > 178.0:
+		if low < float(pick[1]) or (home and Vector2(x, z).length() > 178.0):
 			continue
-		var home: Vector3 = Vector3(x, -randf_range(float(pick[1]), low), z)
+		var lair: Vector3 = Vector3(x, -randf_range(float(pick[1]), low), z)
 		var pace: float = 0.35 if int(pick[0]) == Kit.JELLY else randf_range(0.8, 2.0)
-		_prey[_next] = [int(pick[0]), home, wide, randf() * TAU, pace * (1.0 if randf() < 0.5 else -1.0), int(pick[4])]
+		_prey[_next] = [int(pick[0]), lair, wide, randf() * TAU, pace * (1.0 if randf() < 0.5 else -1.0), int(pick[4])]
 		_next += 1
 		return _next - 1
 	return 0
@@ -177,12 +190,116 @@ func srv_tick(delta: float) -> void:
 		return
 	_more_t -= delta
 	if _more_t <= 0.0:
-		_more_t = 6.0
-		if _prey.size() < PREY:
+		_more_t = 3.0
+		_srv_thin()
+		for i in mini(PREY - _prey.size(), 5):
 			var id: int = _srv_hatch()
 			if id != 0:
 				_new_prey.rpc(id, _prey[id])
 	_srv_stings(delta)
+	_look_t -= delta
+	if _look_t <= 0.0:
+		_look_t = 0.7
+		_srv_explore()
+	_tow_t -= delta
+	if _tow_t <= 0.0:
+		_tow_t = 5.0
+		_srv_tow()
+
+
+## Fish nobody is anywhere near are let go, so there can be others where people are.
+func _srv_thin() -> void:
+	var gone: Array = []
+	for id: int in _prey:
+		if _nearest(_prey[id][1]) > 260.0:
+			gone.append(id)
+	for id: int in gone:
+		_prey.erase(id)
+	if not gone.is_empty():
+		_lost_prey.rpc(gone)
+
+
+## How far the closest player is, looking down from above.
+func _nearest(at: Vector3) -> float:
+	var least: float = 99999.0
+	for pid: int in main.players:
+		var here: Vector3 = main.players[pid].global_position
+		least = minf(least, Vector2(here.x - at.x, here.z - at.z).length())
+	return least
+
+
+func _srv_tow() -> void:
+	for i in main.boats.size():
+		var at: Vector3 = main.boats[i].pos
+		if main.boats[i].seats.count(0) == main.boats[i].seats.size() and Vector2(at.x, at.z).length() > 190.0 and _nearest(at) > 150.0:
+			main.srv_tow(i)
+			return
+
+
+## Marks how far out the crew has been, charts what they land on, and puts something worth finding up ahead.
+func _srv_explore() -> void:
+	var ocean: Node3D = main.world.ocean
+	var fresh: bool = false
+	for pid: int in main._srv:
+		if not main.players.has(pid):
+			continue
+		var at: Vector3 = main.players[pid].global_position
+		if at.y < -120.0:
+			continue
+		var far: int = int(Vector2(at.x, at.z).length())
+		srv_quest("far", 0, far, true)
+		if far > int(main.crew.farthest) + 20:
+			main.crew.farthest = far
+			main._crew_dirty = true
+		if far < 200:
+			continue
+		var isle: Dictionary = ocean.isle_at(at)
+		if not isle.is_empty() and at.y > 0.3 and main.seat_of(pid).is_empty() and not main.crew.charted.has(isle.key):
+			main.crew.charted.append(isle.key)
+			var pay: int = mini(20 + int(isle.pos.length() / 50.0), 90)
+			main.crew.wallet = int(main.crew.wallet) + pay
+			main._crew_dirty = true
+			_charted.rpc(pid, isle.name, int(isle.kind), pay)
+			srv_quest("chart", 0, 1)
+		for c: Dictionary in ocean.nearby(at):
+			if not _stocked.has(c.key):
+				_stocked[c.key] = true
+				fresh = _srv_scatter(c) or fresh
+	for lid: int in main.loot.keys():
+		var spot: Vector3 = main.loot[lid][1]
+		if int(main.loot[lid][0]) != 7 and Vector2(spot.x, spot.z).length() > 230.0 and _nearest(spot) > 650.0:
+			main.loot.erase(lid)
+			fresh = true
+	if fresh:
+		main._set_loot.rpc(main.loot)
+
+
+## Today's finds for one sector: something on the beach, and something on the bottom.
+func _srv_scatter(c: Dictionary) -> bool:
+	var before: int = main._next_loot
+	if not c.isle.is_empty():
+		var isle: Dictionary = c.isle
+		var what: int = {1: 0, 2: 1, 6: 2, 7: 2, 8: 0}.get(int(isle.kind), -1)
+		for i in 0 if what < 0 else 3 + int(float(isle.size) / 7.0):
+			for attempt in 8:
+				var a: float = randf() * TAU
+				var r: float = randf_range(4.6, float(isle.size) * 0.95)
+				var at: Vector3 = isle.pos + Vector3(sin(a) * r, 0, cos(a) * r)
+				at.y = main.world.height(at.x, at.z)
+				if at.y > 0.35 and at.y < 5.0:
+					main.loot[main._next_loot] = [what, at]
+					main._next_loot += 1
+					break
+	if not c.site.is_empty():
+		for i in 6:
+			var a: float = randf() * TAU
+			var r: float = randf_range(7.0, 19.0)
+			var at: Vector3 = c.site.pos + Vector3(sin(a) * r, 0, cos(a) * r)
+			at.y = main.world.height(at.x, at.z)
+			if at.y < -5.0:
+				main.loot[main._next_loot] = [6 if i < 2 else 5, at]
+				main._next_loot += 1
+	return main._next_loot != before
 
 
 ## Air, pressure and depth for one diver. Returns what it does to their health each second.
@@ -280,6 +397,7 @@ func srv_use(pid: int, at: Vector3) -> bool:
 func srv_stock(pile: Dictionary) -> void:
 	if not on():
 		return
+	_stocked.clear()
 	for i in 18 + 3 * main._srv.size():
 		var chest: bool = i % 6 == 0
 		for attempt in 20:
@@ -415,6 +533,22 @@ func _all_prey(data: Dictionary) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
+func _lost_prey(ids: Array) -> void:
+	if main.world.reef != null:
+		for id: int in ids:
+			main.world.reef.drop_prey(id)
+
+
+@rpc("authority", "call_local", "reliable")
+func _charted(pid: int, called: String, kind: int, pay: int) -> void:
+	main.sfx.play("win")
+	if main.is_me(pid):
+		main.hud.announce(called, "New on the chart!  +%d coins.  %s" % [pay, main.world.ocean.HINTS[kind]], 5.0)
+	else:
+		main.hud.toast("%s charted %s  +%d coins" % [main.who(pid), called, pay], 2)
+
+
+@rpc("authority", "call_local", "reliable")
 func _new_prey(id: int, row: Array) -> void:
 	if main.world.reef != null:
 		main.world.reef.add_prey(id, row)
@@ -454,8 +588,9 @@ func _stung() -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _say(who: int, words: String) -> void:
-	speech = [folk_name(who), words, 5.0 + words.length() * 0.05]
-	main.sfx.play("quack", [1.3, 0.6, 1.8, 0.9][who])
+	speech = [folk_name(who), words, maxf(4.0 + words.length() * 0.05, main.voice.length_of(folk_name(who), words) + 1.5)]
+	if main.voice.say(folk_name(who), words) <= 0.0:
+		main.sfx.play("quack", [1.3, 0.6, 1.8, 0.9][who])
 
 
 @rpc("authority", "call_local", "reliable")

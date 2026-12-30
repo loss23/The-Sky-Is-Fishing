@@ -182,6 +182,9 @@ func _sights(me: Node3D) -> Array:
 	var out: Array = []
 	for isle: Dictionary in world.isles:
 		out.append([isle.pos + Vector3(0, 1.0, 0), isle.name])
+	if world.deep:
+		for isle: Dictionary in world.ocean.isles_near(me.global_position, 600.0):
+			out.append([isle.pos + Vector3(0, 1.0, 0), isle.name if main.crew.charted.has(isle.key) else "An island nobody has charted"])
 	if main.undertow_up():
 		out.append([main.undertow_spot() + Vector3(0, 4.0, 0), "The Undertow"])
 	if main.heron_up():
@@ -307,7 +310,7 @@ func _srv_dig(pid: int, at: Vector3) -> bool:
 	_dug.rpc(pid, at)
 	var p: Dictionary = main._srv[pid]
 	# Other islands have better things buried in them.
-	var abroad: bool = world.area_at(at) > 0
+	var abroad: bool = world.area_at(at) > 0 or (world.deep and not world.ocean.isle_at(at).is_empty())
 	var roll: float = randf()
 	if roll < (0.14 if abroad else 0.05):
 		var sum: int = randi_range(30, 60)

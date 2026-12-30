@@ -13,6 +13,7 @@ const Cooler := preload("res://scripts/cooler.gd")
 const Looks := preload("res://scripts/looks.gd")
 const Tools := preload("res://scripts/tools.gd")
 const Dream := preload("res://scripts/dream.gd")
+const Voice := preload("res://scripts/voice.gd")
 const Voyage := preload("res://scripts/voyage.gd")
 const Cutscene := preload("res://scripts/cutscene.gd")
 
@@ -73,7 +74,7 @@ var boats: Array[Dictionary] = []  # seats, pos, yaw, speed, view, view_yaw
 var loot: Dictionary = {}  # id -> [0 crate / 1 berries, position]
 var map_choice: int = 0
 var difficulty: int = 1  # chosen on the menu; the host's choice counts
-var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true, "scenes": true, "intro": true, "first": false, "look": []}
+var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "voice": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true, "scenes": true, "intro": true, "first": false, "look": []}
 var journal: Dictionary = {}  # fish name -> [times caught, heaviest kg]
 
 var _my_name: String = "Angler"
@@ -87,6 +88,9 @@ var _spot: Vector3 = Vector3.ZERO
 var _spot_on: bool = false
 var _spot_t: float = 0.0
 var _gull_t: float = 0.0
+var _wild_place: String = ""
+var _shark_mid: Vector3 = Vector3.ZERO  # what it circles: home, or the crew once they leave
+var _shark_ring: float = 33.0
 var _shark_at: Vector2 = Vector2(0.0, 33.0)  # angle, distance from the island
 var _shark_rest: float = 0.0
 var _shark_down: float = 0.0
@@ -117,6 +121,7 @@ var pack: Node  # what everyone is carrying
 var dream: Node  # nothing to see here
 var cooler: Node  # throwing fish into the big red box
 var tools: Node  # what everyone holds in the other hand
+var voice: Node  # spoken lines
 var voyage: Node  # diving and quests on the deep sea map
 var sky_home: bool = false  # beaten, but back above the clouds
 var deep_show: bool = false  # a scene wants the Undertow above water
@@ -157,6 +162,9 @@ func _ready() -> void:
 	build_world(0)
 	sfx = Sfx.new()
 	add_child(sfx)
+	voice = Voice.new()
+	voice.main = self
+	add_child(voice)
 	dream = Dream.new()
 	dream.name = "Dream"
 	dream.main = self
@@ -207,7 +215,7 @@ func _after_intro() -> void:
 	hud.replay_menu()
 
 
-func build_world(index: int) -> void:
+func build_world(index: int, sea: int = 0) -> void:
 	var high: bool = true
 	if world != null:
 		high = world.high_quality
@@ -215,6 +223,7 @@ func build_world(index: int) -> void:
 		world.queue_free()
 	world = World.new()
 	world.map_index = index
+	world.sea = sea
 	add_child(world)
 	world.set_quality(high)
 	_show_boats()
@@ -230,16 +239,6 @@ func _show_boats() -> void:
 func choose_map(index: int) -> void:
 	# The world itself is built when a game starts.
 	map_choice = index % Kit.DEEP_MAP
-
-
-## Beating the Night Heron opens the deep sea for good. So does having got past week 3 on any difficulty.
-func deep_unlocked() -> bool:
-	if has_trophy("heron"):
-		return true
-	for diff in Kit.LEVELS.size():
-		if best_day(diff) > LAST_DAY * 3:
-			return true
-	return false
 
 
 func choose_deep(yes: bool) -> void:
@@ -779,6 +778,8 @@ func _watch_area() -> void:
 	var me: Node3D = my_player()
 	if me == null or not (playing() or phase == "lobby"):
 		return
+	if world.deep:
+		_watch_wild(me.global_position)
 	var here: int = world.area_at(me.global_position)
 	if here == _area:
 		return
@@ -791,6 +792,17 @@ func _watch_area() -> void:
 			trophy("places")
 		var hints: Array = ["Salvage crates and driftwood", "Berries to eat, and a warm brazier", "The rarest fish swim here", "Soak to get warm and heal", "Offer a fish for a blessing", "Dig where X marks the spot"]
 		hud.announce(world.isles[here - 1].name, hints[int(world.isles[here - 1].kind) - 1], 3.0)
+
+
+## The same for the islands past the edge of the chart.
+func _watch_wild(at: Vector3) -> void:
+	var isle: Dictionary = world.ocean.isle_at(at)
+	var called: String = isle.get("name", "")
+	if called == _wild_place:
+		return
+	_wild_place = called
+	if called != "" and crew.charted.has(isle.key):
+		hud.announce(called, world.ocean.HINTS[int(isle.kind)], 3.0)
 
 
 func near_wood(pos: Vector3) -> int:
@@ -1587,7 +1599,14 @@ func _forget_save() -> void:
 
 
 func _reset_crew() -> void:
+	# Every deep sea run gets an ocean of its own, and keeps it.
+	var sea: int = int(crew.get("sea", 0))
+	if map_choice != Kit.DEEP_MAP:
+		sea = 0
+	elif sea == 0:
+		sea = randi_range(1, 999999)
 	crew = {
+		"sea": sea, "charted": [], "farthest": 0,
 		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0, "foe": -1, "call": 0, "quests": {}, "finished": [], "kinds": [], "stones": [false, false, false], "slept": false,
 		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "tools": [], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
 	}
@@ -1888,7 +1907,36 @@ func _srv_gull_result(pid: int, dodged: bool) -> void:
 
 
 func _shark_pos() -> Vector3:
-	return Vector3(sin(_shark_at.x) * _shark_at.y, _shark_down, cos(_shark_at.x) * _shark_at.y)
+	return _shark_mid + Vector3(sin(_shark_at.x) * _shark_at.y, _shark_down, cos(_shark_at.x) * _shark_at.y)
+
+
+## Out in the endless sea the shark comes along, a little way behind.
+func _srv_shark_follow() -> void:
+	if not deep_sea():
+		_shark_mid = Vector3.ZERO
+		_shark_ring = 33.0
+		return
+	var here: Vector3 = _shark_pos()
+	var lead: int = 0
+	for pid: int in _srv:
+		if not players.has(pid):
+			continue
+		var at: Vector3 = players[pid].global_position
+		if Vector2(at.x - here.x, at.z - here.z).length() < 140.0:
+			return
+		lead = pid
+	if lead == 0:
+		return
+	var goal: Vector3 = players[lead].global_position
+	var isle: Dictionary = world.ocean.isle_at(goal)
+	_shark_mid = Vector3(goal.x, 0, goal.z) if isle.is_empty() else isle.pos
+	_shark_ring = 33.0 if isle.is_empty() else float(isle.size) + 16.0
+	if Vector2(goal.x, goal.z).length() < 120.0:
+		_shark_mid = Vector3.ZERO
+		_shark_ring = 33.0
+	_shark_at = Vector2(randf() * TAU, _shark_ring + 40.0)
+	_shark_down = 0.0
+	_shark_rest = maxf(_shark_rest, 12.0)
 
 
 ## Goes for swimmers first, then for the nearest fish on a line. Otherwise it circles.
@@ -1896,6 +1944,7 @@ func _srv_shark(delta: float) -> void:
 	if not _shark_on:
 		return
 	_shark_rest -= delta
+	_srv_shark_follow()
 	var here: Vector3 = _shark_pos()
 	var prey: int = 0
 	var goal: Vector3 = Vector3.ZERO
@@ -1922,15 +1971,15 @@ func _srv_shark(delta: float) -> void:
 				swimmer = wet
 	var speed: float = 2.6
 	var turn: float = speed * delta / _shark_at.y
-	var far: float = 33.0
+	var far: float = _shark_ring
 	if prey != 0:
 		speed = ((3.4 if deep_sea() else 4.0) if swimmer else 2.4) + 0.4 * lap()
-		var gap: float = wrapf(atan2(goal.x, goal.z) - _shark_at.x, -PI, PI)
+		var gap: float = wrapf(atan2(goal.x - _shark_mid.x, goal.z - _shark_mid.z) - _shark_at.x, -PI, PI)
 		var most: float = speed * delta / _shark_at.y
 		turn = clampf(gap, -most, most)
-		far = Vector2(goal.x, goal.z).length()
+		far = Vector2(goal.x - _shark_mid.x, goal.z - _shark_mid.z).length()
 	_shark_at.x = wrapf(_shark_at.x + turn, -PI, PI)
-	_shark_at.y = clampf(move_toward(_shark_at.y, far, speed * delta), 17.0, world.brink - 6.0)
+	_shark_at.y = clampf(move_toward(_shark_at.y, far, speed * delta), 17.0 if _shark_mid == Vector3.ZERO else 4.0, minf(world.brink - 6.0, 220.0))
 	# In the deep sea it follows divers down.
 	_shark_down = move_toward(_shark_down, minf(goal.y, 0.0) if swimmer and deep_sea() else 0.0, 2.4 * delta)
 	if prey == 0 or _shark_pos().distance_to(goal) > 1.5:
@@ -1942,7 +1991,7 @@ func _srv_shark(delta: float) -> void:
 		lost = pack.srv_lose(prey, 0.3)
 		_dirty = true
 		_srv_hurt(prey, 30.0)
-		_yank.rpc_id(prey, -Vector3(goal.x, 0, goal.z).normalized() * 11.0 + Vector3(0, 10, 0))
+		_yank.rpc_id(prey, -Vector3(goal.x - _shark_mid.x, 0, goal.z - _shark_mid.z).normalized() * 11.0 + Vector3(0, 10, 0))
 	srv_cancel(prey)
 	_chomped.rpc(prey, swimmer, lost)
 
@@ -1971,6 +2020,14 @@ func _berth(slot: int, type: int) -> Array:
 func _aboard(pid: int) -> int:
 	var seat: Array = seat_of(pid)
 	return int(boats[seat[0]].type) if not seat.is_empty() else -1
+
+
+## An empty boat left far from home is back at its mooring by the time anyone looks for it.
+func srv_tow(index: int) -> void:
+	var data: Array = _fleet_now()
+	data[index] = _berth(index, int(boats[index].type))
+	_launch.rpc(data)
+	_toast.rpc("%s drifted back to the dock" % Kit.BOATS[int(boats[index].type)][0], 0)
 
 
 func _fleet_now() -> Array:
@@ -2540,6 +2597,12 @@ func _srv_drop_wood(at_wreck: bool = false) -> void:
 
 
 ## Hunger, cold and health. Returns false if the run just ended.
+func _srv_visit(place: Variant) -> void:
+	if not _visited.has(place):
+		_visited[place] = true
+		_srv_job("visit", _visited.size(), true)
+
+
 func _srv_survive(delta: float) -> bool:
 	var harsh: float = float(level_row()[5]) * (1.0 + (0.0 if free_play() else 0.15 * lap()))
 	var land: Dictionary = Kit.MAPS[world.map_index]
@@ -2561,10 +2624,13 @@ func _srv_survive(delta: float) -> bool:
 			continue
 		var at: Vector3 = players[pid].global_position
 		p.food = maxf(p.food - HUNGER * harsh * CALM * float(land.hunger) * pow(0.8, level("lunch")) * delta, 0.0)
-		var place: int = world.area_at(at)
-		if place > 0 and not _visited.has(place):
-			_visited[place] = true
-			_srv_job("visit", _visited.size(), true)
+		var place: Variant = world.area_at(at)
+		if place == 0 and world.deep:
+			var wild: Dictionary = world.ocean.isle_at(at)
+			if not wild.is_empty():
+				place = wild.key
+		if place is Vector2i or int(place) > 0:
+			_srv_visit(place)
 		if world.in_spring(at):
 			p.hp = minf(p.hp + 4.0 * delta, 100.0)
 		if cozy(at) or _aboard(pid) == 3 or _aboard(pid) == 5:
@@ -3518,7 +3584,7 @@ func _req(what: String, value: int) -> void:
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _move(pid: int, pos: Vector3, yaw: float) -> void:
-	if multiplayer.get_remote_sender_id() == pid and players.has(pid) and pos.is_finite() and pos.length() < 420.0:
+	if multiplayer.get_remote_sender_id() == pid and players.has(pid) and pos.is_finite() and pos.length() < world.brink + 420.0:
 		players[pid].net_move(pos, yaw)
 
 
@@ -3527,8 +3593,12 @@ func _move(pid: int, pos: Vector3, yaw: float) -> void:
 @rpc("authority", "call_local", "reliable")
 func _set_crew(data: Dictionary) -> void:
 	crew = data
-	if int(crew.map) != world.map_index:
-		build_world(int(crew.map))
+	if int(crew.map) != world.map_index or int(crew.get("sea", 0)) != world.sea:
+		build_world(int(crew.map), int(crew.get("sea", 0)))
+	if crew.get("charted", []).size() >= 15:
+		trophy("mapper")
+	if int(crew.get("farthest", 0)) >= 3000:
+		trophy("horizon")
 	world.set_wanted(int(crew.wanted), float(crew.rate))
 	if crew.fleet.has(1) and crew.fleet.has(2) and crew.fleet.has(3) and crew.fleet.has(4):
 		trophy("fleet")
@@ -3707,7 +3777,7 @@ func _emote(kind: int) -> void:
 func _ping(at: Vector3) -> void:
 	var pid: int = _from()
 	var row: Array = stats_of(pid)
-	if row.size() < 2 or not at.is_finite() or at.length() > 400.0:
+	if row.size() < 2 or not at.is_finite() or at.length() > world.brink + 400.0:
 		return
 	sfx.play("bite", 0.7)
 	world.ping(at, tint_of(row), str(row[0]))
@@ -3770,7 +3840,7 @@ func _set_seats(data: Array) -> void:
 ## Only the driver of a boat may move it.
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _move_boat(index: int, pos: Vector3, yaw: float, speed: float) -> void:
-	if index < 0 or index >= boats.size() or not pos.is_finite() or pos.length() > 200.0:
+	if index < 0 or index >= boats.size() or not pos.is_finite() or pos.length() > world.brink + 200.0:
 		return
 	var b: Dictionary = boats[index]
 	if multiplayer.get_remote_sender_id() == int(b.seats[0]):
@@ -4245,6 +4315,7 @@ func set_pref(key: String, value: Variant) -> void:
 func apply_prefs() -> void:
 	sfx.set_volume("Sounds", prefs.sound)
 	sfx.set_volume("Music", prefs.music)
+	sfx.set_volume("Voice", prefs.voice)
 	if world.high_quality != bool(prefs.high):
 		world.set_quality(prefs.high)
 	var full_now: bool = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN

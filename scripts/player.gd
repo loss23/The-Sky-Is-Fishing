@@ -678,12 +678,23 @@ func _move_local(delta: float) -> void:
 		flat = flat.normalized() * 16.6
 		global_position.x = flat.x
 		global_position.z = flat.y
+	_stay_above()
 	if global_position.y < (-400.0 if main.world.deep else -12.0):
 		teleport(Vector3(4, 2, 4))
 	if act != "idle" or _inside:
 		_body.rotation.y = lerp_angle(_body.rotation.y, _yaw, clampf(delta * 12.0, 0.0, 1.0))
 	elif wish.length() > 0.1:
 		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-wish.x, -wish.z), clampf(delta * 12.0, 0.0, 1.0))
+
+
+## The far sea floor is put down as you go. If you ever beat it there, this holds you up.
+func _stay_above() -> void:
+	if not main.world.deep or global_position.y < -120.0 or maxf(absf(global_position.x), absf(global_position.z)) < 195.0:
+		return
+	var floor_y: float = main.world.height(global_position.x, global_position.z)
+	if global_position.y < floor_y - 0.4:
+		global_position.y = floor_y + 0.1
+		velocity.y = maxf(velocity.y, 0.0)
 
 
 ## Swims wherever the camera points. Space goes up and C goes down.
@@ -709,6 +720,7 @@ func _swim_down(delta: float, stick: Vector2) -> void:
 		flat = flat.normalized() * main.world.brink
 		global_position.x = flat.x
 		global_position.z = flat.y
+	_stay_above()
 	if main.phase == "dream":
 		# The dream has edges.
 		if flat.length() > 34.0:

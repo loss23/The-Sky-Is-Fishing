@@ -7,6 +7,7 @@ const Angler := preload("res://scripts/angler.gd")
 const Heron := preload("res://scripts/heron.gd")
 const Undertow := preload("res://scripts/undertow.gd")
 const Sleeper := preload("res://scripts/sleeper.gd")
+const Ocean := preload("res://scripts/ocean.gd")
 const Reef := preload("res://scripts/reef.gd")
 const Piggy := preload("res://scripts/piggy.gd")
 
@@ -40,6 +41,15 @@ var undertow: Node3D
 var heron: Node3D
 var piggy: Node3D
 var sleeper: Node3D  # best left alone
+var sea: int = 0  # the number the endless ocean grows from, set before the world enters the tree
+var ocean: Node3D  # the endless part, past the home waters
+var into: Node3D  # where new pieces go: this world, or one far-off island
+var tree_sort: String = ""  # the only kind of tree to plant, or nothing for this map's own
+var tuft: ArrayMesh  # one tuft of grass
+var _tree_kinds: Dictionary = {}
+var _rock: ArrayMesh
+var _water: MeshInstance3D
+var _bump_maps: Dictionary = {}
 var reef: Node3D  # everything under the deep sea, or null on the lakes
 var deep: bool = false  # the deep sea has a floor worth visiting
 var clear: float = 1.0  # how much of the fog a lantern leaves
@@ -61,7 +71,6 @@ var _gape: float = 0.0
 var _boat_yaw: Array[float] = []
 var _boat_tilt: Array[float] = []
 var _boat_rock: Array[float] = []
-var _fronds: Array[Node3D] = []
 var _crabs: Array[Dictionary] = []
 var _pod: Array[Node3D] = []  # dolphins
 var _pod_t: float = 14.0
@@ -102,6 +111,7 @@ var _hotspot: Node3D
 var _birds: Array[Node3D] = []
 var _swimmers: Array[Dictionary] = []
 var _noise: FastNoiseLite = FastNoiseLite.new()
+var _patches: FastNoiseLite = FastNoiseLite.new()
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _t: float = 0.0
 var _storm_t: float = 4.0
@@ -110,15 +120,19 @@ var _day: int = 0
 
 
 func _ready() -> void:
+	into = self
 	_noise.seed = 11
 	_noise.frequency = 0.12
+	_patches.seed = 5
+	_patches.frequency = 0.03
 	_rng.seed = 7
 	_map = Kit.MAPS[map_index]
 	for row: Array in _map.isles:
 		isles.append({"name": row[0], "kind": row[1], "pos": Vector3(sin(row[2]) * float(row[3]), 0, cos(row[2]) * float(row[3]))})
 	deep = map_index == Kit.DEEP_MAP
 	if deep:
-		brink = 186.0
+		# There is no edge. This is only where the arithmetic starts to wobble.
+		brink = 60000.0
 		for isle in isles:
 			if int(isle.kind) == 3:
 				trench = isle.pos
@@ -145,6 +159,10 @@ func _ready() -> void:
 	piggy = Piggy.new()
 	add_child(piggy)
 	if deep:
+		ocean = Ocean.new()
+		ocean.world = self
+		add_child(ocean)
+		ocean.start(sea)
 		reef = Reef.new()
 		reef.world = self
 		add_child(reef)
@@ -156,6 +174,9 @@ func _ready() -> void:
 # ------------------------------------------------------------------ rules the game asks about
 
 func height(x: float, z: float) -> float:
+	var far: float = maxf(absf(x), absf(z))
+	if deep and far > 230.0:
+		return maxf(sea_bed(x, z), ocean.land(x, z))
 	var h: float = _home_height(x, z)
 	if deep:
 		h = maxf(h, sea_bed(x, z))
@@ -170,6 +191,23 @@ func sea_bed(x: float, z: float) -> float:
 	var far: float = Vector2(x, z).length()
 	var hole: float = Vector2(x - trench.x, z - trench.z).length()
 	var down: float = 12.0 + 26.0 * smoothstep(35.0, 130.0, far) + 26.0 * (1.0 - smoothstep(10.0, 30.0, hole))
+	var wild: float = smoothstep(190.0, 290.0, far)
+	if wild >= 1.0:
+		return ocean.bed(x, z)
+	if wild > 0.0:
+		return lerpf(_home_bed(x, z, down), ocean.bed(x, z), wild)
+	return _home_bed(x, z, down)
+
+
+## What the sea floor looks like at a depth, the same for islands and open floor so that no edge shows.
+func sea_tint(x: float, z: float, h: float) -> Color:
+	var sand: Color = _map.sand
+	var weed: float = smoothstep(0.0, 0.35, _patches.get_noise_2d(x, z))
+	var tint: Color = sand.darkened(0.22).lerp(Color(0.2, 0.34, 0.3), weed * 0.6)
+	return tint.lerp(Color(0.13, 0.16, 0.26), clampf((-h - 14.0) / 34.0, 0.0, 0.85))
+
+
+func _home_bed(x: float, z: float, down: float) -> float:
 	return -down + _noise.get_noise_2d(x * 0.22, z * 0.22) * 2.6 + _noise.get_noise_2d(x * 0.9, z * 0.9) * 0.5
 
 
@@ -196,6 +234,8 @@ func area_at(p: Vector3) -> int:
 ## The kind of place this is, or 0 for open lake.
 func area_kind(p: Vector3) -> int:
 	var which: int = area_at(p)
+	if which == 0 and deep:
+		return ocean.kind_at(p)
 	return int(isles[which - 1].kind) if which > 0 else 0
 
 
@@ -204,6 +244,10 @@ func near_brazier(p: Vector3) -> bool:
 		var mid: Vector3 = isle.pos
 		if (int(isle.kind) == 2 or int(isle.kind) == 4) and Vector2(p.x - mid.x, p.z - mid.z).length() < 4.5:
 			return true
+	if deep and p.y > -1.0:
+		var wild: Dictionary = ocean.isle_at(p)
+		if not wild.is_empty() and [2, 4, 7].has(int(wild.kind)):
+			return Vector2(p.x - wild.pos.x, p.z - wild.pos.z).length() < (float(wild.size) if int(wild.kind) == 7 else 4.5)
 	return false
 
 
@@ -232,6 +276,9 @@ func near_shrine(p: Vector3) -> bool:
 		var mid: Vector3 = isle.pos
 		if int(isle.kind) == 5 and Vector2(p.x - mid.x, p.z - mid.z).length() < 3.2:
 			return true
+	if deep:
+		var wild: Dictionary = ocean.isle_at(p)
+		return not wild.is_empty() and int(wild.kind) == 5 and Vector2(p.x - wild.pos.x, p.z - wild.pos.z).length() < 3.2
 	return false
 
 
@@ -434,6 +481,12 @@ func tick(delta: float, cam_pos: Vector3) -> void:
 	_apply_look()
 	if deep:
 		_apply_depth(cam_pos)
+		# The sea and the sky come along with you. The waves are worked out from where they are, so nobody can tell.
+		_water.position = Vector3(snappedf(cam_pos.x, 3.1), 0.0, snappedf(cam_pos.z, 3.1))
+		_clouds.position = Vector3(cam_pos.x, 0.0, cam_pos.z)
+		if Vector2(cam_pos.x, cam_pos.z).length() > 60.0:
+			_flies.position = Vector3(cam_pos.x, 1.6, cam_pos.z)
+		ocean.tick(delta, cam_pos)
 	_sun.rotation_degrees = Vector3(lerpf(_look.high, _look.low, _progress), -35.0, 0.0)
 	_bolt_light.light_energy = maxf(_bolt_light.light_energy - delta * 9.0, 0.0)
 	_rain.global_position = Vector3(cam_pos.x, cam_pos.y + 11.0, cam_pos.z)
@@ -512,10 +565,6 @@ func _sway(delta: float) -> void:
 	_lid_t = maxf(_lid_t - delta * 1.4, 0.0)
 	_gape = lerpf(_gape, 0.55 if hungry else 0.0, clampf(delta * 6.0, 0.0, 1.0))
 	_lid.rotation.x = 1.0 + _gape + sin(_lid_t * PI * 3.0) * 0.75 * _lid_t + sin(_t * 0.8) * 0.015
-	var gust: float = _look.wind
-	for i in _fronds.size():
-		_fronds[i].rotation.x = (sin(_t * 1.3 + i * 0.7) * 0.05 + sin(_t * 3.1 + i) * 0.02) * gust
-		_fronds[i].rotation.z = sin(_t * 1.7 + i * 1.3) * 0.04 * gust
 	for id: int in _pots:
 		var float_node: Node3D = _pots[id]
 		float_node.position.y = sin(_t * 1.6 + id) * 0.07
@@ -874,7 +923,7 @@ func _solid(shape: Shape3D, pos: Vector3, turn: float = 0.0) -> void:
 	var cs: CollisionShape3D = CollisionShape3D.new()
 	cs.shape = shape
 	body.add_child(cs)
-	add_child(body)
+	into.add_child(body)
 	body.position = pos
 	body.rotation.y = turn
 
@@ -945,6 +994,9 @@ func _build_sky() -> void:
 
 
 func _noise_map(freq: float, bump: float) -> NoiseTexture2D:
+	var key: Vector2 = Vector2(freq, bump)
+	if _bump_maps.has(key):
+		return _bump_maps[key]
 	var n: FastNoiseLite = FastNoiseLite.new()
 	n.frequency = freq
 	n.fractal_octaves = 4
@@ -955,6 +1007,7 @@ func _noise_map(freq: float, bump: float) -> NoiseTexture2D:
 	t.bump_strength = bump
 	t.width = 256
 	t.height = 256
+	_bump_maps[key] = t
 	return t
 
 
@@ -966,7 +1019,8 @@ func _build_water() -> void:
 	_water_mat = ShaderMaterial.new()
 	_water_mat.shader = preload("res://shaders/water.gdshader")
 	_water_mat.set_shader_parameter("ripple_tex", _noise_map(0.02, 6.0))
-	Kit.no_shadow(Kit.add_mat(self, plane, _water_mat, Vector3.ZERO))
+	_water = Kit.add_mat(self, plane, _water_mat, Vector3.ZERO)
+	Kit.no_shadow(_water)
 
 
 func _build_island() -> void:
@@ -1016,6 +1070,8 @@ func _build_ground(mid: Vector3, radii: Array[float], columns: int, green_reach:
 				tint = sand.darkened(0.3)
 			if h < -0.4:
 				tint = sand.darkened(0.42).lerp(Color(0.1, 0.24, 0.26), clampf(-h / 6.0, 0.0, 1.0))
+				if deep:
+					tint = sand.darkened(0.3).lerp(sea_tint(x, z, h), clampf((-h - 0.4) / 2.5, 0.0, 1.0))
 			var green: float = 1.0 - smoothstep(green_reach - 0.6, green_reach + 0.6, ring_r + patch * 3.0)
 			if home:
 				green *= smoothstep(2.6, 4.2, ring_r + patch * 2.0)
@@ -1211,42 +1267,107 @@ func _build_plants() -> void:
 
 func _tree(at: Vector3, tall: float, pick: int) -> void:
 	_solid(_drum(0.28, 4.0), at + Vector3(0, 2, 0))
-	if map_index == 2:
-		_palm(at, tall)
-	elif pick % 3 == 2 and map_index == 0:
-		Kit.add(self, Kit.lathe([Vector2(0.28, -0.3), Vector2(0.17, 0.5), Vector2(0.13, 2.6)], 10), Color(0.42, 0.3, 0.22), at)
-		for k in 7:
-			var a: float = k * 2.4
-			var puff: MeshInstance3D = Kit.add_mat(self, Kit.ball(1.0), _leaf_mats[3 if pick == 5 else 1 + k % 2], at + Vector3(cos(a) * 0.75, (2.5 + (k % 3) * 0.55) * tall, sin(a) * 0.75))
-			puff.scale = Vector3.ONE * _rng.randf_range(0.7, 1.05)
-	else:
-		Kit.add(self, Kit.lathe([Vector2(0.27, -0.3), Vector2(0.17, 0.4), Vector2(0.05, 4.4)], 10), Color(0.36, 0.25, 0.19), at).scale.y = tall
-		for k in 6:
-			var w: float = 1.75 - k * 0.27
-			var tier: MeshInstance3D = Kit.add_mat(self, Kit.lathe([Vector2(w * 0.55, 0.12), Vector2(w, 0.0), Vector2(w * 0.55, 0.4), Vector2(0.03, 1.15)], 18, 0.22), _leaf_mats[k % 2], at + Vector3(0, (1.0 + k * 0.62) * tall, 0))
-			tier.rotation.y = _rng.randf() * TAU
+	var sort: String = tree_sort if tree_sort != "" else "palm" if map_index == 2 else ("round" if pick % 3 == 2 and map_index != 1 else "pine")
+	var tree: MeshInstance3D = Kit.add_mat(into, tree_mesh(sort), null, at)
+	tree.scale = Vector3.ONE * tall
+	tree.rotation.y = _rng.randf() * TAU
 
 
-func _palm(at: Vector3, tall: float) -> void:
-	var lean: float = _rng.randf() * TAU
-	var tilt: Vector3 = Vector3(sin(lean), 0, cos(lean))
-	var last: Vector3 = at - Vector3(0, 0.3, 0)
-	for k in 7:
-		var up: float = (k + 1) / 7.0
-		var next: Vector3 = at + Vector3(0, up * 4.6 * tall, 0) + tilt * up * up * 1.3
-		var seg: MeshInstance3D = Kit.add(self, Kit.tube(0.13 - k * 0.008, 0.18 - k * 0.012, last.distance_to(next) + 0.06), Color(0.58, 0.44, 0.3).darkened(0.12 * float(k % 2)), (last + next) * 0.5)
-		seg.quaternion = Quaternion(Vector3.UP, (next - last).normalized())
-		last = next
-	for k in 9:
-		var frond: Node3D = Node3D.new()
-		add_child(frond)
-		frond.position = last
-		frond.rotation = Vector3(0, TAU * k / 9.0, 0)
-		_fronds.append(frond)
-		var green: Color = _map.leaves[k % 3]
-		Kit.fin(frond, [Vector3(0, 0, 0), Vector3(0.36, 0.42, -0.9), Vector3(0.24, 0.1, -1.9), Vector3(0, -0.6, -2.6), Vector3(-0.24, 0.1, -1.9), Vector3(-0.36, 0.42, -0.9)], green)
+## One welded model for each kind of tree, made the first time it's needed.
+func tree_mesh(sort: String) -> ArrayMesh:
+	if not _tree_kinds.has(sort):
+		var made: Node3D = Node3D.new()
+		match sort:
+			"palm":
+				_grow_palm(made)
+			"round":
+				_grow_round(made, _leaf_mats[1], _leaf_mats[2])
+			"autumn":
+				_grow_round(made, _leaf(Color(0.9, 0.42, 0.16)), _leaf(Color(0.98, 0.66, 0.22)))
+			"frost":
+				_grow_pine(made, _leaf(Color(0.5, 0.66, 0.68)), _leaf(Color(0.9, 0.95, 1.0)))
+			"mushroom":
+				_grow_mushroom(made)
+			"dead":
+				_grow_dead(made)
+			_:
+				_grow_pine(made, _leaf_mats[0], _leaf_mats[1])
+		_tree_kinds[sort] = Kit.bake(made)
+		made.free()
+	return _tree_kinds[sort]
+
+
+func _leaf(color: Color) -> ShaderMaterial:
+	var mat: ShaderMaterial = ShaderMaterial.new()
+	mat.shader = preload("res://shaders/leaf.gdshader")
+	mat.set_shader_parameter("color", color)
+	_leaf_mats.append(mat)
+	return mat
+
+
+func _grow_pine(made: Node3D, low: Material, high: Material) -> void:
+	Kit.add(made, Kit.lathe([Vector2(0.3, -0.5), Vector2(0.19, 0.5), Vector2(0.05, 4.4)], 12), Color(0.36, 0.25, 0.19), Vector3.ZERO)
+	for k in 6:
+		var w: float = 1.72 - k * 0.26
+		var tier: MeshInstance3D = Kit.add_mat(made, Kit.lathe([Vector2(w * 0.3, 0.2), Vector2(w, 0.0), Vector2(w * 0.86, 0.14), Vector2(w * 0.45, 0.6), Vector2(0.02, 1.2)], 20, 0.13), low if k % 2 == 0 else high, Vector3(0, 0.95 + k * 0.62, 0))
+		tier.rotation.y = k * 0.9
+
+
+func _grow_round(made: Node3D, low: Material, high: Material) -> void:
+	Kit.add(made, Kit.lathe([Vector2(0.32, -0.5), Vector2(0.18, 0.5), Vector2(0.13, 2.7)], 12), Color(0.42, 0.3, 0.22), Vector3.ZERO)
+	Kit.add_mat(made, Kit.ball(1.2), low, Vector3(0, 3.05, 0))
+	for k in 6:
+		var a: float = k * 2.4
+		Kit.add_mat(made, Kit.ball(0.72 + 0.1 * float(k % 3)), high if k % 2 == 0 else low, Vector3(cos(a) * 0.85, 2.65 + (k % 3) * 0.5, sin(a) * 0.85))
+	Kit.add_mat(made, Kit.ball(0.75), high, Vector3(0.1, 3.95, 0.05))
+
+
+func _grow_palm(made: Node3D) -> void:
+	# A single bent trunk rather than a stack of tubes.
+	var spine: Array[Vector3] = []
+	for k in 10:
+		var up: float = k / 9.0
+		spine.append(Vector3(up * up * 1.35, up * 5.0 - 0.4, 0))
+	Kit.add(made, Kit.hose(spine, 0.2, 0.1, 10, 0.12), Color(0.58, 0.44, 0.3), Vector3.ZERO)
+	var top: Vector3 = spine[9]
+	var mat: ShaderMaterial = ShaderMaterial.new()
+	mat.shader = preload("res://shaders/frond.gdshader")
+	mat.set_shader_parameter("color", _map.leaves[1])
+	for k in 11:
+		var leaf: MeshInstance3D = Kit.add_mat(made, Kit.frond(2.5 + 0.25 * float(k % 3), 0.62), mat, top)
+		leaf.rotation = Vector3(-0.12 + 0.2 * float(k % 2), TAU * k / 11.0, 0)
 	for k in 3:
-		Kit.add(self, Kit.ball(0.15), Color(0.42, 0.27, 0.16), last + Vector3(sin(k * 2.1) * 0.2, -0.15, cos(k * 2.1) * 0.2))
+		Kit.add(made, Kit.ball(0.15), Color(0.42, 0.27, 0.16), top + Vector3(sin(k * 2.1) * 0.2, -0.17, cos(k * 2.1) * 0.2))
+
+
+func _grow_mushroom(made: Node3D) -> void:
+	for k in 3:
+		var at: Vector3 = Vector3([0.0, 0.85, -0.7][k], 0, [0.0, 0.4, 0.55][k])
+		var tall: float = [3.4, 1.7, 1.15][k]
+		var wide: float = [1.55, 0.8, 0.6][k]
+		var cap: Color = [Color(0.42, 0.3, 0.66), Color(0.25, 0.55, 0.62), Color(0.62, 0.32, 0.6)][k]
+		Kit.add(made, Kit.lathe([Vector2(wide * 0.2, -0.4), Vector2(wide * 0.13, tall * 0.5), Vector2(wide * 0.17, tall)], 14), Color(0.86, 0.84, 0.8), at)
+		Kit.add(made, Kit.lathe([Vector2(wide * 0.15, 0.02), Vector2(wide * 0.92, -0.1), Vector2(wide, 0.02), Vector2(wide * 0.86, wide * 0.36), Vector2(wide * 0.45, wide * 0.6), Vector2(0.01, wide * 0.66)], 22), cap, at + Vector3(0, tall, 0))
+		Kit.add(made, Kit.ring(wide * 0.5, wide * 0.86), Color(0.45, 1.0, 0.85), at + Vector3(0, tall - 0.1, 0), 1.5).scale.y = 0.18
+		for i in 6:
+			var a: float = i * 1.9 + k
+			Kit.add(made, Kit.ball(wide * 0.09), Color(0.75, 1.0, 0.95), at + Vector3(sin(a) * wide * 0.62, tall + wide * 0.47, cos(a) * wide * 0.62), 0.9)
+
+
+func _grow_dead(made: Node3D) -> void:
+	var char_wood: Color = Color(0.2, 0.17, 0.17)
+	Kit.add(made, Kit.hose([Vector3(0, -0.4, 0), Vector3(0.1, 0.9, 0), Vector3(-0.1, 2.0, 0.1), Vector3(0.15, 3.1, 0)], 0.2, 0.05, 8), char_wood, Vector3.ZERO)
+	for k in 4:
+		var a: float = k * 1.9
+		var from: Vector3 = Vector3(0, 1.2 + k * 0.42, 0)
+		Kit.add(made, Kit.hose([from, from + Vector3(cos(a) * 0.5, 0.25, sin(a) * 0.5), from + Vector3(cos(a) * 0.95, 0.75, sin(a) * 0.95)], 0.07, 0.02, 6), char_wood, Vector3.ZERO)
+
+
+## A boulder with flat sides, used wherever a rock is wanted.
+func rock_mesh() -> ArrayMesh:
+	if _rock == null:
+		_rock = Kit.crag(1.0, -0.5, 0.75, 4, Color.WHITE).mesh
+	return _rock
 
 
 func _build_grass() -> void:
@@ -1271,7 +1392,8 @@ func _build_grass() -> void:
 	_grass_mat.set_shader_parameter("tip", _map.tip)
 	var mm: MultiMesh = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = st.commit()
+	tuft = st.commit()
+	mm.mesh = tuft
 	mm.instance_count = 9000
 	var hidden: Transform3D = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(0, -8, 0))
 	for i in mm.instance_count:
@@ -1306,7 +1428,7 @@ func _build_clouds() -> void:
 			Kit.no_shadow(puff)
 			puff.scale = Vector3(_rng.randf_range(3.5, 7), _rng.randf_range(1.5, 3), _rng.randf_range(3, 6))
 	# Hills all round, so the horizon has a shape.
-	for i in 30:
+	for i in 0 if deep else 30:
 		var a2: float = i * TAU / 30.0 + _rng.randf() * 0.15
 		var far: float = _rng.randf_range(130.0, 165.0)
 		var wide: float = _rng.randf_range(16, 30)
@@ -1424,41 +1546,40 @@ func _on_isle(mid: Vector3, angle: float, r: float) -> Vector3:
 
 func _build_wreck(mid: Vector3) -> void:
 	var ship: Node3D = Node3D.new()
-	add_child(ship)
+	into.add_child(ship)
 	ship.position = mid + Vector3(0, 1.1, 0)
 	ship.rotation = Vector3(0.14, 0.6, 0.38)
 	var wood: Color = Color(0.4, 0.29, 0.21) if map_index != 1 else Color(0.5, 0.52, 0.56)
-	var planks: StandardMaterial3D = Kit.material(wood, 0.0, 0.95)
-	planks.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var hull: MeshInstance3D = Kit.add_mat(ship, Kit.lathe([Vector2(0.1, -1.4), Vector2(1.2, -1.1), Vector2(1.75, 0.0), Vector2(1.9, 1.3)], 28), planks, Vector3.ZERO)
-	hull.scale = Vector3(0.95, 1.0, 2.3)
-	var trim: MeshInstance3D = Kit.add(ship, Kit.ring(1.82, 1.98), wood.lightened(0.25), Vector3(0, 1.3, 0))
-	trim.scale = Vector3(0.95, 1.0, 2.3)
-	for i in 7:
-		Kit.add(ship, Kit.box(Vector3(3.0 - absf(i - 3.0) * 0.45, 0.1, 0.8)), wood.lightened(0.1 * float(i % 2)), Vector3(0, 0.55, -2.7 + i * 0.9))
+	ship.add_child(Kit.hull(1.9, 9.4, 1.4, 0.9, wood))
+	Kit.add(ship, Kit.rail(1.9, 9.4, 1.4, 0.9, 0.09), wood.lightened(0.25), Vector3.ZERO)
+	ship.add_child(Kit.deck(1.9, 9.4, 1.4, 0.9, 0.35, wood.lightened(0.12), 0.08, 1.0, 5))
 	Kit.add(ship, Kit.tube(0.1, 0.17, 6.5), wood.darkened(0.2), Vector3(0, 3.2, -0.6))
 	Kit.add(ship, Kit.tube(0.06, 0.06, 3.4), wood.darkened(0.2), Vector3(0, 5.0, -0.6)).rotation.z = PI * 0.5
 	Kit.fin(ship, [Vector3(-1.6, 5.0, -0.55), Vector3(1.6, 5.0, -0.55), Vector3(1.2, 3.3, -0.3), Vector3(0.4, 2.5, -0.45), Vector3(-0.3, 3.4, -0.35), Vector3(-1.3, 2.2, -0.3)], Color(0.85, 0.8, 0.68))
 	_solid(_crate(Vector3(2.6, 3.0, 6.6)), mid + Vector3(0, 1.2, 0), 0.6)
 	for i in 5:
-		var rib: MeshInstance3D = Kit.add(self, Kit.tube(0.05, 0.12, 1.9), wood.darkened(0.15), _on_isle(mid, 3.9 + i * 0.14, 6.6) + Vector3(0, 0.7, 0))
+		var rib: MeshInstance3D = Kit.add(into, Kit.tube(0.05, 0.12, 1.9), wood.darkened(0.15), _on_isle(mid, 3.9 + i * 0.14, 6.6) + Vector3(0, 0.7, 0))
 		rib.rotation = Vector3(0.3, 0, 0.25)
 
 
 func _build_grove(mid: Vector3) -> void:
 	for i in 6:
 		_tree(_on_isle(mid, TAU * i / 6.0 + 0.3, 5.6), _rng.randf_range(0.7, 1.05), i)
+	_build_brazier(mid)
+
+
+func _build_brazier(mid: Vector3) -> void:
 	var base: Vector3 = _on_isle(mid, 0.0, 0.1)
-	Kit.add(self, Kit.lathe([Vector2(0.5, 0), Vector2(0.28, 0.3), Vector2(0.3, 0.75), Vector2(0.62, 1.0), Vector2(0.5, 1.02)], 14), Color(0.4, 0.4, 0.45), base)
+	Kit.add(into, Kit.lathe([Vector2(0.5, 0), Vector2(0.28, 0.3), Vector2(0.3, 0.75), Vector2(0.62, 1.0), Vector2(0.5, 1.02)], 14), Color(0.4, 0.4, 0.45), base)
 	_solid(_drum(0.45, 1.0), base + Vector3(0, 0.5, 0))
 	var flames: GPUParticles3D = Kit.particles(26, 0.8, Color(1.0, 0.5, 0.15, 0.8), 0.45, Vector3(0.22, 0.02, 0.22), Vector2(0.8, 1.5), Vector3(0, 1.1, 0), 2.6)
-	add_child(flames)
+	into.add_child(flames)
 	flames.position = base + Vector3(0, 1.05, 0)
 	var lamp: OmniLight3D = OmniLight3D.new()
 	lamp.light_color = Color(1.0, 0.55, 0.25)
 	lamp.light_energy = 2.4
 	lamp.omni_range = 10.0
-	add_child(lamp)
+	into.add_child(lamp)
 	lamp.position = base + Vector3(0, 1.8, 0)
 
 
@@ -1516,8 +1637,9 @@ func _build_stacks(color: Color) -> void:
 		var foot: float = height(at.x, at.z) - 1.0
 		var top: float = size * _rng.randf_range(0.6, 1.5)
 		rocks.append(Vector3(at.x, size + 0.4, at.z))
-		var stack: MeshInstance3D = Kit.add_mat(self, Kit.lathe([Vector2(size * 2.3, foot), Vector2(size * 1.7, foot * 0.6), Vector2(size * 1.25, foot * 0.25), Vector2(size, -0.5), Vector2(size * 0.8, top * 0.6), Vector2(size * 0.3, top), Vector2(0.02, top + 0.1)], 11, 0.16), Kit.material(color.lightened(_rng.randf() * 0.1), 0.0, 0.95), at)
-		stack.rotation.y = a * 5.0
+		var stack: MeshInstance3D = Kit.crag(size, foot, top, i + 1, color.lightened(_rng.randf() * 0.1))
+		add_child(stack)
+		stack.position = at
 		_solid(_drum(size * 1.2, top - foot), at + Vector3(0, (top + foot) * 0.5, 0))
 
 
@@ -1769,15 +1891,14 @@ func make_boat(type: int, lit: bool) -> Node3D:
 ## The open shell every boat but the hovercraft starts from.
 func _hull(paint: Color, trim: Color, stretch: Vector3) -> Node3D:
 	var boat: Node3D = Node3D.new()
-	var hull_mat: StandardMaterial3D = Kit.material(paint, 0.0, 0.4)
-	hull_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var hull: MeshInstance3D = Kit.add_mat(boat, Kit.lathe([Vector2(0.05, -0.35), Vector2(0.55, -0.28), Vector2(0.8, 0.05), Vector2(0.92, 0.45)], 28), hull_mat, Vector3.ZERO)
-	hull.scale = stretch
-	var gunwale: MeshInstance3D = Kit.add(boat, Kit.ring(0.87, 0.97), trim, Vector3(0, 0.45 * stretch.y, 0))
-	gunwale.scale = stretch
+	var beam: float = 0.95 * stretch.x
+	var long: float = 1.94 * stretch.z
+	var deep_in: float = 0.35 * stretch.y
+	var rim: float = 0.43 * stretch.y
+	boat.add_child(Kit.hull(beam, long, deep_in, rim, paint))
+	Kit.add(boat, Kit.rail(beam, long, deep_in, rim, 0.055), trim, Vector3.ZERO)
 	# A floor above the waterline hides the lake inside the hull.
-	var deck: MeshInstance3D = Kit.add(boat, Kit.tube(0.8, 0.74, 0.05), Color(0.5, 0.35, 0.24), Vector3(0, 0.16 * stretch.y, 0))
-	deck.scale = Vector3(stretch.x, 1.0, stretch.z)
+	boat.add_child(Kit.deck(beam, long, deep_in, rim, 0.16 * stretch.y, Color(0.5, 0.35, 0.24)))
 	return boat
 
 
@@ -1813,9 +1934,11 @@ func _make_swan() -> Node3D:
 	Kit.add(boat, Kit.box(Vector3(1.3, 0.1, 0.5)), Color(0.9, 0.4, 0.5), Vector3(0, 0.4, 1.2))
 	Kit.add(boat, Kit.box(Vector3(1.3, 0.1, 0.5)), Color(0.9, 0.4, 0.5), Vector3(0, 0.4, -0.75))
 	# Neck, head and beak.
-	for i in 10:
-		var k: float = i / 9.0
-		Kit.add(boat, Kit.ball(0.27 - k * 0.09), white, Vector3(0, 0.5 + k * 1.9, -1.7 - sin(k * PI * 1.1) * 0.45))
+	var neck: Array = []
+	for i in 15:
+		var k: float = i / 14.0
+		neck.append(Vector3(0, 0.35 + k * 2.1, -1.62 - sin(k * PI * 1.1) * 0.45))
+	Kit.add(boat, Kit.hose(neck, 0.29, 0.17, 14), white, Vector3.ZERO)
 	Kit.add(boat, Kit.ball(0.27), white, Vector3(0, 2.5, -1.75))
 	var beak: MeshInstance3D = Kit.add(boat, Kit.tube(0.02, 0.13, 0.42), Color(1.0, 0.55, 0.15), Vector3(0, 2.44, -2.12))
 	beak.rotation.x = -PI * 0.5
@@ -2014,6 +2137,7 @@ func _build_store(row: Array, index: int) -> void:
 		store.add_child(ice)
 		ice.position = Vector3(0, 1.12, 1.2)
 		_build_fish_counter(ice)
+	Kit.settle(store)
 	stores.append(store.to_global(Vector3(0, 0, 2.3)))
 
 
@@ -2113,20 +2237,20 @@ func set_wanted(fish: int, rate: float) -> void:
 func _build_spring(mid: Vector3) -> void:
 	var pool: Vector3 = _on_isle(mid, 0.0, 0.05)
 	var steam_mat: StandardMaterial3D = Kit.material(Color(0.35, 0.85, 0.85, 0.85), 0.35, 0.1)
-	Kit.add_mat(self, Kit.tube(3.2, 3.2, 0.06), steam_mat, pool + Vector3(0, 0.12, 0))
+	Kit.add_mat(into, Kit.tube(3.2, 3.2, 0.06), steam_mat, pool + Vector3(0, 0.12, 0))
 	for i in 20:
 		var a: float = TAU * i / 20.0
-		var stone: MeshInstance3D = Kit.add_mat(self, Kit.ball(0.5), Kit.material(Color(_map.rock).darkened(_rng.randf() * 0.2), 0.0, 0.95), _on_isle(mid, a, 3.4))
+		var stone: MeshInstance3D = Kit.add_mat(into, Kit.ball(0.5), Kit.material(Color(_map.rock).darkened(_rng.randf() * 0.2), 0.0, 0.95), _on_isle(mid, a, 3.4))
 		stone.scale = Vector3(_rng.randf_range(0.8, 1.3), _rng.randf_range(0.5, 0.9), _rng.randf_range(0.7, 1.1))
 	var steam: GPUParticles3D = Kit.particles(34, 4.0, Color(1, 1, 1, 0.2), 1.8, Vector3(2.6, 0.05, 2.6), Vector2(0.3, 0.8), Vector3(0.1, 0.15, 0), 0.0)
-	add_child(steam)
+	into.add_child(steam)
 	steam.position = pool + Vector3(0, 0.3, 0)
 	for i in 4:
 		_tree(_on_isle(mid, TAU * i / 4.0 + 0.6, 5.7), _rng.randf_range(0.7, 0.95), i)
 	for i in 3:
 		var post: Vector3 = _on_isle(mid, TAU * i / 3.0, 4.3)
-		Kit.add(self, Kit.tube(0.05, 0.07, 1.5), Color(0.4, 0.28, 0.2), post + Vector3(0, 0.75, 0))
-		Kit.no_shadow(Kit.add(self, Kit.ball(0.2), Color(1.0, 0.5, 0.35), post + Vector3(0, 1.6, 0), 2.8))
+		Kit.add(into, Kit.tube(0.05, 0.07, 1.5), Color(0.4, 0.28, 0.2), post + Vector3(0, 0.75, 0))
+		Kit.no_shadow(Kit.add(into, Kit.ball(0.2), Color(1.0, 0.5, 0.35), post + Vector3(0, 1.6, 0), 2.8))
 
 
 func _build_shrine(mid: Vector3) -> void:
@@ -2135,25 +2259,25 @@ func _build_shrine(mid: Vector3) -> void:
 		var a: float = TAU * i / 7.0
 		var at: Vector3 = _on_isle(mid, a, 4.4)
 		var tall: float = _rng.randf_range(1.6, 2.7)
-		var slab: MeshInstance3D = Kit.add_mat(self, Kit.box(Vector3(0.9, tall, 0.5)), Kit.material(gray.darkened(_rng.randf() * 0.15), 0.0, 0.95), at + Vector3(0, tall * 0.45, 0))
+		var slab: MeshInstance3D = Kit.add_mat(into, Kit.box(Vector3(0.9, tall, 0.5)), Kit.material(gray.darkened(_rng.randf() * 0.15), 0.0, 0.95), at + Vector3(0, tall * 0.45, 0))
 		slab.rotation = Vector3(_rng.randf_range(-0.08, 0.08), a, _rng.randf_range(-0.08, 0.08))
 		_solid(_crate(Vector3(0.9, tall, 0.5)), at + Vector3(0, tall * 0.45, 0), a)
 		# A carved face on each stone, eyes glowing inward.
 		var inward: Vector3 = Vector3(-sin(a), 0, -cos(a)) * 0.27
 		for side: float in [-1.0, 1.0]:
-			Kit.no_shadow(Kit.add(self, Kit.ball(0.07), Color(0.45, 1.0, 0.8), at + inward + Vector3(cos(a) * 0.2 * side, tall * 0.68, -sin(a) * 0.2 * side), 4.0))
+			Kit.no_shadow(Kit.add(into, Kit.ball(0.07), Color(0.45, 1.0, 0.8), at + inward + Vector3(cos(a) * 0.2 * side, tall * 0.68, -sin(a) * 0.2 * side), 4.0))
 	var base: Vector3 = _on_isle(mid, 0.0, 0.05)
-	Kit.add(self, Kit.lathe([Vector2(1.1, 0), Vector2(1.0, 0.25), Vector2(0.6, 0.3), Vector2(0.55, 0.8), Vector2(0.8, 0.95), Vector2(0.02, 0.96)], 8), gray, base)
+	Kit.add(into, Kit.lathe([Vector2(1.1, 0), Vector2(1.0, 0.25), Vector2(0.6, 0.3), Vector2(0.55, 0.8), Vector2(0.8, 0.95), Vector2(0.02, 0.96)], 8), gray, base)
 	_solid(_drum(0.8, 1.0), base + Vector3(0, 0.5, 0))
 	var idol: Node3D = Kit.make_fish(8)
-	add_child(idol)
+	into.add_child(idol)
 	idol.position = base + Vector3(0, 1.5, 0)
 	idol.rotation.x = 0.4
 	var glow: OmniLight3D = OmniLight3D.new()
 	glow.light_color = Color(0.45, 1.0, 0.8)
 	glow.light_energy = 2.6
 	glow.omni_range = 10.0
-	add_child(glow)
+	into.add_child(glow)
 	glow.position = base + Vector3(0, 2.0, 0)
 
 
@@ -2162,21 +2286,21 @@ func _build_treasure(mid: Vector3) -> void:
 		_tree(_on_isle(mid, 1.0 + i * 0.5, 5.4), _rng.randf_range(0.8, 1.0), i)
 	# A flag, an open chest and a scatter of coins.
 	var pole: Vector3 = _on_isle(mid, 0.0, 0.05)
-	Kit.add(self, Kit.tube(0.05, 0.08, 4.4), Color(0.4, 0.28, 0.2), pole + Vector3(0, 2.2, 0))
-	var flag: MeshInstance3D = Kit.fin(self, [Vector3(0, 0, 0), Vector3(1.5, -0.15, 0.15), Vector3(1.35, -0.95, 0.1), Vector3(0, -0.95, 0)], Color(0.1, 0.1, 0.13))
+	Kit.add(into, Kit.tube(0.05, 0.08, 4.4), Color(0.4, 0.28, 0.2), pole + Vector3(0, 2.2, 0))
+	var flag: MeshInstance3D = Kit.fin(into, [Vector3(0, 0, 0), Vector3(1.5, -0.15, 0.15), Vector3(1.35, -0.95, 0.1), Vector3(0, -0.95, 0)], Color(0.1, 0.1, 0.13))
 	flag.position = pole + Vector3(0, 4.3, 0)
-	Kit.add(self, Kit.ball(0.2), Color(0.98, 0.96, 0.9), pole + Vector3(0.65, 3.88, 0.1)).scale = Vector3(1, 1, 0.45)
+	Kit.add(into, Kit.ball(0.2), Color(0.98, 0.96, 0.9), pole + Vector3(0.65, 3.88, 0.1)).scale = Vector3(1, 1, 0.45)
 	if deep:
 		return  # that chest belongs to another story
 	var chest: Vector3 = _on_isle(mid, 3.6, 1.6)
 	chest_pos = chest
-	Kit.add(self, Kit.box(Vector3(1.0, 0.5, 0.65)), Color(0.5, 0.3, 0.17), chest + Vector3(0, 0.25, 0))
-	var lid: MeshInstance3D = Kit.add(self, Kit.box(Vector3(1.0, 0.12, 0.65)), Color(0.58, 0.36, 0.2), chest + Vector3(0, 0.75, -0.4))
+	Kit.add(into, Kit.box(Vector3(1.0, 0.5, 0.65)), Color(0.5, 0.3, 0.17), chest + Vector3(0, 0.25, 0))
+	var lid: MeshInstance3D = Kit.add(into, Kit.box(Vector3(1.0, 0.12, 0.65)), Color(0.58, 0.36, 0.2), chest + Vector3(0, 0.75, -0.4))
 	lid.rotation.x = 1.2
 	for i in 22:
 		var at: Vector3 = _on_isle(mid, 3.6 + _rng.randf_range(-0.7, 0.7), 1.6 + _rng.randf_range(-0.6, 0.9))
-		var coin: MeshInstance3D = Kit.add(self, Kit.tube(0.09, 0.09, 0.03), Color(1.0, 0.8, 0.28), at + Vector3(0, 0.05, 0), 0.5)
+		var coin: MeshInstance3D = Kit.add(into, Kit.tube(0.09, 0.09, 0.03), Color(1.0, 0.8, 0.28), at + Vector3(0, 0.05, 0), 0.5)
 		coin.rotation.x = _rng.randf_range(-0.5, 0.5)
 	for i in 5:
-		var bone: MeshInstance3D = Kit.add(self, Kit.tube(0.06, 0.12, 1.5), Color(0.95, 0.92, 0.82), _on_isle(mid, 5.0 + i * 0.13, 4.0) + Vector3(0, 0.5, 0))
+		var bone: MeshInstance3D = Kit.add(into, Kit.tube(0.06, 0.12, 1.5), Color(0.95, 0.92, 0.82), _on_isle(mid, 5.0 + i * 0.13, 4.0) + Vector3(0, 0.5, 0))
 		bone.rotation = Vector3(0.5, 0, 0.2)

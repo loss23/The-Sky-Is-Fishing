@@ -77,26 +77,29 @@ const TANK_AIR: Array = [30.0, 55.0, 80.0, 105.0]
 ## The people of the deep sea: [name, isle (0 = home), direction, distance from its middle, what they say when there's nothing to do]
 const FOLK: Array = [
 	["Nell", 0, 0.0, 0.0, "Go and see something new. I'll have the lamp on."],
-	["Barnacle Jo", 1, 2.5, 5.2, "She was a good ship. She's a better reef."],
+	["Barnacle Jo", 1, 2.5, 5.2, "She was a good ship. She makes a better reef."],
 	["Moss", 2, 1.0, 3.2, "Slow down. The tide does."],
 	["Dr. Fathom", 4, 2.6, 4.2, "Eight arms and I still can't find my pencil."],
 ]
 
 ## Quests: [who asks, title, the ask, the thanks, kind, target, how many, coins, upgrade given, quests needed first, short goal]
-## kinds: depth (metres), kinds (different deep-sea fish), any (fish), catch (one fish), find (a relic)
+## kinds: far (metres from home), chart (new islands), depth (metres), kinds (different deep-sea fish), any (fish), catch (one fish), find (a relic)
 const QUESTS: Array = [
-	[0, "Getting Your Feet Wet", "Swim off the dock and press C to dive. Get down to 8 metres and come back in one piece.", "See? Same lake, longer drop. Spend this at the Dive Shop.", "depth", 0, 8, 60, "", [], "Dive to 8 m"],
-	[0, "New Water, New Fish", "Nobody's written these fish down in thirty years. Bring me four kinds I've never seen.", "I'll need a bigger book.", "kinds", 0, 4, 90, "tank", [0], "Catch 4 kinds of deep-sea fish"],
-	[0, "What Else It Was Guarding", "The Big One kept circling one spot out there, over the trench. Go to the very bottom and look.", "Well. That explains the drawing of the small fish.", "depth", 0, 60, 600, "", [5, 8, 11], "Reach the bottom of the Trench"],
-	[1, "The Captain's Compass", "My ship's in two halves. This half's got me in it. The other half's got my compass.", "Still points at the bar. Good compass.", "find", 0, 1, 90, "", [], "Find the compass in the sunken ship"],
-	[1, "The Bell of the Long Regret", "You can hear her bell on quiet nights, down past the bow. I'd sleep better if you brought it up.", "Oh, that's worse. Now it's louder. Thank you, though.", "find", 1, 1, 130, "", [3], "Bring up the ship's bell"],
-	[1, "Settling an Argument", "I told a man in 1974 there were marlin out here with sails you could sleep under. Go on, prove it. Use a rod.", "Ha! I'm writing to him. He'll be furious.", "catch", 28, 1, 180, "", [4], "Land a Sailcloth Marlin"],
-	[3, "Soft Science", "I study jellies. They sting, I say ow, we learn very little. Three samples, please, and don't touch them.", "Marvellous. Ow. Marvellous.", "catch", 30, 3, 90, "", [], "Harpoon 3 Parasol Jellies"],
-	[3, "Reading Light", "Lantern Squid blink in sentences. I need two of them so they've got somebody to talk to.", "They're arguing. It's wonderful. Take these flippers, I have too many feet for them.", "catch", 33, 2, 130, "fins", [6], "Harpoon 2 Lantern Squid"],
-	[3, "It Shouldn't Exist", "The Ghost Coelacanth has been extinct since before fish were fashionable. I saw one on Tuesday.", "I've checked it twice. It's rude, but it's real.", "catch", 36, 1, 260, "", [7], "Harpoon a Ghost Coelacanth"],
-	[2, "Supper for Six", "There's six of me in this shell. Long story. We're hungry. Six fish, any sort.", "That's one each. You counted right. Most don't.", "any", 0, 6, 70, "", [], "Catch 6 fish"],
-	[2, "Tiny Horses", "Little horses down in the kelp. No riders, no reins. I'd like two for company.", "I've named them both Kevin.", "catch", 32, 2, 110, "", [9], "Harpoon 2 Teacup Seahorses"],
-	[2, "The Lost Idol", "There was a town down there with steps and arches. They had a little stone fish. It should be somewhere dry.", "Somebody carved this by lamplight. They were waiting for a boat too.", "find", 2, 1, 240, "", [10], "Find the stone fish in the drowned town"],
+	[0, "Getting Your Feet Wet", "Swim off the dock and press C to dive. Go down eight metres, and come back in one piece.", "See? Same water, longer drop. Spend this at the Dive Shop.", "depth", 0, 8, 60, "", [], "Dive to 8 m"],
+	[0, "New Water, New Fish", "Nobody has written these fish down in thirty years. Bring me four kinds I've never seen.", "I'll need a bigger book.", "kinds", 0, 4, 90, "tank", [0], "Catch 4 kinds of deep-sea fish"],
+	[0, "What It Was Guarding", "Something very big keeps circling the trench. Go to the very bottom and find out why.", "Little ones. Of course.", "depth", 0, 60, 600, "", [5, 8, 11], "Reach the bottom of the Trench"],
+	[1, "The Captain's Compass", "My ship is in two halves. I live in this one. My compass is in the other.", "Still points at the bar. Good compass.", "find", 0, 1, 90, "", [], "Find the compass in the sunken ship"],
+	[1, "The Bell of the Long Regret", "On quiet nights I can hear her bell, down past the bow. I'd sleep better if you brought it up.", "Oh, that's worse. Now it's louder. Thank you, though.", "find", 1, 1, 130, "", [3], "Bring up the ship's bell"],
+	[1, "Settling an Argument", "I once told a man there are marlin out here with sails you could sleep under. Prove me right. Use a rod.", "Ha! I'm writing to him. He'll be furious.", "catch", 28, 1, 180, "", [4], "Land a Sailcloth Marlin"],
+	[3, "Soft Science", "I study jellies. They sting, I say ow, and we learn very little. Three samples, please. Don't touch them.", "Marvellous. Ow. Marvellous.", "catch", 30, 3, 90, "", [], "Harpoon 3 Parasol Jellies"],
+	[3, "Reading Light", "Lantern Squid blink in sentences. Bring me two, so they have somebody to talk to.", "They're arguing. It's wonderful! Take these flippers. I have too many feet for them.", "catch", 33, 2, 130, "fins", [6], "Harpoon 2 Lantern Squid"],
+	[3, "It Shouldn't Exist", "The Ghost Coelacanth has been extinct for sixty million years. I saw one on Tuesday.", "I've checked twice. It's rude, but it's real.", "catch", 36, 1, 260, "", [7], "Harpoon a Ghost Coelacanth"],
+	[2, "Supper for Six", "There are six of us in this shell. Long story. Six fish, please. Any sort.", "One each. You counted right. Most don't.", "any", 0, 6, 70, "", [], "Catch 6 fish"],
+	[2, "Tiny Horses", "There are little horses down in the kelp. I'd like two, for company.", "I've named them both Kevin.", "catch", 32, 2, 110, "", [9], "Harpoon 2 Teacup Seahorses"],
+	[2, "The Lost Idol", "There's a drowned town, all steps and arches. They left a little stone fish behind. It should be somewhere dry.", "Somebody carved this by lamplight. They were waiting for a boat too.", "find", 2, 1, 240, "", [10], "Find the stone fish in the drowned town"],
+	[0, "Off the Edge", "The chart stops here. The sea doesn't. Sail five hundred metres out and see what's there.", "More of it? Good. I was worried it ran out.", "far", 0, 500, 100, "", [], "Get 500 m from home"],
+	[1, "New Names on the Map", "Nobody's drawn those far islands. Set foot on five of them and I'll do the lettering.", "That's not how you spell 'knuckle', but it's too late now.", "chart", 0, 5, 160, "", [12], "Land on 5 uncharted islands"],
+	[3, "How Far Does It Go?", "I have a theory that the sea has no edge. Go two thousand metres out and check for one.", "No edge! Wonderful. Nobody will ever read this paper.", "far", 0, 2000, 320, "", [12], "Get 2,000 m from home"],
 ]
 
 const RELICS: Array = ["The Captain's Compass", "The Ship's Bell", "The Stone Fish"]
@@ -278,6 +281,8 @@ const TROPHIES: Dictionary = {
 	"abyss": ["Pressure Test", "Dive below 40 metres", false],
 	"wonders": ["Marine Biologist", "Catch every kind of deep-sea fish", false],
 	"beacon": ["Beacon Keeper", "Finish every quest in the deep sea", false],
+	"mapper": ["Mapmaker", "Chart 15 islands in the endless sea", false],
+	"horizon": ["Past the Horizon", "Get 3,000 metres from home", false],
 	"handy": ["Handy", "Own all eight tools", false],
 	"woken": ["Unspeakable", "Put something back to sleep", true],
 	"nightmare": ["Wide Awake", "Beat any boss on Nightmare", false],
@@ -383,10 +388,10 @@ const NELL_SAYS: Array[String] = [
 	"Watch the beak!",
 	"Nice evening for it.",
 	"Fog's in. No hurry, though.",
-	"I'd fish under the roof today. If we had one.",
+	"I'd fish under the roof today, if we had one.",
 	"Red moon. Just the one, thankfully.",
 ]
-const NELL_DEEP: Array[String] = ["Calm out. Good day for a long swim.", "Fog on top, clear underneath.", "It's only wet up here. It's always wet down there.", "Red moon. If a stone hums at you down there, leave it be. Ask the shrine if you must."]
+const NELL_DEEP: Array[String] = ["Calm out. Good day for a long swim.", "Fog on top, clear underneath.", "Storm up top. It's always calm at the bottom.", "Red moon. If a stone hums at you down there, leave it be."]
 
 
 ## Every store in order, with the Dive Shop after the ones on the island.
@@ -433,6 +438,54 @@ static func add_mat(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3) -> 
 	parent.add_child(mi)
 	mi.position = pos
 	return mi
+
+
+## Welds everything under a node into one model with one surface for each material. Far quicker to draw.
+static func bake(root: Node3D) -> ArrayMesh:
+	var groups: Dictionary = {}
+	_gather(root, Transform3D.IDENTITY, groups)
+	var mesh: ArrayMesh = ArrayMesh.new()
+	for key: Variant in groups:
+		var st: SurfaceTool = groups[key][0]
+		st.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, groups[key][1])
+	return mesh
+
+
+static func _gather(node: Node3D, at: Transform3D, groups: Dictionary) -> void:
+	for child in node.get_children():
+		if not child is Node3D:
+			continue
+		var here: Transform3D = at * child.transform
+		if child is MeshInstance3D and child.mesh != null:
+			for i in child.mesh.get_surface_count():
+				_weld(child.mesh, i, child.material_override if child.material_override != null else child.mesh.surface_get_material(i), here, groups)
+		_gather(child, here, groups)
+
+
+static func _weld(mesh: Mesh, surface: int, mat: Material, at: Transform3D, groups: Dictionary) -> void:
+	var key: Variant = mat
+	if mat is StandardMaterial3D and mat.normal_texture == null and mat.albedo_texture == null:
+		# Two paints that look the same are the same paint.
+		key = "%s %.2f %.2f %d %s" % [mat.albedo_color.to_html(), mat.roughness, mat.emission_energy_multiplier if mat.emission_enabled else 0.0, mat.cull_mode, mat.vertex_color_use_as_albedo]
+	if not groups.has(key):
+		var fresh: SurfaceTool = SurfaceTool.new()
+		fresh.begin(Mesh.PRIMITIVE_TRIANGLES)
+		groups[key] = [fresh, mat]
+	var st: SurfaceTool = groups[key][0]
+	st.append_from(mesh, surface, at)
+
+
+## Welds the plain parts sitting directly on a node, and leaves anything with parts of its own alone.
+static func settle(node: Node3D) -> void:
+	var loose: Node3D = Node3D.new()
+	for child in node.get_children():
+		if child is MeshInstance3D and child.get_child_count() == 0 and child.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+			node.remove_child(child)
+			loose.add_child(child)
+	if loose.get_child_count() > 0:
+		add_mat(node, bake(loose), null, Vector3.ZERO)
+	loose.free()
 
 
 static func no_shadow(mi: GeometryInstance3D) -> void:
@@ -488,6 +541,200 @@ static func lathe(profile: Array, columns: int = 24, jag: float = 0.0) -> ArrayM
 			var c0: int = a0 + columns
 			var d0: int = b0 + columns
 			for index: int in [a0, c0, d0, a0, d0, b0]:
+				st.add_index(index)
+	st.generate_normals()
+	return st.commit()
+
+
+## A round tube that follows a line of points, thinning from one end to the other. notch adds rings, like a palm.
+static func hose(spine: Array, thick: float, thin: float, columns: int = 10, notch: float = 0.0) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var last: int = spine.size() - 1
+	var side: Vector3 = Vector3.ZERO
+	for i in spine.size():
+		var way: Vector3 = (spine[mini(i + 1, last)] - spine[maxi(i - 1, 0)]).normalized()
+		# Carry the last ring's direction along, so the tube never twists.
+		side = side - way * side.dot(way)
+		if side.length() < 0.1:
+			side = way.cross(Vector3.FORWARD if absf(way.z) < 0.9 else Vector3.RIGHT)
+		side = side.normalized()
+		var front: Vector3 = side.cross(way)
+		var r: float = lerpf(thick, thin, float(i) / maxf(last, 1.0)) * (1.0 + notch * float(i % 2))
+		for j in columns:
+			var a: float = TAU * j / columns
+			st.add_vertex(spine[i] + (side * sin(a) + front * cos(a)) * r)
+	st.add_vertex(spine[last])
+	for i in last:
+		for j in columns:
+			var a0: int = i * columns + j
+			var b0: int = i * columns + (j + 1) % columns
+			for index: int in [a0, a0 + columns, b0 + columns, a0, b0 + columns, b0]:
+				st.add_index(index)
+	for j in columns:
+		for index: int in [last * columns + j, spine.size() * columns, last * columns + (j + 1) % columns]:
+			st.add_index(index)
+	st.generate_normals()
+	return st.commit()
+
+
+## One slice of a boat, k going from 0 at the bow (-Z) to 1 at the stern: [z, half its width, lowest point, top edge].
+static func _slice(k: float, beam: float, length: float, deep: float, rim: float) -> Array:
+	var wide: float = beam * pow(maxf(sin(minf(k * 1.4, 1.0) * PI * 0.5), 0.0), 0.72) * (1.0 - 0.2 * smoothstep(0.65, 1.0, k))
+	var low: float = -deep * (1.0 - 0.8 * pow(1.0 - k, 4.0)) * (1.0 - 0.2 * smoothstep(0.75, 1.0, k))
+	return [(k - 0.5) * length, maxf(wide, 0.02), low, rim + (rim + deep) * (0.34 * pow(1.0 - k, 2.4) + 0.12 * smoothstep(0.6, 1.0, k))]
+
+
+## A proper hull: pointed bow, round belly, flat stern, and planks. from and to keep only part of it, for wrecks.
+static func hull(beam: float, length: float, deep: float, rim: float, color: Color, from: float = 0.0, to: float = 1.0) -> MeshInstance3D:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parts: int = 22
+	var across: int = 16
+	for i in parts + 1:
+		var k: float = lerpf(from, to, float(i) / parts)
+		for j in across + 1:
+			var bit: float = k
+			# Broken ends are splintered.
+			if (i == 0 and from > 0.0) or (i == parts and to < 1.0):
+				bit += (0.05 if j % 2 == 0 else -0.03) * (1.0 + 0.5 * sin(j * 2.3))
+			var row: Array = _slice(bit, beam, length, deep, rim)
+			var a: float = (float(j) / across * 2.0 - 1.0) * PI * 0.5
+			st.set_color(color.darkened(0.16 * float(j % 2)).lightened(0.05 * float((i / 4 + j) % 3)))
+			st.add_vertex(Vector3(signf(a) * pow(absf(sin(a)), 0.72) * float(row[1]), lerpf(row[2], row[3], 1.0 - cos(a)), row[0]))
+	for i in parts:
+		for j in across:
+			var n: int = i * (across + 1) + j
+			for index: int in [n, n + 1, n + across + 1, n + 1, n + across + 2, n + across + 1]:
+				st.add_index(index)
+	if to >= 1.0:
+		# The flat board across the back.
+		var back: Array = _slice(1.0, beam, length, deep, rim)
+		var first: int = (parts + 1) * (across + 1)
+		st.set_color(color.darkened(0.08))
+		st.add_vertex(Vector3(0, float(back[3]), back[0]))
+		for j in across + 1:
+			var a: float = (float(j) / across * 2.0 - 1.0) * PI * 0.5
+			st.add_vertex(Vector3(signf(a) * pow(absf(sin(a)), 0.72) * float(back[1]), lerpf(back[2], back[3], 1.0 - cos(a)), back[0]))
+		for j in across:
+			for index: int in [first, first + 1 + j, first + 2 + j]:
+				st.add_index(index)
+	st.generate_normals()
+	var mat: StandardMaterial3D = material(Color.WHITE, 0.0, 0.7)
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var made: MeshInstance3D = MeshInstance3D.new()
+	made.mesh = st.commit()
+	made.material_override = mat
+	return made
+
+
+## The rail along the top edge of a hull with the same numbers.
+static func rail(beam: float, length: float, deep: float, rim: float, thick: float, from: float = 0.0, to: float = 1.0) -> ArrayMesh:
+	var spine: Array = []
+	for i in 13:
+		var row: Array = _slice(lerpf(to, from, i / 12.0), beam, length, deep, rim)
+		spine.append(Vector3(-float(row[1]), row[3], row[0]))
+	for i in 13:
+		var row: Array = _slice(lerpf(from, to, i / 12.0), beam, length, deep, rim)
+		if i > 0 or from > 0.0:
+			spine.append(Vector3(row[1], row[3], row[0]))
+	return hose(spine, thick, thick, 8)
+
+
+## Planks that fit inside a hull with the same numbers, at one height. holes leaves out every so many.
+static func deck(beam: float, length: float, deep: float, rim: float, y: float, color: Color, from: float = 0.0, to: float = 1.0, holes: int = 0) -> MeshInstance3D:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parts: int = 20
+	var corners: int = 0
+	for i in parts:
+		if holes > 0 and i % holes == holes - 1:
+			continue
+		st.set_color(color.darkened(0.14 * float(i % 2)))
+		var ends: Array = []
+		for k: float in [lerpf(from, to, (i + 0.04) / parts), lerpf(from, to, (i + 0.96) / parts)]:
+			var row: Array = _slice(k, beam, length, deep, rim)
+			var up: float = clampf((y - float(row[2])) / maxf(float(row[3]) - float(row[2]), 0.01), 0.0, 1.0)
+			var half: float = float(row[1]) * pow(sin(acos(1.0 - up)), 0.72) * 0.99
+			ends.append(Vector3(-half, y, row[0]))
+			ends.append(Vector3(half, y, row[0]))
+		for corner: Vector3 in ends:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(corner)
+		for index: int in [0, 1, 2, 1, 3, 2]:
+			st.add_index(corners + index)
+		corners += 4
+	var mat: StandardMaterial3D = material(Color.WHITE, 0.0, 0.9)
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var made: MeshInstance3D = MeshInstance3D.new()
+	made.mesh = st.commit()
+	made.material_override = mat
+	return made
+
+
+## Rough, flat-sided rock from foot to top, a little different for every number.
+static func crag(size: float, foot: float, top: float, number: int, color: Color) -> MeshInstance3D:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = number
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var columns: int = 13
+	var rings: int = clampi(int((top - foot) / maxf(size, 0.5) * 1.3), 4, 14)
+	var spots: Array[Vector3] = []
+	var lean: Vector3 = Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4)) * size
+	for i in rings + 1:
+		var up: float = float(i) / rings
+		var y: float = lerpf(foot, top, up)
+		# Wide at the bottom, narrow in the middle, and blunt on top.
+		var r: float = size * (0.62 + 1.5 * pow(1.0 - up, 2.2)) * (1.0 - 0.75 * pow(up, 7.0)) * rng.randf_range(0.86, 1.16)
+		for j in columns:
+			var a: float = TAU * (j + rng.randf_range(-0.22, 0.22)) / columns
+			spots.append(Vector3(sin(a) * r, y + rng.randf_range(-0.2, 0.2) * (top - foot) / rings, cos(a) * r) * Vector3(rng.randf_range(0.9, 1.1), 1.0, rng.randf_range(0.9, 1.1)) + lean * up)
+	var peak: Vector3 = Vector3(lean.x, top + size * 0.16, lean.z)
+	st.set_smooth_group(-1)
+	for i in rings:
+		for j in columns:
+			var a0: Vector3 = spots[i * columns + j]
+			var b0: Vector3 = spots[i * columns + (j + 1) % columns]
+			var c0: Vector3 = spots[(i + 1) * columns + j]
+			var d0: Vector3 = spots[(i + 1) * columns + (j + 1) % columns]
+			for corner: Vector3 in [a0, c0, d0, a0, d0, b0]:
+				st.set_color(color.lightened(0.1 * float(i % 3 == 1)).darkened(0.08 * float((i * 5 + j * 3) % 4)))
+				st.add_vertex(corner)
+	for j in columns:
+		for corner: Vector3 in [spots[rings * columns + j], peak, spots[rings * columns + (j + 1) % columns]]:
+			st.set_color(color.lightened(0.14))
+			st.add_vertex(corner)
+	st.generate_normals()
+	var mat: StandardMaterial3D = material(Color.WHITE, 0.0, 0.95)
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	var made: MeshInstance3D = MeshInstance3D.new()
+	made.mesh = st.commit()
+	made.material_override = mat
+	return made
+
+
+## A palm leaf that arches out along -Z with a crease down the middle and a feathered edge.
+static func frond(length: float, wide: float) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parts: int = 11
+	for i in parts + 1:
+		var k: float = float(i) / parts
+		var mid: Vector3 = Vector3(0, sin(k * 2.5) * 0.62 - k * k * 1.15, -k * length)
+		var half: float = wide * sin(clampf(k * 1.08 + 0.05, 0.0, 1.0) * PI) * (0.72 if i % 2 == 0 else 1.0)
+		st.add_vertex(mid + Vector3(-half, -half * 0.45, 0.12))
+		st.add_vertex(mid)
+		st.add_vertex(mid + Vector3(half, -half * 0.45, 0.12))
+	for i in parts:
+		for j in 2:
+			var a: int = i * 3 + j
+			for index: int in [a, a + 3, a + 4, a, a + 4, a + 1]:
 				st.add_index(index)
 	st.generate_normals()
 	return st.commit()

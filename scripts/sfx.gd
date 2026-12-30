@@ -1,5 +1,5 @@
 extends Node
-## Every sound and both music loops are made in code, so the project has no audio files.
+## Every sound effect and both music loops are made in code. Only the voices are recordings: see voice.gd.
 
 const RATE: int = 22050
 const MUSIC_RATE: int = 16000

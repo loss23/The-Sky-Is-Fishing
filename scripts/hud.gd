@@ -400,15 +400,7 @@ func _deep_button(parent: Node) -> void:
 	var b: Button = _button(parent, "", Color(0.45, 0.8, 1.0), func() -> void: pass)
 	b.custom_minimum_size.y = 40
 	var refresh: Callable = func() -> void:
-		# Typing her name is as good as beating the game.
-		var open: bool = main.deep_unlocked() or _player_name().to_lower() in ["nell", "fhtagn"]
-		b.disabled = not open
-		if not open:
-			b.text = "Deep Sea Adventure: beat week 3 to unlock"
-		elif main.map_choice == Kit.DEEP_MAP:
-			b.text = "Deep Sea Adventure: ON   (click for the lake)"
-		else:
-			b.text = "Deep Sea Adventure"
+		b.text = "Playing: The Deep Sea   (click for the lake)" if main.map_choice == Kit.DEEP_MAP else "Playing: The Lake   (click for the endless deep sea)"
 	b.pressed.connect(func() -> void:
 		main.choose_deep(main.map_choice != Kit.DEEP_MAP)
 		# Everything else on the card redraws itself when the menu reappears.
@@ -419,7 +411,6 @@ func _deep_button(parent: Node) -> void:
 		if _menu.visible:
 			refresh.call()
 	)
-	_name_edit.text_changed.connect(func(_words: String) -> void: refresh.call())
 	refresh.call()
 
 
@@ -452,6 +443,7 @@ func _build_settings() -> void:
 	_label(col, "Settings", 34, CREAM)
 	_slider(col, "Sound effects", "sound", 0.0, 1.5)
 	_slider(col, "Music", "music", 0.0, 1.5)
+	_slider(col, "Voices", "voice", 0.0, 1.5)
 	_slider(col, "Mouse speed", "mouse", 0.3, 2.5)
 	_switch(col, "high", "Graphics: high", "Graphics: low (faster)")
 	_switch(col, "full", "Fullscreen: on", "Fullscreen: off")
@@ -668,14 +660,13 @@ func close_journal() -> void:
 func toggle_journal() -> void:
 	if _pause.visible or _end.visible:
 		return
-	var below: bool = main.deep_unlocked() or main.deep_sea()
 	if not _log.visible:
 		# Opens on the fish that live wherever you are.
 		_log_page = 1 if main.deep_sea() else 0
 	elif main.deep_sea():
 		_log_page = {1: 0, 0: 2, 2: 3}[_log_page]
 	else:
-		_log_page = {0: 1 if below else 2, 1: 2, 2: 3}[_log_page]
+		_log_page = {0: 1, 1: 2, 2: 3}[_log_page]
 	if _log_page == 3:
 		_log.visible = false
 		return
@@ -782,6 +773,8 @@ func _draw_cut(view: Vector2) -> void:
 		var wide: float = _font.get_string_size(main.director.words, HORIZONTAL_ALIGNMENT_LEFT, -1, 27).x
 		var size: int = int(27.0 * minf(1.0, view.x * 0.92 / maxf(wide, 1.0)))
 		_text(Vector2(view.x * 0.5, low - 38.0), main.director.words, size, Color(CREAM.r, CREAM.g, CREAM.b, show_me), true)
+		if main.director.who != "":
+			_text(Vector2(view.x * 0.5, low - 72.0), main.director.who, 19, Color(GOLD.r, GOLD.g, GOLD.b, show_me), true)
 	var tip: String = "Space skips"
 	if main.skip_asked() and main.players.size() > 1:
 		tip = "Waiting for the others to skip"
@@ -1186,8 +1179,17 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 	var turn: float = me.cam.global_rotation.y
 	var here: Vector3 = me.global_position
 	_blip(mid, size, here, turn, Vector3.ZERO, 7.0, GOLD, "Home")
+	var tints: Array = [Color(0.85, 0.65, 0.42), Color(0.5, 0.85, 0.45), Color(0.35, 0.75, 1.0), Color(1.0, 0.6, 0.55), Color(0.45, 1.0, 0.8), Color(1.0, 0.85, 0.35), Color(1.0, 0.42, 0.25), Color(0.8, 0.78, 0.88)]
+	if main.deep_sea():
+		var home: float = Vector2(here.x, here.z).length()
+		_text(Vector2(mid.x, view.y - 216.0), "%s m from home   %d charted" % [Kit.commas(int(home)), main.crew.charted.size()], 14, SOFT, true)
+		for isle: Dictionary in main.world.ocean.isles_near(here, 430.0):
+			var known: bool = main.crew.charted.has(isle.key)
+			_blip(mid, size, here, turn, isle.pos, 5.0 if known else 4.0, tints[int(isle.kind) - 1] if known else Color(0.6, 0.68, 0.78), isle.name if known else "Uncharted")
 	for isle in main.world.isles:
-		var tints: Array = [Color(0.85, 0.65, 0.42), Color(0.5, 0.85, 0.45), Color(0.35, 0.75, 1.0), Color(1.0, 0.6, 0.55), Color(0.45, 1.0, 0.8), Color(1.0, 0.85, 0.35)]
+		# Past the edge of the chart, only what's close is worth a dot.
+		if main.deep_sea() and here.distance_to(isle.pos) > 430.0:
+			continue
 		_blip(mid, size, here, turn, isle.pos, 6.0, tints[int(isle.kind) - 1], isle.name)
 	if main.undertow_up():
 		_blip(mid, size, here, turn, main.undertow_spot(), 8.0, CORAL, "The Undertow")

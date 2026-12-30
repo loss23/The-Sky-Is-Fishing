@@ -6,6 +6,13 @@ const STEP: float = 5.0
 const REACH: float = 200.0
 
 var world: Node3D
+var into: Node3D  # where new pieces go: here, or one far-off place
+var corals: Array[Mesh] = []
+var coral_mat: StandardMaterial3D
+var boulder: ArrayMesh
+var kelp: ArrayMesh
+var kelp_mat: ShaderMaterial
+var _school: MultiMesh
 var sites: Dictionary = {}  # ship, bell, town, light, garden, kelp, whale
 var vents: Array[Vector3] = []  # air for anyone who can find one
 var secrets: Array[Vector3] = []  # three stones and a door, which nothing on the map mentions
@@ -24,6 +31,7 @@ var _t: float = 0.0
 
 
 func _ready() -> void:
+	into = self
 	_rng.seed = 41
 	sites = {
 		"ship": _floor(0.35, 64.0), "bell": _floor(1.15, 86.0), "town": _floor(2.72, 135.0), "light": _floor(4.1, 140.0),
@@ -32,9 +40,11 @@ func _ready() -> void:
 	_build_floor()
 	_build_gardens()
 	_build_kelp()
-	_build_ship()
-	_build_town()
-	_build_whale()
+	# The stern lies on its side. The bow went on a little without it.
+	put_ship(sites.ship, 0.8, 0)
+	put_ship(sites.bell, 2.2, 1)
+	put_town(sites.town)
+	put_whale(sites.whale, 0.7)
 	_build_light()
 	_build_vents()
 	_build_schools()
@@ -62,10 +72,6 @@ func _build_floor() -> void:
 	var side: int = int(REACH * 2.0 / STEP) + 1
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var sand: Color = Kit.MAPS[Kit.DEEP_MAP].sand
-	var patches: FastNoiseLite = FastNoiseLite.new()
-	patches.seed = 5
-	patches.frequency = 0.03
 	for i in side:
 		for j in side:
 			var x: float = -REACH + j * STEP
@@ -73,14 +79,11 @@ func _build_floor() -> void:
 			var h: float = world.height(x, z)
 			# The islands have finer ground of their own. This passes underneath it.
 			if Vector2(x, z).length() < 33.0:
-				h -= 1.6
+				h -= 2.6
 			for isle in world.isles:
-				if int(isle.kind) != 3 and Vector2(x - isle.pos.x, z - isle.pos.z).length() < 24.0:
-					h -= 1.6
-			var weed: float = smoothstep(0.0, 0.35, patches.get_noise_2d(x, z))
-			var tint: Color = sand.darkened(0.25).lerp(Color(0.2, 0.34, 0.3), weed * 0.6)
-			tint = tint.lerp(Color(0.13, 0.16, 0.26), clampf((-h - 14.0) / 34.0, 0.0, 0.85))
-			st.set_color(tint)
+				if int(isle.kind) != 3 and Vector2(x - isle.pos.x, z - isle.pos.z).length() < 25.0:
+					h -= 2.6
+			st.set_color(world.sea_tint(x, z, h))
 			st.add_vertex(Vector3(x, h, z))
 	for i in side - 1:
 		for j in side - 1:
@@ -130,13 +133,14 @@ func _build_gardens() -> void:
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	coral_mat = mat
 	var bright: Array[Color] = [Color(1.0, 0.45, 0.5), Color(1.0, 0.7, 0.3), Color(0.8, 0.45, 0.95), Color(0.4, 0.85, 0.75), Color(1.0, 0.6, 0.8), Color(0.95, 0.9, 0.5)]
-	var shapes: Array[Mesh] = [
+	corals = [
 		Kit.lathe([Vector2(0.08, 0), Vector2(0.12, 0.5), Vector2(0.55, 1.0), Vector2(0.6, 1.1), Vector2(0.1, 0.85)], 11, 0.25),
 		Kit.lathe([Vector2(0.6, 0), Vector2(0.66, 0.3), Vector2(0.4, 0.62), Vector2(0.02, 0.7)], 13, 0.12),
 		Kit.lathe([Vector2(0.16, 0), Vector2(0.13, 0.9), Vector2(0.18, 1.5), Vector2(0.1, 1.52), Vector2(0.06, 1.1)], 9, 0.1),
 	]
-	for k in shapes.size():
+	for k in corals.size():
 		var spots: Array[Transform3D] = []
 		var tints: Array[Color] = []
 		for i in 330:
@@ -148,7 +152,7 @@ func _build_gardens() -> void:
 			var turn: Basis = Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * size)
 			spots.append(Transform3D(turn, at - Vector3(0, 0.12, 0)))
 			tints.append(bright[_rng.randi() % bright.size()].lerp(Color(0.2, 0.3, 0.5), clampf((-at.y - 12.0) / 40.0, 0.0, 0.6)))
-		_crowd(shapes[k], mat, spots, tints)
+		_crowd(corals[k], mat, spots, tints)
 	# Boulders, all over.
 	var stones: Array[Transform3D] = []
 	var greys: Array[Color] = []
@@ -159,7 +163,8 @@ func _build_gardens() -> void:
 		var size: Vector3 = Vector3(_rng.randf_range(0.6, 2.6), _rng.randf_range(0.5, 1.8), _rng.randf_range(0.6, 2.4))
 		stones.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(size), at))
 		greys.append(Color(0.34, 0.37, 0.44).lightened(_rng.randf() * 0.15))
-	_crowd(Kit.lathe([Vector2(0.9, -0.4), Vector2(1.0, 0.1), Vector2(0.7, 0.6), Vector2(0.02, 0.8)], 9, 0.2), mat, stones, greys)
+	boulder = world.rock_mesh()
+	_crowd(boulder, mat, stones, greys)
 
 
 func _build_kelp() -> void:
@@ -187,55 +192,64 @@ func _build_kelp() -> void:
 		var tall: float = minf(_rng.randf_range(0.6, 1.5), (-at.y - 1.5) / 10.0)
 		spots.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(1.2, tall, 1.2)), at))
 		tints.append(Color(0.35, 0.5, 0.16).lerp(Color(0.7, 0.55, 0.15), _rng.randf() * 0.6))
-	_crowd(st.commit(), mat, spots, tints)
+	kelp = st.commit()
+	kelp_mat = mat
+	_crowd(kelp, mat, spots, tints)
 
 
 # ------------------------------------------------------------------ places
 
-func _build_ship() -> void:
+## Half a galleon: 0 is the stern, 1 the bow.
+func put_ship(at: Vector3, turn: float, half: int) -> void:
 	var wood: Color = Color(0.32, 0.25, 0.22)
-	var planks: StandardMaterial3D = Kit.material(wood, 0.0, 0.95)
-	planks.cull_mode = BaseMaterial3D.CULL_DISABLED
-	# The stern lies on its side. The bow went on a little without it.
-	for half in 2:
-		var at: Vector3 = sites.ship if half == 0 else sites.bell
-		var ship: Node3D = Node3D.new()
-		add_child(ship)
-		ship.position = at + Vector3(0, 2.0, 0)
-		ship.rotation = Vector3(0.12, 0.8 + half * 1.4, 0.42 if half == 0 else -0.3)
-		var hull: MeshInstance3D = Kit.add_mat(ship, Kit.lathe([Vector2(0.2, -2.6), Vector2(2.4, -2.0), Vector2(3.4, 0.2), Vector2(3.6, 2.6)], 30), planks, Vector3.ZERO)
-		hull.scale = Vector3(0.9, 1.0, 1.7)
-		for i in 9:
-			if i == 3 or i == 6:
-				continue
-			Kit.add(ship, Kit.box(Vector3(5.6 - absf(i - 4.0) * 0.6, 0.14, 1.0)), wood.lightened(0.08 * float(i % 3)), Vector3(0, 1.4, -4.6 + i * 1.12))
-		Kit.add(ship, Kit.tube(0.16, 0.3, 11.0), wood.darkened(0.2), Vector3(0, 5.5, 0)).rotation.x = 0.5 * (1.0 if half == 0 else -1.0)
-		for i in 6:
-			Kit.add(ship, Kit.tube(0.08, 0.2, 4.0), wood.darkened(0.25), Vector3(3.2 if i % 2 == 0 else -3.2, 1.6, -4.0 + i * 1.6)).rotation.z = 0.2 * (1.0 if i % 2 == 0 else -1.0)
-		_solid(world._crate(Vector3(4.6, 3.4, 8.6)), at + Vector3(0, 1.2, 0), 0.8 + half * 1.4)
-		_glow(at + Vector3(0, 4.0, 0), Color(0.5, 0.9, 1.0), 14.0, 1.4)
+	var ship: Node3D = Node3D.new()
+	into.add_child(ship)
+	ship.position = at + Vector3(0, 2.0, 0)
+	ship.rotation = Vector3(0.12, turn, 0.42 if half == 0 else -0.3)
+	# Both halves were one ship, so they're cut from one hull. Each is slid back to stand on its own middle.
+	var from: float = 0.52 if half == 0 else 0.0
+	var to: float = 1.0 if half == 0 else 0.46
+	var made: Node3D = Node3D.new()
+	var slide: Vector3 = Vector3(0, 0, -5.2 if half == 0 else 5.6)
+	made.add_child(Kit.hull(3.4, 21.0, 2.6, 2.2, wood, from, to))
+	Kit.add(made, Kit.rail(3.4, 21.0, 2.6, 2.2, 0.16, from, to), wood.lightened(0.2), Vector3.ZERO)
+	made.add_child(Kit.deck(3.4, 21.0, 2.6, 2.2, 1.1, wood.lightened(0.1), from + 0.03, to - 0.03, 4))
+	# Ribs showing where the planks have gone.
+	for i in 5:
+		var k: float = lerpf(from, to, (i + 0.5) / 5.0)
+		var slice: Array = Kit._slice(k, 3.2, 21.0, 2.45, 2.1)
+		var rib: Array = []
+		for j in 13:
+			var a: float = (j / 6.0 - 1.0) * PI * 0.5
+			rib.append(Vector3(signf(a) * pow(absf(sin(a)), 0.72) * float(slice[1]), lerpf(slice[2], float(slice[3]) + 0.5, 1.0 - cos(a)), slice[0]))
+		Kit.add(made, Kit.hose(rib, 0.13, 0.1, 7), wood.darkened(0.25), Vector3.ZERO)
+	var mast: MeshInstance3D = Kit.add(made, Kit.tube(0.16, 0.3, 9.0), wood.darkened(0.2), -slide + Vector3(0, 4.4, 0))
+	mast.rotation.x = 0.4 if half == 0 else -0.4
+	Kit.add_mat(ship, Kit.bake(made), null, slide)
+	made.free()
+	_solid(world._crate(Vector3(4.6, 3.4, 8.6)), at + Vector3(0, 1.2, 0), turn)
+	_glow(at + Vector3(0, 4.0, 0), Color(0.5, 0.9, 1.0), 14.0, 1.4)
 
 
-func _build_town() -> void:
+func put_town(mid: Vector3) -> void:
 	var stone: Color = Color(0.5, 0.56, 0.58)
-	var mid: Vector3 = sites.town
 	# A street of arches up to a square with steps.
 	for i in 5:
 		for side: float in [-1.0, 1.0]:
 			var at: Vector3 = mid + Vector3(side * 3.4, 0, 8.0 + i * 5.0)
 			at.y = world.height(at.x, at.z)
-			Kit.add(self, Kit.tube(0.5, 0.62, 5.0), stone.darkened(0.08 * float(i % 3)), at + Vector3(0, 2.3, 0))
-			Kit.add(self, Kit.box(Vector3(1.6, 0.4, 1.6)), stone, at + Vector3(0, 4.9, 0))
+			Kit.add(into, Kit.tube(0.5, 0.62, 5.0), stone.darkened(0.08 * float(i % 3)), at + Vector3(0, 2.3, 0))
+			Kit.add(into, Kit.box(Vector3(1.6, 0.4, 1.6)), stone, at + Vector3(0, 4.9, 0))
 			_solid(world._drum(0.6, 5.0), at + Vector3(0, 2.4, 0))
 		if i != 2:
 			var top: Vector3 = mid + Vector3(0, 0, 8.0 + i * 5.0)
 			top.y = world.height(top.x, top.z)
 			for k in 9:
 				var a: float = PI * (k + 0.5) / 9.0
-				var block: MeshInstance3D = Kit.add(self, Kit.box(Vector3(1.3, 0.8, 1.2)), stone.lightened(0.05 * float(k % 2)), top + Vector3(cos(a) * 3.4, 5.0 + sin(a) * 2.6, 0))
+				var block: MeshInstance3D = Kit.add(into, Kit.box(Vector3(1.3, 0.8, 1.2)), stone.lightened(0.05 * float(k % 2)), top + Vector3(cos(a) * 3.4, 5.0 + sin(a) * 2.6, 0))
 				block.rotation.z = a - PI * 0.5
 	for i in 4:
-		Kit.add(self, Kit.box(Vector3(13.0 - i * 2.4, 0.5, 13.0 - i * 2.4)), stone.darkened(0.06 * i), mid + Vector3(0, 0.1 + i * 0.5, 0))
+		Kit.add(into, Kit.box(Vector3(13.0 - i * 2.4, 0.5, 13.0 - i * 2.4)), stone.darkened(0.06 * i), mid + Vector3(0, 0.1 + i * 0.5, 0))
 	_solid(world._crate(Vector3(11.0, 1.4, 11.0)), mid + Vector3(0, 0.5, 0))
 	_solid(world._crate(Vector3(5.8, 0.7, 5.8)), mid + Vector3(0, 1.5, 0))
 	# Houses with their roofs gone.
@@ -244,7 +258,7 @@ func _build_town() -> void:
 		var at: Vector3 = mid + Vector3(sin(a) * 15.0, 0, cos(a) * 13.0 - 5.0)
 		at.y = world.height(at.x, at.z)
 		var house: Node3D = Node3D.new()
-		add_child(house)
+		into.add_child(house)
 		house.position = at
 		house.rotation.y = a * 2.0
 		for side: float in [-1.0, 1.0]:
@@ -254,24 +268,42 @@ func _build_town() -> void:
 	_glow(mid + Vector3(0, 6.0, 0), Color(0.4, 1.0, 0.85), 24.0, 2.0)
 
 
-func _build_whale() -> void:
+func put_whale(at: Vector3, turn: float) -> void:
 	var bone: Color = Color(0.86, 0.86, 0.8)
 	var whale: Node3D = Node3D.new()
-	add_child(whale)
-	whale.position = sites.whale
-	whale.rotation.y = 0.7
-	for i in 17:
-		Kit.add(whale, Kit.ball(0.55 - absf(i - 6.0) * 0.02), bone, Vector3(0, 0.6 + sin(i * 0.2) * 0.6, -9.0 + i * 1.15))
-		if i < 11:
-			for side: float in [-1.0, 1.0]:
-				var tall: float = 3.6 - absf(i - 5.0) * 0.35
-				for k in 4:
-					var a: float = k * 0.45
-					var rib: MeshInstance3D = Kit.add(whale, Kit.tube(0.1, 0.13, tall * 0.42), bone, Vector3(side * (0.5 + sin(a) * tall * 0.62), 0.9 + (1.0 - cos(a)) * tall * 0.5 + k * 0.42, -8.0 + i * 1.15))
-					rib.rotation.z = -side * (1.1 - a * 0.8)
-	var skull: MeshInstance3D = Kit.add(whale, Kit.lathe([Vector2(0.2, -2.4), Vector2(1.0, -0.8), Vector2(1.5, 0.8), Vector2(0.6, 1.7), Vector2(0.02, 1.8)], 18), bone, Vector3(0, 1.0, -12.0))
+	into.add_child(whale)
+	whale.position = at
+	whale.rotation.y = turn
+	var made: Node3D = Node3D.new()
+	var back: Array = []
+	for i in 24:
+		var k: float = i / 23.0
+		back.append(Vector3(0, 1.0 + sin(k * PI) * 1.5, -9.0 + k * 19.0))
+	Kit.add(made, Kit.hose(back, 0.42, 0.1, 10, 0.4), bone, Vector3.ZERO)
+	for i in 11:
+		var from: Vector3 = back[2 + i]
+		var tall: float = 3.5 - absf(i - 4.0) * 0.33
+		Kit.add(made, Kit.tube(0.03, 0.12, 0.9), bone, from + Vector3(0, 0.55, 0)).rotation.x = 0.35
+		for side: float in [-1.0, 1.0]:
+			# Each rib leaves the spine, swings out, and comes back in at the tip.
+			var rib: Array = []
+			for j in 9:
+				var a: float = j / 8.0 * PI * 0.86
+				rib.append(from + Vector3(side * sin(a) * tall * 0.72, (cos(a) - 1.0) * tall * 0.62, j * 0.06))
+			Kit.add(made, Kit.hose(rib, 0.15, 0.05, 7), bone.darkened(0.03 * (i % 3)), Vector3.ZERO)
+	var skull: MeshInstance3D = Kit.add(made, Kit.lathe([Vector2(0.15, -3.4), Vector2(0.7, -2.0), Vector2(1.2, -0.4), Vector2(1.5, 0.8), Vector2(1.0, 1.7), Vector2(0.02, 1.9)], 18), bone, Vector3(0, 1.1, -10.8))
 	skull.rotation.x = PI * 0.5
-	_glow(sites.whale + Vector3(0, 3.0, 0), Color(0.6, 0.8, 1.0), 16.0, 1.2)
+	skull.scale = Vector3(1.0, 1.0, 0.7)
+	for side: float in [-1.0, 1.0]:
+		var jaw: Array = []
+		for j in 8:
+			var k: float = j / 7.0
+			jaw.append(Vector3(side * sin(k * PI * 0.5 + 0.08) * 1.7, 0.1 - k * 0.1, -14.4 + k * 5.0))
+		Kit.add(made, Kit.hose(jaw, 0.1, 0.24, 8), bone.darkened(0.05), Vector3.ZERO)
+		Kit.add(made, Kit.ball(0.32), Color(0.1, 0.12, 0.16), Vector3(1.2 * side, 1.3, -10.6))
+	Kit.add_mat(whale, Kit.bake(made), null, Vector3.ZERO)
+	made.free()
+	_glow(at + Vector3(0, 3.0, 0), Color(0.6, 0.8, 1.0), 16.0, 1.2)
 
 
 ## A lighthouse at the bottom of the sea, still lit, with small lights going round it.
@@ -327,7 +359,7 @@ func _glow(at: Vector3, tint: Color, far: float, power: float) -> void:
 	lamp.light_color = tint
 	lamp.light_energy = power
 	lamp.omni_range = far
-	add_child(lamp)
+	into.add_child(lamp)
 	lamp.position = at
 
 
@@ -338,37 +370,45 @@ func _build_vents() -> void:
 		var at: Vector3 = sites[row[0]] + Vector3(row[1], 0, float(row[1]) * 0.5)
 		at.y = world.height(at.x, at.z)
 		vents.append(at)
-		Kit.add(self, Kit.lathe([Vector2(1.5, -0.3), Vector2(1.1, 0.35), Vector2(0.6, 0.6), Vector2(0.45, 0.3)], 11, 0.2), Color(0.3, 0.3, 0.36), at)
-		Kit.no_shadow(Kit.add(self, Kit.ring(0.45, 0.6), Color(0.6, 1.0, 1.0), at + Vector3(0, 0.55, 0), 2.5))
-		var air: GPUParticles3D = Kit.particles(46, 3.2, Color(0.85, 1.0, 1.0, 0.8), 0.32, Vector3(0.4, 0.05, 0.4), Vector2(1.6, 3.0), Vector3(0, 0.6, 0), 1.2)
-		add_child(air)
-		air.position = at + Vector3(0, 0.6, 0)
-		_glow(at + Vector3(0, 1.8, 0), Color(0.6, 1.0, 1.0), 9.0, 1.6)
+		put_vent(at)
+
+
+func put_vent(at: Vector3) -> void:
+	Kit.add(into, Kit.lathe([Vector2(1.5, -0.3), Vector2(1.1, 0.35), Vector2(0.6, 0.6), Vector2(0.45, 0.3)], 11, 0.2), Color(0.3, 0.3, 0.36), at)
+	Kit.no_shadow(Kit.add(into, Kit.ring(0.45, 0.6), Color(0.6, 1.0, 1.0), at + Vector3(0, 0.55, 0), 2.5))
+	var air: GPUParticles3D = Kit.particles(46, 3.2, Color(0.85, 1.0, 1.0, 0.8), 0.32, Vector3(0.4, 0.05, 0.4), Vector2(1.6, 3.0), Vector3(0, 0.6, 0), 1.2)
+	into.add_child(air)
+	air.position = at + Vector3(0, 0.6, 0)
+	_glow(at + Vector3(0, 1.8, 0), Color(0.6, 1.0, 1.0), 9.0, 1.6)
 
 
 ## Little silver fish that go round together and can't be caught.
 func _build_schools() -> void:
-	var mat: StandardMaterial3D = Kit.material(Color(0.75, 0.88, 1.0), 0.12, 0.3)
-	var mesh: Mesh = Kit.lathe([Vector2(0.01, -0.22), Vector2(0.07, -0.05), Vector2(0.05, 0.12), Vector2(0.01, 0.2), Vector2(0.06, 0.3)], 8)
 	for key: String in ["garden", "ship", "kelp", "whale", "town", "bell"]:
-		var many: MultiMesh = MultiMesh.new()
-		many.transform_format = MultiMesh.TRANSFORM_3D
-		many.mesh = mesh
-		many.instance_count = 70
+		_schools.append(put_school(sites[key]))
+
+
+func put_school(at: Vector3) -> Node3D:
+	if _school == null:
+		_school = MultiMesh.new()
+		_school.transform_format = MultiMesh.TRANSFORM_3D
+		_school.mesh = Kit.fish_body([0.01, 0.05, 0.075, 0.07, 0.045, 0.015, 0.05], 0.5, 0.6, Color(0.75, 0.88, 1.0), Color(0.55, 0.72, 0.9), 0.0, 0.0)
+		_school.instance_count = 70
 		for i in 70:
 			var a: float = _rng.randf() * 1.5
 			var r: float = _rng.randf_range(7.0, 10.5)
 			# Along its own circle, so the whole school turns as one.
 			var ahead: Vector3 = Vector3(cos(a), 0, -sin(a))
-			var turn: Basis = Basis(Vector3.UP.cross(ahead), -ahead, Vector3.UP).orthonormalized()
-			many.set_instance_transform(i, Transform3D(turn, Vector3(sin(a) * r, _rng.randf_range(-1.6, 1.6), cos(a) * r)))
-		var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
-		node.multimesh = many
-		node.material_override = mat
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(node)
-		node.position = sites[key] + Vector3(0, 6.5, 0)
-		_schools.append(node)
+			_school.set_instance_transform(i, Transform3D(Basis.looking_at(ahead, Vector3.UP), Vector3(sin(a) * r, _rng.randf_range(-1.6, 1.6), cos(a) * r)))
+	var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	node.multimesh = _school
+	node.material_override = Kit.material(Color(0.75, 0.88, 1.0), 0.12, 0.3)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	into.add_child(node)
+	node.position = at + Vector3(0, minf(6.5, -at.y * 0.5), 0)
+	if into != self:
+		world.ocean.turns(node)
+	return node
 
 
 ## Black stones that were here before the sea was, and what they're for.
@@ -505,9 +545,12 @@ func _make_person(which: int) -> Node3D:
 				Kit.add(n, Kit.ball(0.07), dark, Vector3(0.19 * side, 1.68, -0.52))
 				Kit.add(n, Kit.ring(0.14, 0.18), Color(0.9, 0.7, 0.3), Vector3(0.19 * side, 1.68, -0.5)).rotation.x = PI * 0.5
 			for i in 8:
-				var a: float = TAU * i / 8.0
-				for k in 5:
-					Kit.add(n, Kit.ball(0.14 - k * 0.02), purple.lightened(0.04 * k), Vector3(sin(a) * (0.4 + k * 0.17), 0.22 - k * 0.03 + 0.1 * float(k == 4), cos(a) * (0.4 + k * 0.17)))
+				var a: float = TAU * (i + 0.5) / 8.0
+				var arm: Array = []
+				for k in 10:
+					var far: float = 0.25 + k * 0.1
+					arm.append(Vector3(sin(a + k * 0.05) * far, 0.3 - 0.2 * sin(k * 0.45) + maxf(k - 6.0, 0.0) * 0.1, cos(a + k * 0.05) * far))
+				Kit.add(n, Kit.hose(arm, 0.17, 0.035, 9), purple.lightened(0.05 * (i % 2)), Vector3.ZERO)
 			Kit.add(n, Kit.box(Vector3(0.4, 0.5, 0.04)), Color(0.6, 0.42, 0.28), Vector3(0.45, 1.0, -0.5))
 			Kit.add(n, Kit.box(Vector3(0.34, 0.42, 0.05)), Color(1.0, 0.98, 0.9), Vector3(0.45, 1.0, -0.51))
 	return n

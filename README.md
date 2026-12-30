@@ -15,7 +15,7 @@ The program's icon is `extras/icon/icon.ico`. Replace that file to change it.
 Same house: use the address on the host's screen and allow Godot through the firewall.
 Over the internet: forward **UDP 7777** to the host, or put everyone on a VPN such as Tailscale.
 Testing alone: Debug > Customize Run Instances, 2 instances, join 127.0.0.1.
-Sound, mouse speed, fullscreen, screen shake and graphics quality are under Settings. On a slow computer, switch Graphics to low.
+Sound, music, voices, mouse speed, fullscreen, screen shake and graphics quality are under Settings. On a slow computer, switch Graphics to low.
 
 ## The run
 | Day | Weather | What changes |
@@ -158,9 +158,20 @@ Beat the Night Heron on day 15 and the story is over, but the game isn't. Day 16
 Win or lose, you go back to the same day afterwards. Free play saves at every new day, after every boss you call, and when you leave to the menu.
 
 ## Deep Sea Adventure
-Beating the Night Heron unlocks a second game on the start screen. Click **Deep Sea Adventure**, then play solo or host as usual. Only the host needs it unlocked. It has its own saves, so your lake run is safe.
+An open ocean with no end, ready to play from the start. You don't need to finish the lake first. On the start screen, click **Playing: The Lake** to switch it to **The Deep Sea**, then play solo or host as usual. It has its own saves, so your lake run is safe.
 
-It plays like free play: no quotas, no lanterns, and days that roll into each other. You start with 120 coins and Nell's trawler. The ocean is about half again as wide as the lakes, with six islands, a trench and a sea floor you can swim down to.
+It plays like free play: no quotas, no lanterns, and days that roll into each other. You start with 120 coins and Nell's trawler.
+
+### The endless ocean
+The first stretch, out to about 200 metres, is on the chart: six islands, a trench, the people with quests, and the Dive Shop. Past that the sea makes itself as you sail, and it doesn't stop.
+
+- Every run gets a new ocean of its own and keeps it. In co-op everyone sees the same one.
+- **Islands** come in five landscapes: meadow, palm, snow, autumn and glowing mushrooms. Each has something on it: a wreck to salvage, a brazier and berries, a hot spring, a shrine, buried treasure, a stone arch or a live volcano.
+- **Under the water** there are plains, long trenches, coral fields and kelp, with shipwrecks, drowned towns, whale bones, crystals, giant stone heads and air vents.
+- **Charting:** set foot on a new island to put it on the map. It pays 20 to 90 coins, more the farther out you are.
+- Beaches and wrecks restock every day. Fish and the shark follow the crew.
+- The round map shows how far you are from home and how many islands you've charted. Grey dots are uncharted.
+- Leave a boat behind, far from everyone, and it drifts back to the dock. If you pass out, you wake up at home.
 
 ### Diving
 Get in the water and press **C** (or Ctrl, or LB). You swim wherever you look. **Space** goes up, **C** goes down, **Shift** goes faster, and **click** fires the harpoon.
@@ -183,7 +194,7 @@ The **Dive Shop** is on the pier past the campfire.
 ### Quests
 Four people have work for you: Nell at the lighthouse, Barnacle Jo on The Long Regret, Moss on Mossback and Dr. Fathom at her station. Press **E** to talk, and again to claim your reward. The whole crew shares quests. The round map shows who has something for you, and where a lost item lies.
 
-There are 12 quests. The last one opens when Jo, Moss and Dr. Fathom have nothing left to ask.
+There are 15 quests, and three of them send you past the edge of the chart. What It Was Guarding opens when Jo, Moss and Dr. Fathom have nothing left to ask.
 
 ### Fish
 13 new kinds: four for the rod and nine for the harpoon, each at its own depth. They have their own page in the journal (**J**).
@@ -267,13 +278,12 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - Cthulhu: harpoon either eye while they're yellow. "LOOK AWAY!" means turn the camera away from him before his eyes go red. Swim out of the purple spheres before the claws close. From half health he also breathes in: swim away and hold Shift.
 - The day's clock stops while you're in there. If the whole crew falls asleep or time runs out, you wake up at the dock and can knock again.
 - The first win pays 5,000 coins, a hat and a trophy. Later wins pay 500.
-- To try it quickly, set your name to `fhtagn` before starting: the Deep Sea button opens, the stones are already lit and you have 5,000 coins for gear.
-
-## SPOILER: trying the deep sea early
-Type **Nell** as your name on the start screen and the Deep Sea Adventure button unlocks without beating week 3.
+- To try it quickly, set your name to `fhtagn` before starting: then pick The Deep Sea: the stones are already lit and you have 5,000 coins for gear.
 
 ## Where to change things
 - Deep sea: `DIVE`, `QUESTS`, `FOLK`, `SUIT_DEPTH` and `TANK_AIR` in `scripts/kit.gd`. Rules are in `scripts/voyage.gd`, and the sea floor and everything on it is in `scripts/reef.gd`
+- Endless ocean: island kinds, landscapes, names and how close together things are sit at the top of `scripts/ocean.gd`. `bed` and `rise` in the same file shape the floor and the islands
+- Voices: `CAST` in `extras/voices/make.py` picks each character's voice. After changing a spoken line, run that script again to record it. Playback is `scripts/voice.gd`
 - Hats, pets, trophies and surprises: `HATS`, `PETS`, `TROPHIES` and `EVENTS` in `scripts/kit.gd`
 - Maps, their colours and where the islands sit: `MAPS` in `scripts/kit.gd`
 - Boat handling: `drive` in `scripts/game.gd`
@@ -292,9 +302,12 @@ Type **Nell** as your name on the start screen and the Deep Sea Adventure button
 - Octagon intro: timing is in `CUTS` at the top of `scripts/intro.gd`. The logo is `art/octagon.png`, with `art/octagon_asleep.png` for before the eyes open
 - The other secret: rules and rewards are at the top of `scripts/dream.gd`, his model is `scripts/sleeper.gd`, and the stones are in `_build_secrets()` in `scripts/reef.gd`
 - Backpack: rules in `scripts/pack.gd`, the screen in `scripts/backpack.gd`
-- Cutscenes: camera moves, captions and timing are all in `_write` in `scripts/cutscene.gd`
+- Cutscenes: start a caption with `Nell: ` and she says it. Otherwise it's the narrator. Camera moves, captions and timing are all in `_write` in `scripts/cutscene.gd`
 - Reeling difficulty: `_fight` in `scripts/player.gd`
 - Colours and weather for each day: `LOOKS` in `scripts/world.gd`
 - Water, sky, grass, leaves and clouds: `shaders/`
 
 The host decides catches, prizes and money. Each player's own game runs their movement and reeling, which is fine among friends but not cheat-proof.
+
+## Credits
+The voices were made with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), an open text-to-speech model under the Apache License 2.0.
