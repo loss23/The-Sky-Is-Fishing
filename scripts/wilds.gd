@@ -427,6 +427,13 @@ func srv_raise(target: int) -> bool:
 		var yaw: float = atan2(at.x - mid.x, at.z - mid.z)
 		if Vector2(at.x, at.z).length() < WILD or main.world.height(at.x, at.z) > -6.0 or main.world.boat_blocked(at, yaw, 1.0, -0.45, true):
 			continue
+		# Not from behind an island, where she'd only get stuck.
+		var open: bool = true
+		for i in range(1, 9):
+			var way: Vector3 = at.lerp(mid, i / 10.0)
+			open = open and main.world.height(way.x, way.z) < -3.0
+		if not open:
+			continue
 		var out: float = Vector2(mid.x, mid.z).length()
 		var hp: int = 5 + 2 * (main._srv.size() - 1) + mini(int(out / 700.0), 5)
 		_shoot_t = 7.0

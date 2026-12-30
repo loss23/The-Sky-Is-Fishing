@@ -798,7 +798,7 @@ func _harm() -> void:
 	main.press_use()
 	await _live(0.4)
 	_check(int(b.seats[0]) == 1, "at the wheel for a crash")
-	for i in 400:
+	for i in 1500:
 		main.drive(0, 0.04, 1.0, 0.0)
 		if wear.left(0) < 100.0:
 			break
