@@ -57,6 +57,7 @@ var _balls: Array[Dictionary] = []
 var _loaded: Dictionary = {}  # player -> when their gun is ready again
 var _digs: int = 0
 var _turn: float = 1.0
+var _ram_t: float = 0.0
 
 # Only for drawing.
 var _raider_node: Node3D
@@ -152,6 +153,35 @@ func near_board(p: Vector3) -> Dictionary:
 	return isle
 
 
+## Where you stand to talk to a village's shipwright. The stall is a step farther out.
+func yard_spot(isle: Dictionary, out: float = 3.5) -> Vector3:
+	var at: Vector3 = isle.camp + Vector3(sin(6.0), 0, cos(6.0)) * out
+	at.y = main.world.height(at.x, at.z)
+	return at
+
+
+## The village whose shipwright is in reach, or an empty one.
+func near_yard(p: Vector3, reach: float) -> Dictionary:
+	if not on() or p.y < 0.0 or Vector2(p.x, p.z).length() < WILD * 0.5:
+		return {}
+	var isle: Dictionary = main.world.ocean.isle_at(p)
+	if isle.is_empty() or not isle.lived_in or _flat(yard_spot(isle), p) > reach:
+		return {}
+	return isle
+
+
+## The last level of anything needs a yard a long way out.
+func too_near(key: String, p: Vector3) -> bool:
+	var isle: Dictionary = near_yard(p, 4.0)
+	var most: int = Kit.UPGRADES[key][3]
+	return not isle.is_empty() and most > 1 and main.level(key) == most - 1 and Vector2(isle.pos.x, isle.pos.z).length() < Kit.YARD_FAR
+
+
+## Seconds between shots.
+func reload() -> float:
+	return GUN_REST * (1.0 - 0.25 * main.level("loader"))
+
+
 func cargo() -> Dictionary:
 	return main.crew.get("cargo", {})
 
@@ -240,7 +270,7 @@ func lead_point(from: Vector3) -> Vector3:
 func fire_gun() -> void:
 	if gun_t > 0.0:
 		return
-	gun_t = GUN_REST
+	gun_t = reload()
 	_req_shot.rpc_id(1, aim_point())
 
 
@@ -360,6 +390,16 @@ func _srv_raid(delta: float) -> void:
 			raider.pos += (raider.pos - _shore_near(raider.pos)).normalized() * 3.0 * delta
 	else:
 		raider.pos = next
+	_ram_t -= delta
+	if main.level("ram") > 0 and _ram_t <= 0.0 and float(b.speed) > 5.0:
+		var tip: Vector3 = main.from_boat(target, Vector3(0, 0, -Ship.LONG * 0.5 - 1.2))
+		var p: Vector3 = Transform3D(Basis(Vector3.UP, raider.yaw), raider.pos).affine_inverse() * Vector3(tip.x, 0, tip.z)
+		if absf(p.x) < RAIDER_BEAM + 0.8 and absf(p.z) < RAIDER_LONG * 0.5 + 0.8:
+			_ram_t = 5.0
+			raider.pos += to.normalized() * -3.0
+			_landed.rpc(tip, true, true)
+			_srv_struck(3)
+			return
 	_shoot_t -= delta
 	if _shoot_t <= 0.0 and far < 50.0:
 		_shoot_t = randf_range(7.0, 9.0) if main._srv.size() == 1 else randf_range(4.2, 6.0)
@@ -425,20 +465,25 @@ func _srv_balls(delta: float) -> void:
 		var hit: bool = false
 		if ball.foe:
 			for index in main.boats.size():
-				if Ship.is_ship(int(main.boats[index].type)) and Ship.gap(main.on_boat(index, ball.to)) < 0.9:
+				if not Ship.is_ship(int(main.boats[index].type)):
+					if _flat(main.boats[index].pos, ball.to) < 3.0:
+						hit = true
+						main.wear.srv_harm(index, 40.0)
+						break
+				elif Ship.gap(main.on_boat(index, ball.to)) < 0.9:
 					hit = true
-					srv_hole(index)
+					main.wear.srv_harm(index, 5.0 if not _srv_knock(index) else 20.0)
 					break
 		elif not raider.is_empty():
 			var p: Vector3 = Transform3D(Basis(Vector3.UP, raider.yaw), raider.pos).affine_inverse() * Vector3(ball.to)
 			hit = absf(p.x) < RAIDER_BEAM + 1.6 and absf(p.z) < RAIDER_LONG * 0.5 + 1.2
 		_landed.rpc(ball.to, hit, ball.foe)
 		if hit and not ball.foe:
-			_srv_struck()
+			_srv_struck(1 + main.level("guns"))
 
 
-func _srv_struck() -> void:
-	raider.hp = int(raider.hp) - 1
+func _srv_struck(blow: int) -> void:
+	raider.hp = maxi(int(raider.hp) - blow, 0)
 	_raider_hurt.rpc(raider.hp)
 	if int(raider.hp) > 0:
 		return
@@ -449,6 +494,15 @@ func _srv_struck() -> void:
 	main.voyage.srv_quest("sink", 0, 1)
 	if chart().is_empty() and randf() < 0.5:
 		_srv_new_chart(main.boats[0].pos)
+
+
+## Something hit the hull. Iron plating turns some of it away. Returns whether it got through.
+func _srv_knock(index: int) -> bool:
+	if randf() < 0.2 * main.level("plate"):
+		_glanced.rpc(index)
+		return false
+	srv_hole(index)
+	return true
 
 
 ## One more hole below the waterline, if there's anywhere left to put one.
@@ -473,14 +527,15 @@ func _srv_water(delta: float) -> void:
 		_storm_t -= delta
 		if _storm_t <= 0.0:
 			_storm_t = randf_range(40.0, 65.0)
-			srv_hole(out)
+			_srv_knock(out)
 	for index: int in hulls.keys():
 		var row: Dictionary = hulls[index]
 		var holes: int = row.holes.size()
 		if holes > 0:
-			row.water = minf(float(row.water) + LEAK_RATE * holes * delta, 100.0)
+			row.water = minf(float(row.water) + (LEAK_RATE * holes - 1.1 * main.level("pump")) * delta, 100.0)
+			row.water = maxf(float(row.water), 0.0)
 		else:
-			row.water = maxf(float(row.water) - 6.0 * delta, 0.0)
+			row.water = maxf(float(row.water) - (6.0 + 5.0 * main.level("pump")) * delta, 0.0)
 			if float(row.water) <= 0.0:
 				hulls.erase(index)
 				_set_hulls.rpc(hulls)
@@ -505,6 +560,7 @@ func srv_patch(pid: int, index: int, p: Vector3) -> bool:
 	main._gesture.rpc(pid, "reach")
 	if int(holes[which]) <= 0:
 		holes.erase(which)
+		main.wear.srv_mend(index, 4.0)
 		main._note.rpc_id(pid, "Patched! Now the pumps can catch up" if holes.is_empty() else "Patched! %d to go" % holes.size(), "bank")
 	else:
 		main._note.rpc_id(pid, "", "snap")
@@ -538,7 +594,7 @@ func srv_net(pid: int, index: int) -> void:
 
 
 func _srv_empty(pid: int, fill: float) -> void:
-	var count: int = int(fill / 10.0)
+	var count: int = int(fill * (10 + 5 * main.level("trawl")) / 100.0)
 	if count <= 0:
 		main._note.rpc_id(pid, "Seaweed. Drag it for longer next time", "plop")
 		return
@@ -552,7 +608,7 @@ func _srv_empty(pid: int, fill: float) -> void:
 		if main._srv[pid].items.size() < main.pack.room() and main.pack.srv_add(pid, fish, pay, float(Kit.FISH[fish][9])):
 			worth += pay
 		else:
-			over += maxi(int(pay * 0.5), 1)
+			over += pay if main.level("ice") > 0 else maxi(int(pay * 0.5), 1)
 		main.voyage.srv_landed(fish)
 	main._srv[pid].caught += count
 	main.crew.wallet = int(main.crew.wallet) + over
@@ -773,7 +829,7 @@ func _req_shot(to: Vector3) -> void:
 	if aim.x * side < 4.0 or far > GUN_FAR + 15.0:
 		main._note.rpc_id(pid, "This one only points to %s. Try the other gun" % ("starboard" if side > 0.0 else "port") if aim.x * side < 4.0 else "Out of range", "tick")
 		return
-	_loaded[pid] = main._clock + GUN_REST - 0.15
+	_loaded[pid] = main._clock + reload() - 0.15
 	_srv_launch_ball(from, to, maxf(far / BALL_SPEED, 0.15), false, pid)
 
 
@@ -884,6 +940,17 @@ func _sprung(index: int) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
+func _glanced(index: int) -> void:
+	var me: Node3D = main.my_player()
+	if me == null or not me.on_ship:
+		return
+	var seat: Array = main.seat_of(me.id)
+	if not seat.is_empty() and int(seat[0]) == index:
+		main.sfx.play("snap", 1.7)
+		main.hud.toast("It bounced off the plating!", 2)
+
+
+@rpc("authority", "call_local", "reliable")
 func _set_hulls(data: Dictionary) -> void:
 	hulls = data
 
@@ -978,6 +1045,7 @@ func _process(delta: float) -> void:
 	if main.frozen():
 		return
 	gun_t = maxf(gun_t - delta, 0.0)
+	_fit_ships()
 	_wake_t -= delta
 	_draw_balls(delta)
 	_draw_holds()
@@ -992,6 +1060,32 @@ func _process(delta: float) -> void:
 	_draw_cross()
 	if _wake_t <= 0.0:
 		_wake_t = 0.2
+
+
+## Puts whatever the crew has bought onto their ships, whenever either of them changes.
+func _fit_ships() -> void:
+	var have: Dictionary = {}
+	var all: bool = true
+	for row: Array in Kit.SHIPYARD[4]:
+		if row[0] != "up":
+			continue
+		have[row[1]] = main.level(row[1])
+		all = all and main.maxed(row[1])
+	var now: String = str(have)
+	for i in mini(main.boats.size(), main.world._boats.size()):
+		if not Ship.is_ship(int(main.boats[i].type)):
+			continue
+		var boat: Node3D = main.world._boats[i]
+		if boat.get_meta("fitted", "") == now:
+			continue
+		boat.set_meta("fitted", now)
+		var old: Node = boat.get_node_or_null("Fittings")
+		if old != null:
+			boat.remove_child(old)
+			old.queue_free()
+		boat.add_child(Ship.fittings(have))
+		if all:
+			main.trophy("fitted")
 
 
 func _draw_balls(delta: float) -> void:

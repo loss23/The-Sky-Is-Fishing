@@ -79,6 +79,8 @@ func _tour() -> void:
 			await _ship()
 			await _weather()
 			await _wilds()
+			await _yard()
+			await _harm()
 			await _sail_far()
 			_voices()
 	_check(main.deep_sea(), "the last map is the deep sea")
@@ -604,6 +606,212 @@ func _wilds() -> void:
 	_calm()
 
 
+## The shipwrights, and whether what they sell does anything.
+func _yard() -> void:
+	_calm()
+	var wilds: Node3D = main.wilds
+	var sea: Node3D = main.world.ocean
+	var me: Node3D = main.my_player()
+	var shop: Node = main.hud._shop
+	var b: Dictionary = main.boats[0]
+	var near: Dictionary = {}
+	var far: Dictionary = {}
+	for isle: Dictionary in sea.isles_near(Vector3.ZERO, 2500.0):
+		var out: float = Vector2(isle.pos.x, isle.pos.z).length()
+		if isle.lived_in and out < 930.0 and near.is_empty():
+			near = isle
+		if isle.lived_in and out > 1100.0 and far.is_empty():
+			far = isle
+	_check(not near.is_empty() and not far.is_empty(), "there are villages near and far")
+	if near.is_empty() or far.is_empty():
+		return
+	main.crew.wallet = 900000
+	for row: Array in Kit.SHIPYARD[4]:
+		if row[0] == "up":
+			main.crew.up[row[1]] = 0
+	await _to_yard(near)
+	_check(main.near_store(me.global_position) == Kit.YARD, "%s has a shipwright (%s)" % [near.name, me.global_position])
+	main.crew.up["plate"] = 2
+	_check(not main.ware_info("up", "plate", 1).can and main.ware_info("up", "guns", 1).can, "the last level takes a far yard")
+	main._srv_shop(1, Kit.YARD * 100)
+	_check(main.level("plate") == 2, "and the host agrees")
+	main.crew.up["plate"] = 0
+	await _to_yard(far)
+	main.press_use()
+	await _live(0.6)
+	_check(shop.is_open() and shop._slots.size() == Kit.SHIPYARD[4].size(), "E opens the shipwright's counter")
+	for i in shop._slots.size():
+		var button: Button = shop._slots[i].button
+		_check(Rect2(-20, -20, 716, 496).encloses(Rect2(button.position, button.size)) and button.size.x > 40.0, "SHIPWRIGHT: item %d can be clicked (%s %s)" % [i, button.position, button.size])
+	for i in shop._list.size():
+		var key: String = Kit.SHIPYARD[4][i][1]
+		if Kit.SHIPYARD[4][i][0] != "up":
+			b.pos = wilds.yard_spot(far) + Vector3(50, 0, 0)
+			main.crew.wear = {0: 50.0}
+			await _live(0.4)
+			var had: int = int(main.crew.wallet)
+			shop._pick(shop._list[i].key)
+			shop._press_buy()
+			await _live(0.4)
+			_check(main.wear.left(0) >= 100.0 and int(main.crew.wallet) == had - 40, "SHIPWRIGHT: mends the ship for %d" % (had - int(main.crew.wallet)))
+			continue
+		for step in int(Kit.UPGRADES[key][3]):
+			shop._pick(shop._list[i].key)
+			await _live(0.15)
+			shop._press_buy()
+			await _live(0.35)
+		_check(main.maxed(key), "SHIPWRIGHT: %s goes up to level %d" % [key, main.level(key)])
+		_check(main.hud._art("up_" + key) != null, "SHIPWRIGHT: %s has a picture" % key)
+	main.toggle_bag(false)
+	await _live(0.5)
+	var parts: Node = main.world._boats[0].get_node_or_null("Fittings")
+	_check(parts != null and parts.get_child_count() == 2, "the ship wears all of it")
+	_check(main.has_trophy("fitted"), "and that's a trophy")
+	# Out to open water to try it.
+	var spot: Vector3 = Vector3(700, 0, 0)
+	for i in 900:
+		spot = Vector3(randf_range(-1500.0, 1500.0), 0, randf_range(-1500.0, 1500.0))
+		if spot.length() > 500.0 and sea.isles_near(spot, 90.0).is_empty() and main.world.height(spot.x, spot.z) < -16.0:
+			break
+	b.pos = spot
+	b.view = spot
+	me.teleport(spot + Vector3(0, 9.0, 0))
+	await _live(0.3)
+	me.teleport(main.from_boat(0, Vector3(2.0, 6.0, -1.0)))
+	await _live(1.8)
+	_check(me.on_ship, "aboard the finished ship")
+	b.speed = 0.0
+	for i in 80:
+		main.drive(0, 0.05, 1.0, 0.0)
+	_check(float(b.speed) > float(Kit.BOATS[int(b.type)][3]) * 1.3, "more sail is faster (%.1f)" % float(b.speed))
+	var held: int = 0
+	wilds.hulls.clear()
+	for i in 60:
+		wilds.hulls.clear()
+		wilds._srv_knock(0)
+		held += int(not wilds.hulls.has(0))
+	_check(held > 20 and held < 52, "plating turns %d of 60 hits away" % held)
+	wilds.hulls = {0: {"holes": {2: 3}, "water": 50.0}}
+	await _live(2.0)
+	_check(float(wilds.hulls[0].water) < 50.0, "the pump beats one leak (%.1f)" % float(wilds.hulls[0].water))
+	wilds.hulls = {0: {"holes": {0: 3, 2: 3, 4: 3}, "water": 50.0}}
+	await _live(1.0)
+	_check(float(wilds.hulls[0].water) > 50.0, "but not three (%.1f)" % float(wilds.hulls[0].water))
+	wilds.hulls = {}
+	_check(is_equal_approx(wilds.reload(), 0.8), "the cannons load twice as fast")
+	wilds._raider_up.rpc("The Test Trotter", 7, 7, main.from_boat(0, Vector3(40, 0, 0)), 0.0)
+	wilds._srv_struck(1 + main.level("guns"))
+	_check(int(wilds.raider.hp) == 4, "a heavy shot does three damage")
+	wilds.raider.pos = main.from_boat(0, Vector3(0, 0, -13.0))
+	wilds.raider.yaw = float(b.yaw) + PI * 0.5
+	wilds._shoot_t = 900.0
+	wilds._ram_t = 0.0
+	b.speed = 9.0
+	wilds._srv_raid(0.02)
+	_check(int(wilds.raider.get("hp", 0)) == 1, "the ram bites (%s)" % wilds.raider.get("hp", "gone"))
+	wilds._srv_leave("far")
+	main.pack.srv_clear(1)
+	var caught: int = main._srv[1].caught
+	wilds._srv_empty(1, 100.0)
+	_check(int(main._srv[1].caught) == caught + 20, "a full wide net is twenty fish")
+	_check(is_equal_approx(main.hud._reach(), 1.8), "the crow's nest sees farther")
+	for row: Array in Kit.SHIPYARD[4]:
+		main.crew.up.erase(row[1])
+	await _live(0.3)
+	_check(main.world._boats[0].get_node("Fittings").get_child_count() == 0, "a plain ship is plain")
+	main.ask("overboard", 0)
+	await _live(0.4)
+	_calm()
+
+
+## Boats that hit things, things that hit boats, and lava.
+func _harm() -> void:
+	_calm()
+	var wear: Node = main.wear
+	var me: Node3D = main.my_player()
+	var b: Dictionary = main.boats[0]
+	main.crew.wear = {}
+	# Straight at the nearest beach with the wheel lashed.
+	var shore: Dictionary = {}
+	for isle: Dictionary in main.world.ocean.isles_near(Vector3(700, 0, 700), 500.0):
+		shore = isle
+		break
+	var from: Vector3 = shore.pos + Vector3(float(shore.size) + 60.0, 0, 0)
+	b.pos = from
+	b.view = from
+	b.yaw = PI * 0.5
+	me.teleport(from + Vector3(0, 9.0, 0))
+	await _live(0.3)
+	me.teleport(main.from_boat(0, Vector3(2.0, 6.0, -1.0)))
+	await _live(1.8)
+	me.deck_pos = Ship.HELM
+	await _live(0.2)
+	main.press_use()
+	await _live(0.4)
+	_check(int(b.seats[0]) == 1, "at the wheel for a crash")
+	for i in 400:
+		main.drive(0, 0.04, 1.0, 0.0)
+		if wear.left(0) < 100.0:
+			break
+	_check(wear.left(0) < 97.0 and wear.left(0) > 70.0, "running aground hurts her (%.0f%%)" % wear.left(0))
+	wear.srv_harm(0, 500.0)
+	_check(wear.left(0) <= 0.0 and int(b.seats[0]) == 1 and wear.pace(0) < 0.5, "a ship limps, but floats")
+	await _live(0.4)
+	_check(main.world._boats[0].get_node_or_null("Harm") != null, "and smokes")
+	main.press_use()
+	await _live(0.3)
+	main.ask("overboard", 0)
+	await _live(0.4)
+	main.crew.wear = {}
+	# A small one, borrowed for the test.
+	me.teleport(Vector3(4, 1.0, 4))
+	var fleet: Array = main.crew.fleet.duplicate()
+	main.crew.fleet = [3, 0]
+	main._srv_launch()
+	await _live(0.5)
+	var little: Vector3 = main.boats[1].pos
+	main._srv_land_mark({"pos": little, "at": 0.0, "type": 0})
+	_check(wear.left(1) < 80.0, "lightning hurts a boat (%.0f%%)" % wear.left(1))
+	main.boats[1].seats[0] = 1
+	main.boats[1].pos = little * 1.6
+	wear.srv_harm(1, 90.0)
+	_check(main.seat_of(1).is_empty() and is_equal_approx(wear.left(1), 50.0) and main.boats[1].pos.distance_to(little) < 1.0, "a small boat sinks, and turns up at the dock")
+	await _live(3.0)
+	_check(wear.left(1) > 53.0, "and gets mended there (%.0f%%)" % wear.left(1))
+	main.crew.fleet = fleet
+	main.crew.wear = {}
+	main._srv_launch()
+	await _live(0.4)
+	var hot: Dictionary = {}
+	for isle: Dictionary in main.world.ocean.isles_near(Vector3.ZERO, 3000.0):
+		if int(isle.kind) == 7:
+			hot = isle
+			break
+	_check(not hot.is_empty(), "there's a volcano")
+	if hot.is_empty():
+		return
+	var top: float = 0.0
+	for i in 40:
+		top = maxf(top, main.world.height(hot.pos.x + i * 0.5, hot.pos.z))
+	_check(top > 13.0 and main.world.height(hot.pos.x, hot.pos.z) < 11.5, "with a crater you can fall into (%.1f)" % top)
+	me.teleport(hot.pos + Vector3(8.5, main.world.height(hot.pos.x + 8.5, hot.pos.z) + 0.6, 0))
+	await _live(2.5)
+	_check(main._srv[1].down <= 0.0 and me.global_position.y > 12.0, "the rim is safe (%s)" % me.global_position)
+	me.teleport(hot.pos + Vector3(1.0, 14.0, 0))
+	await _live(1.2)
+	_check(main._srv[1].down > 0.0, "the lava isn't")
+	await _live(3.0)
+	_check(main._srv[1].down <= 0.0 and Vector2(me.global_position.x, me.global_position.z).length() < 30.0, "you wake up at camp (%s)" % me.global_position)
+	_calm()
+
+
+func _to_yard(isle: Dictionary) -> void:
+	var at: Vector3 = main.wilds.yard_spot(isle)
+	at.y = main.world.height(at.x, at.z) + 0.5
+	main.my_player().teleport(at)
+	await _live(3.0)
+
+
 func _to_board(isle: Dictionary) -> void:
 	var at: Vector3 = main.wilds.board_spot(isle) + Vector3(0, 0, 1.0)
 	at.y = main.world.height(at.x, at.z) + 0.5
@@ -644,7 +852,8 @@ func _sail_far() -> void:
 		_check(found.size() >= 2, "islands near %s: %d" % [spot, found.size()])
 		for isle: Dictionary in found.slice(0, 3):
 			kinds[int(isle.kind)] = true
-			var beach: Vector3 = isle.pos + Vector3(5.5, 0, 0)
+			# On the rim of a volcano, not in it.
+			var beach: Vector3 = isle.pos + Vector3(5.5 if int(isle.kind) != 7 else 8.5, 0, 0)
 			beach.y = main.world.height(beach.x, beach.z) + 0.6
 			me.teleport(beach)
 			await _live(3.0)

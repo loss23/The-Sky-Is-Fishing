@@ -122,7 +122,7 @@ Press **Space**, click, or press any controller button to skip. In co-op a scene
 **Controller:** left stick moves, right stick looks, right trigger casts and reels, left trigger runs, A jumps, X uses, Y throws a line, B cancels, LB cooks, RB drops a pot, clicking the right stick uses your tool, Start pauses, Back opens the journal. D-pad: up is Enter, left points something out, right waves, down dances.
 
 ## Trophies, hats and pets
-- 31 trophies, four of them secret. They belong to your computer and stay between runs.
+- 32 trophies, four of them secret. They belong to your computer and stay between runs.
 - The Hats & Pets store by the campfire sells five hats and three pets. Everyone can wear any hat the crew owns.
 - **Duckling:** longer to hook a bite. **Hermit Crab:** finds coins. **Otter:** sometimes brings a second fish.
 
@@ -182,6 +182,36 @@ All of this happens past 230 metres from home.
 - **Cargo:** the notice board in every village has a load for another village. The farther it is, the more it pays. One load at a time.
 - **Bottles:** sail or swim over a floating bottle. Some hold a treasure map. Follow the red dot to the X and tap **E** to dig.
 - **Whales:** when one comes up, press **P** while it's in view. Dr. Fathom pays 60 coins for the picture, and 220 for the white one.
+
+### Shipwrights
+Every island village has a shipwright. The round map marks them as "Uncharted village, with a shipwright" until you've been there. Press **E** at the stall. Everything you buy shows on the ship.
+
+| Upgrade | Levels | What it does |
+|---|---|---|
+| Iron Plating | 3 | 20% of hits and gales bounce off, per level |
+| Heavy Cannons | 2 | One more damage per shot, per level |
+| Powder Racks | 2 | Cannons reload 25% faster, per level |
+| Brass Ram | 1 | Hit a pirate bow first at speed for three damage |
+| Bilge Pump | 2 | Clears the hold even while she's leaking. At level 2 a single leak can't fill it |
+| More Sail | 3 | 12% faster, per level |
+| Wide Net | 2 | 5 more fish in the trawl net, per level |
+| Ice Chest | 1 | Trawled fish that don't fit your bag sell at full price |
+| Crow's Nest | 2 | See 40% farther on the round map, per level |
+| Searchlight | 1 | Lights the sea ahead |
+| Feather Beds | 2 | Bunks and benches heal faster |
+
+The last level of anything with more than one is only fitted at yards over 1,000 m from home. Prices go up with each level.
+
+### Boat damage
+This works on every map. Boats lose health when you run into something, and the faster you hit it the worse it is. Sharks, tentacles, lightning, cannonballs and a fusefish going off aboard hurt them too. A bar above your own health shows what's left.
+
+- Below half health a boat slows down. Below 40% it smokes.
+- A small boat that runs out of health sinks. You end up in the water, and the boat is back at the dock at half health.
+- A ship never sinks, but it limps at under half speed. A hard crash can also spring a leak.
+- Lying still near home mends a boat for free. Shipwrights sell repairs, and a new day starts with everything mended.
+
+### Lava
+The craters on volcano islands kill you as soon as you touch the lava. You wake up at camp without your bag.
 
 ### Diving
 Get in the water and press **C** (or Ctrl, or LB). You swim wherever you look. **Space** goes up, **C** goes down, **Shift** goes faster, and **click** fires the harpoon.
@@ -315,6 +345,8 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - Endless ocean: island kinds, landscapes, names and how close together things are sit at the top of `scripts/ocean.gd`. `bed` and `rise` in the same file shape the floor and the islands
 - Ship: rooms, walls, seats and bunks are lists at the top of `scripts/ship.gd`
 - Weather: what follows what is in `scripts/weather.gd`. How it looks and how high the waves go is `WEATHERS` in `scripts/world.gd`
+- Ship upgrades: `UPGRADES` and `SHIPYARD` in `scripts/kit.gd`. What they look like is `fittings` in `scripts/ship.gd`
+- Boat damage and repairs: `scripts/wear.gd`
 - Pirates, leaks, the net, cargo, bottles and whales: `scripts/wilds.gd`. The numbers are at the top
 - Voices: `CAST` in `extras/voices/make.py` picks each character's voice. After changing a spoken line, run that script again to record it. Playback is `scripts/voice.gd`
 - Hats, pets, trophies and surprises: `HATS`, `PETS`, `TROPHIES` and `EVENTS` in `scripts/kit.gd`

@@ -871,6 +871,7 @@ func _on_draw() -> void:
 	if _log.visible or bag_open():
 		return
 	_draw_action(me, view, mid)
+	_draw_harm(me, view)
 	if main.deep_sea():
 		_draw_dive(me, view, mid)
 		_draw_wilds(me, view, mid)
@@ -1236,6 +1237,11 @@ func _draw_catch(mid: Vector2) -> void:
 	_text(at + Vector2(122, 170), _catch[2], 17, GOLD, true)
 
 
+## A crow's nest shows you more of the sea.
+func _reach() -> float:
+	return 1.0 + 0.4 * main.level("nest")
+
+
 ## Round map, turned so that up is where the camera looks.
 func _draw_map(me: Node3D, view: Vector2) -> void:
 	if main.phase == "vault" or main.phase == "dream":
@@ -1253,12 +1259,12 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 	if main.deep_sea():
 		var home: float = Vector2(here.x, here.z).length()
 		_edge_text(view, 216.0, "%s m from home   %d charted" % [Kit.commas(int(home)), main.crew.charted.size()], SOFT)
-		for isle: Dictionary in main.world.ocean.isles_near(here, 430.0):
+		for isle: Dictionary in main.world.ocean.isles_near(here, 430.0 * _reach()):
 			var known: bool = main.crew.charted.has(isle.key)
-			_blip(mid, size, here, turn, isle.pos, 5.0 if known else 4.0, tints[int(isle.kind) - 1] if known else Color(0.6, 0.68, 0.78), isle.name if known else ("Uncharted village" if isle.lived_in else "Uncharted"))
+			_blip(mid, size, here, turn, isle.pos, 5.0 if known else 4.0, tints[int(isle.kind) - 1] if known else Color(0.6, 0.68, 0.78), isle.name if known else ("Uncharted village, with a shipwright" if isle.lived_in else "Uncharted"))
 	for isle in main.world.isles:
 		# Past the edge of the chart, only what's close is worth a dot.
-		if main.deep_sea() and here.distance_to(isle.pos) > 430.0:
+		if main.deep_sea() and here.distance_to(isle.pos) > 430.0 * _reach():
 			continue
 		_blip(mid, size, here, turn, isle.pos, 6.0, tints[int(isle.kind) - 1], isle.name)
 	if main.undertow_up():
@@ -1305,7 +1311,7 @@ func _edge_text(view: Vector2, up: float, words: String, tint: Color) -> void:
 func _blip(mid: Vector2, size: float, here: Vector3, turn: float, there: Vector3, r: float, tint: Color, words: String) -> void:
 	var off: Vector2 = Vector2(there.x - here.x, there.z - here.z).rotated(turn)
 	var away: float = off.length()
-	var at: Vector2 = off / (150.0 if main.deep_sea() else 100.0) * size
+	var at: Vector2 = off / (150.0 * _reach() if main.deep_sea() else 100.0) * size
 	if at.length() > size:
 		at = at.normalized() * size
 	_paint.draw_circle(mid + at, r, tint)
@@ -1368,7 +1374,7 @@ func _draw_danger(me: Node3D, mid: Vector2) -> void:
 
 func _draw_action(me: Node3D, view: Vector2, mid: Vector2) -> void:
 	if me.fainted:
-		_text(mid, "You passed out", 44, CREAM, true)
+		_text(mid, "The lava got you" if Time.get_ticks_msec() - main.burnt_at < 4000 else "You passed out", 44, CREAM, true)
 		var left: int = ceili(main.vital(me.id, 3))
 		_text(mid + Vector2(0, 40), "Nobody is coming" if main.players.size() < 2 else "A friend can wake you: %d" % left, 22, CORAL, true)
 		return
@@ -1460,6 +1466,20 @@ func _draw_hand(me: Node3D, low: Vector2) -> void:
 		_text(top + Vector2(240, -16), "Hold RT to throw      Right stick click changes fish      B puts it away" if main.using_pad else "Hold click to throw      Wheel or Z changes fish      R puts it away", 17, CREAM, true)
 
 
+## What's left of the boat you're in, once there's something missing.
+func _draw_harm(me: Node3D, view: Vector2) -> void:
+	var seat: Array = main.seat_of(me.id)
+	if seat.is_empty() or not main.playing():
+		return
+	var left: float = main.wear.left(int(seat[0]))
+	if left >= 99.5:
+		return
+	var tint: Color = TEAL if left > 60.0 else (GOLD if left > 30.0 else CORAL)
+	_plate(Rect2(16, view.y - 258, 330, 44))
+	_text(Vector2(30, view.y - 239), "Boat  %d%%" % ceili(left), 15, tint)
+	_bar(Vector2(30, view.y - 231), Vector2(302, 8), left / 100.0, tint)
+
+
 ## Pirates, leaks, the net, and a whale worth a photo.
 func _draw_wilds(me: Node3D, view: Vector2, mid: Vector2) -> void:
 	var wilds: Node3D = main.wilds
@@ -1488,7 +1508,7 @@ func _draw_wilds(me: Node3D, view: Vector2, mid: Vector2) -> void:
 		_below_plates = y
 	if me.resting >= 0 and Ship.SPOTS[me.resting][0] == "gun":
 		var ready_now: bool = wilds.gun_t <= 0.0
-		_paint.draw_arc(mid, 20.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - wilds.gun_t / wilds.GUN_REST), 40, TEAL if ready_now else CREAM, 3.0, true)
+		_paint.draw_arc(mid, 20.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - wilds.gun_t / wilds.reload()), 40, TEAL if ready_now else CREAM, 3.0, true)
 		if not wilds.raider.is_empty():
 			# Where to aim so that she sails into it.
 			var spot: Vector3 = wilds.lead_point(me.global_position)

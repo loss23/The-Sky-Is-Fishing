@@ -48,6 +48,13 @@ static func make(kind: String, id: Variant, world: Node3D) -> Node3D:
 				Kit.add(root, Kit.tube(0.018, 0.022, top + 0.1), WOOD.darkened(0.2), Vector3(0, (top + 0.1) * 0.5, -0.24))
 				Kit.add(root, Kit.box(Vector3(0.04, 0.04, 0.28)), WOOD.darkened(0.2), Vector3(0, top + 0.1, -0.12))
 				_put(root, thing, Vector3(0, top, 0.0), small, 0.0)
+		"mend":
+			for i in 3:
+				Kit.add(root, Kit.box(Vector3(0.86, 0.07, 0.2)), WOOD.lightened(0.1 * i), Vector3(0, 0.04 + i * 0.075, 0.05 * i)).rotation.y = -0.12 + i * 0.14
+			Kit.add(root, Kit.tube(0.035, 0.045, 0.74), WOOD.darkened(0.1), Vector3(0.02, 0.6, 0.05)).rotation.z = 0.35
+			Kit.add(root, Kit.box(Vector3(0.36, 0.17, 0.17)), STEEL, Vector3(-0.12, 0.93, 0.05)).rotation.z = 0.35
+			for i in 4:
+				Kit.add(root, Kit.tube(0.018, 0.008, 0.16), STEEL.lightened(0.2), Vector3(-0.3 + i * 0.07, 0.3, 0.1)).rotation.z = 0.2 * (i - 1)
 		"meal":
 			Kit.add(root, Kit.lathe([Vector2(0.17, 0.0), Vector2(0.19, 0.05), Vector2(0.36, 0.22), Vector2(0.42, 0.4), Vector2(0.38, 0.4)]), RED, Vector3.ZERO)
 			Kit.add(root, Kit.tube(0.38, 0.38, 0.03), Color(1.0, 0.88, 0.62), Vector3(0, 0.36, 0))
@@ -170,6 +177,89 @@ static func _boss_lure(root: Node3D, id: int) -> void:
 
 static func _upgrade(root: Node3D, key: String) -> void:
 	match key:
+		"plate":
+			for i in 3:
+				var sheet: Node3D = Node3D.new()
+				root.add_child(sheet)
+				sheet.position = Vector3(-0.16 + i * 0.16, 0.42, -0.14 + i * 0.13)
+				sheet.rotation = Vector3(-0.16, 0, -0.06 + i * 0.06)
+				Kit.add(sheet, Kit.box(Vector3(0.62, 0.8, 0.06)), Color(0.4, 0.44, 0.5).lightened(0.08 * i), Vector3.ZERO)
+				for x: float in [-0.24, 0.24]:
+					for y: float in [-0.32, 0.0, 0.32]:
+						Kit.add(sheet, Kit.ball(0.035), STEEL.lightened(0.2), Vector3(x, y, 0.035))
+		"guns":
+			Kit.add(root, Kit.box(Vector3(0.7, 0.16, 0.4)), RED.darkened(0.2), Vector3(0, 0.22, 0))
+			for x: float in [-0.24, 0.24]:
+				for z: float in [-0.23, 0.23]:
+					Kit.add(root, Kit.tube(0.14, 0.14, 0.07), WOOD, Vector3(x, 0.14, z)).rotation.x = PI * 0.5
+			var barrel: Node3D = Node3D.new()
+			root.add_child(barrel)
+			barrel.position = Vector3(-0.02, 0.5, 0)
+			barrel.rotation.z = -1.2
+			Kit.add(barrel, Kit.lathe([Vector2(0.03, -0.46), Vector2(0.08, -0.42), Vector2(0.06, -0.36), Vector2(0.2, -0.3), Vector2(0.18, 0.05), Vector2(0.13, 0.45), Vector2(0.18, 0.5), Vector2(0.18, 0.58), Vector2(0.09, 0.58), Vector2(0.08, 0.3)], 18), Color(0.24, 0.26, 0.31), Vector3.ZERO)
+			for y: float in [-0.2, 0.08, 0.34]:
+				Kit.add(barrel, Kit.ring(0.13, 0.2), BRASS, Vector3(0, y, 0))
+		"loader":
+			Kit.add(root, Kit.lathe([Vector2(0.24, 0), Vector2(0.32, 0.32), Vector2(0.24, 0.66), Vector2(0.01, 0.66)], 16), WOOD.lightened(0.08), Vector3(-0.14, 0, 0))
+			for y: float in [0.14, 0.5]:
+				Kit.add(root, Kit.ring(0.25, 0.32), Color(0.3, 0.33, 0.38), Vector3(-0.14, y, 0))
+			Kit.add(root, Kit.tube(0.012, 0.012, 0.22), CREAM, Vector3(-0.14, 0.75, 0)).rotation.z = 0.4
+			Kit.add(root, Kit.ball(0.04), Color(1.0, 0.6, 0.2), Vector3(-0.19, 0.86, 0), 3.0)
+			for i in 4:
+				Kit.add(root, Kit.ball(0.12), INK.lightened(0.12), [Vector3(0.24, 0.12, 0.14), Vector3(0.44, 0.12, 0.02), Vector3(0.26, 0.12, -0.1), Vector3(0.32, 0.3, 0.03)][i])
+		"ram":
+			Kit.add(root, Kit.box(Vector3(0.5, 0.07, 0.4)), WOOD.darkened(0.2), Vector3(0, 0.035, 0))
+			Kit.add(root, Kit.lathe([Vector2(0.25, 0.0), Vector2(0.23, 0.22), Vector2(0.14, 0.55), Vector2(0.11, 0.75), Vector2(0.14, 0.8), Vector2(0.12, 0.9), Vector2(0.01, 0.96)], 18), BRASS, Vector3(0, 0.07, 0))
+			for y: float in [0.16, 0.34]:
+				Kit.add(root, Kit.ring(0.17, 0.27), Color(0.4, 0.44, 0.5), Vector3(0, y, 0))
+		"pump":
+			Kit.add(root, Kit.lathe([Vector2(0.24, 0), Vector2(0.24, 0.08), Vector2(0.15, 0.12), Vector2(0.15, 0.66), Vector2(0.19, 0.72), Vector2(0.01, 0.78)], 18), BRASS, Vector3.ZERO)
+			Kit.add(root, Kit.hose([Vector3(0.1, 0.5, 0), Vector3(0.34, 0.52, 0), Vector3(0.4, 0.38, 0)], 0.05, 0.06, 8), Color(0.4, 0.44, 0.5), Vector3.ZERO)
+			Kit.add(root, Kit.ball(0.06), Color(0.5, 0.85, 1.0), Vector3(0.41, 0.2, 0), 0.6).scale.y = 1.6
+			Kit.add(root, Kit.tube(0.025, 0.025, 0.66), Color(0.4, 0.44, 0.5), Vector3(-0.16, 0.88, 0)).rotation.z = 1.05
+			Kit.add(root, Kit.ball(0.06), RED, Vector3(-0.46, 0.72, 0))
+		"sails":
+			Kit.add(root, Kit.tube(0.12, 0.2, 0.06), WOOD.darkened(0.2), Vector3(0, 0.03, 0))
+			Kit.add(root, Kit.tube(0.025, 0.035, 1.0), WOOD, Vector3(0, 0.5, 0))
+			for y: float in [0.24, 0.93]:
+				Kit.add(root, Kit.tube(0.02, 0.02, 0.86), WOOD, Vector3(0, y, 0.03)).rotation.z = PI * 0.5
+			for i in 6:
+				var k: float = i / 5.0 * 2.0 - 1.0
+				Kit.add(root, Kit.box(Vector3(0.78, 0.135, 0.025)), RED if i % 2 == 1 else CREAM, Vector3(0, 0.87 - i * 0.113, 0.06 + (1.0 - k * k) * 0.14)).rotation.x = k * 0.5
+		"trawl":
+			for x: float in [-0.4, 0.4]:
+				Kit.add(root, Kit.tube(0.03, 0.04, 0.95), WOOD, Vector3(x, 0.47, 0))
+			for i in 6:
+				Kit.add(root, Kit.ball(0.06), [Color(0.95, 0.45, 0.2), CREAM][i % 2], Vector3(-0.34 + i * 0.136, 0.86 - sin(i / 5.0 * PI) * 0.1, 0.02))
+				Kit.add(root, Kit.tube(0.01, 0.01, 0.62), Color(0.36, 0.62, 0.54), Vector3(-0.34 + i * 0.136, 0.5, 0)).rotation.z = 0.18 * (1.0 if i % 2 == 0 else -1.0)
+			for i in 5:
+				Kit.add(root, Kit.tube(0.01, 0.01, 0.76), Color(0.36, 0.62, 0.54), Vector3(0, 0.24 + i * 0.12, 0)).rotation.z = PI * 0.5
+		"ice":
+			Kit.add(root, Kit.box(Vector3(0.84, 0.42, 0.5)), Color(0.5, 0.78, 0.92), Vector3(0, 0.21, 0))
+			var lid: MeshInstance3D = Kit.add(root, Kit.box(Vector3(0.88, 0.07, 0.54)), CREAM, Vector3(0, 0.64, -0.24))
+			lid.rotation.x = -1.1
+			for i in 7:
+				Kit.add(root, Kit.box(Vector3(0.15, 0.15, 0.15)), Color(0.85, 0.97, 1.0), Vector3(-0.32 + i * 0.107, 0.45 + 0.03 * float(i % 2), 0.1 * float(i % 3 - 1)), 0.25).rotation = Vector3(0.3 * i, 0.7 * i, 0)
+			_put(root, Kit.make_fish(3), Vector3(0, 0.6, 0.05), 0.42, PI * 0.5)
+		"nest":
+			Kit.add(root, Kit.tube(0.05, 0.06, 1.05), WOOD.darkened(0.2), Vector3(0, 0.52, 0))
+			Kit.add(root, Kit.lathe([Vector2(0.02, 0.0), Vector2(0.28, 0.02), Vector2(0.4, 0.44), Vector2(0.35, 0.44), Vector2(0.25, 0.08)], 16), WOOD.lightened(0.1), Vector3(0, 0.3, 0))
+			for y: float in [0.38, 0.64]:
+				Kit.add(root, Kit.ring(0.24 + y * 0.18, 0.28 + y * 0.18), BRASS, Vector3(0, y, 0))
+			Kit.fin(root, [Vector3(0, 1.05, 0), Vector3(0.32, 0.95, 0), Vector3(0, 0.85, 0)], RED)
+		"lamp":
+			Kit.add(root, Kit.tube(0.16, 0.22, 0.07), INK.lightened(0.2), Vector3(0, 0.035, 0))
+			Kit.add(root, Kit.tube(0.04, 0.05, 0.5), Color(0.4, 0.44, 0.5), Vector3(0, 0.3, 0))
+			Kit.add(root, Kit.tube(0.3, 0.18, 0.42), BRASS, Vector3(0, 0.68, 0)).rotation.x = PI * 0.5
+			Kit.add(root, Kit.tube(0.26, 0.26, 0.03), Color(1.0, 0.94, 0.7), Vector3(0, 0.68, 0.21), 2.5).rotation.x = PI * 0.5
+		"beds":
+			Kit.add(root, Kit.box(Vector3(0.94, 0.14, 0.56)), WOOD, Vector3(0, 0.16, 0))
+			for x: float in [-0.44, 0.44]:
+				Kit.add(root, Kit.box(Vector3(0.07, 0.62 if x < 0.0 else 0.4, 0.58)), WOOD.darkened(0.15), Vector3(x, 0.31 if x < 0.0 else 0.2, 0))
+			Kit.add(root, Kit.box(Vector3(0.82, 0.12, 0.5)), CREAM, Vector3(0, 0.29, 0))
+			for i in 8:
+				Kit.add(root, Kit.box(Vector3(0.145, 0.05, 0.27)), [RED, Color(0.28, 0.55, 0.62), YELLOW][(i + int(i / 4.0)) % 3], Vector3(-0.08 + (i % 4) * 0.145, 0.37, -0.135 + int(i / 4.0) * 0.27))
+			Kit.add(root, Kit.ball(0.17), Color.WHITE, Vector3(-0.28, 0.4, 0)).scale = Vector3(0.7, 0.5, 1.3)
 		"coat":
 			Kit.add(root, Kit.tube(0.03, 0.03, 0.3), WOOD, Vector3(0, 0.15, 0))
 			Kit.add(root, Kit.tube(0.2, 0.24, 0.05), WOOD.darkened(0.2), Vector3(0, 0.025, 0))

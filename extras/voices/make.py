@@ -27,6 +27,7 @@ CAST = {
     "Keeper 5": ("af_sky", 1.08, 1.12, "en-us"),  # rabbit
     "Keeper 6": ("am_puck", 1.1, 1.06, "en-us"),  # raccoon
     "Keeper 7": ("bf_alice", 0.98, 0.94, "en-gb"),  # the Dive Shop
+    "Keeper 8": ("am_onyx", 0.96, 0.92, "en-us"),  # the shipwright beaver
 }
 
 

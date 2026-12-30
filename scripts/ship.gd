@@ -561,3 +561,131 @@ static func _add_snout(ship: Node3D) -> void:
 		Kit.add(ship, Kit.ball(0.18), Color(0.35, 0.1, 0.16), Vector3(0.3 * side, 2.95, -LONG * 0.5 - 0.56))
 		var ear: MeshInstance3D = Kit.add(ship, Kit.tube(0.03, 0.42, 0.85), pink, Vector3(1.25 * side, DECK + 2.9, 5.2))
 		ear.rotation.z = -0.35 * side
+
+
+# ------------------------------------------------------------------ what the shipwrights add
+
+## A point on the outside of the hull.
+static func _skin(side: float, y: float, z: float) -> Vector3:
+	return Vector3((half_at(z, y) + 0.04) * side, y, z)
+
+
+## have is upgrade -> level. Everything you've paid for shows.
+static func fittings(have: Dictionary) -> Node3D:
+	var root: Node3D = Node3D.new()
+	root.name = "Fittings"
+	var made: Node3D = Node3D.new()
+	var iron: Color = Color(0.36, 0.39, 0.45)
+	var brass: Color = Color(0.95, 0.72, 0.3)
+	var wood: Color = Color(0.5, 0.34, 0.22)
+	var canvas: Color = Color(0.97, 0.93, 0.82)
+	var red: Color = Color(0.84, 0.28, 0.2)
+	var count: int = 0
+	for key: String in have:
+		count += int(have[key])
+	if count == 0:
+		return root
+	# Riveted iron between the portholes, working outwards from the middle.
+	var zones: Array = [[0.25], [-3.65, 4.15], [-7.3, 7.9]]
+	for step in int(have.plate):
+		for mid: float in zones[step]:
+			for side: float in [-1.0, 1.0]:
+				for part: float in [-0.62, 0.62]:
+					var z: float = mid + part
+					var up: Vector3 = (_skin(side, 2.2, z) - _skin(side, 1.0, z)).normalized()
+					var out: Vector3 = up.cross(_skin(side, 1.6, z + 0.55) - _skin(side, 1.6, z - 0.55)).normalized()
+					var plate: Node3D = Node3D.new()
+					made.add_child(plate)
+					plate.transform = Transform3D(Basis(out, up, out.cross(up)), _skin(side, 1.6, z))
+					Kit.add(plate, Kit.box(Vector3(0.09, 1.5, 1.2)), iron.lightened(0.05 * float(part > 0.0)), Vector3.ZERO)
+					for y: float in [-0.62, 0.0, 0.62]:
+						for x: float in [-0.48, 0.48]:
+							Kit.add(plate, Kit.ball(0.05), iron.lightened(0.3), Vector3(0.05 * signf(out.x * side), y, x))
+	for side: float in [-1.0, 1.0]:
+		if int(have.guns) > 0:
+			var barrel: Node3D = Node3D.new()
+			made.add_child(barrel)
+			barrel.position = Vector3(2.2 * side, DECK + 0.82, -2.75)
+			barrel.rotation.z = -1.36 * side
+			barrel.scale = Vector3(1.0 + 0.22 * have.guns, 1.0 + 0.14 * have.guns, 1.0 + 0.22 * have.guns)
+			Kit.add(barrel, Kit.lathe([Vector2(0.04, -0.72), Vector2(0.11, -0.66), Vector2(0.08, -0.58), Vector2(0.26, -0.5), Vector2(0.25, 0.0), Vector2(0.19, 0.75), Vector2(0.25, 0.84), Vector2(0.25, 0.96), Vector2(0.13, 0.96), Vector2(0.12, 0.5)], 18), iron.darkened(0.35) if int(have.guns) == 1 else brass.darkened(0.25), Vector3.ZERO)
+			for y: float in [-0.4, -0.1, 0.25, 0.6]:
+				Kit.add(barrel, Kit.ring(0.18, 0.27), brass, Vector3(0, y, 0))
+		for i in int(have.loader):
+			# Powder, kept a sensible distance from the fire.
+			var keg: Vector3 = Vector3((2.02 - i * 0.02) * side, DECK, [-3.42, -1.55][i])
+			Kit.add(made, Kit.lathe([Vector2(0.17, 0), Vector2(0.23, 0.26), Vector2(0.17, 0.52), Vector2(0.01, 0.52)], 14), wood, keg)
+			for y: float in [0.12, 0.4]:
+				Kit.add(made, Kit.ring(0.18, 0.225), iron, keg + Vector3(0, y, 0))
+			Kit.add(made, Kit.ball(0.05), red, keg + Vector3(0, 0.55, 0))
+		if int(have.trawl) > 0:
+			# Booms that hold the net's mouth open.
+			var foot: Vector3 = Vector3(2.0 * side, DECK + 0.5, 8.6)
+			var tip: Vector3 = foot + Vector3((1.3 + 0.7 * have.trawl) * side, 1.9 + 0.5 * have.trawl, 0.5)
+			Kit.add(made, Kit.hose([foot, (foot + tip) * 0.5 + Vector3(0, 0.12, 0), tip], 0.08, 0.05, 8), wood, Vector3.ZERO)
+			Kit.add(made, Kit.hose([tip, tip + Vector3(-0.3 * side, -1.2, 0.5), Vector3(1.0 * side, DECK + 0.8, 9.7)], 0.025, 0.025, 5), canvas.darkened(0.25), Vector3.ZERO)
+			for i in 1 + int(have.trawl):
+				Kit.add(made, Kit.ball(0.17), Color(0.95, 0.45, 0.2), tip.lerp(foot, 0.16 * i) - Vector3(0, 0.22, 0))
+		for i in int(have.beds):
+			# Quilts first, then pillows worth bragging about.
+			for y: float in [HOLD + 0.62, HOLD + 1.52]:
+				if i == 0:
+					for k in 6:
+						Kit.add(made, Kit.box(Vector3(0.4, 0.09, 0.4)), [red, canvas, Color(0.28, 0.55, 0.62)][(k + int(side)) % 3 if side > 0.0 else k % 3], Vector3(1.21 * side + (k % 2 - 0.5) * 0.4, y + 0.02, -4.75 + int(k / 2.0) * 0.4))
+				else:
+					Kit.add(made, Kit.ball(0.3), brass.lightened(0.35), Vector3(1.21 * side, y + 0.08, -3.55)).scale = Vector3(1.15, 0.4, 0.7)
+	if int(have.ram) > 0:
+		var ram: MeshInstance3D = Kit.add(made, Kit.lathe([Vector2(0.55, 0.0), Vector2(0.5, 0.5), Vector2(0.3, 1.2), Vector2(0.24, 1.75), Vector2(0.3, 1.85), Vector2(0.26, 2.1), Vector2(0.02, 2.2)], 16), brass, Vector3(0, 0.55, -9.3))
+		ram.rotation.x = -PI * 0.5 + 0.08
+		for z: float in [-9.75, -10.25]:
+			Kit.add(made, Kit.ring(0.42, 0.56), iron, Vector3(0, 0.58, z)).rotation.x = PI * 0.5
+	if int(have.pump) > 0:
+		for i in int(have.pump):
+			var foot: Vector3 = Vector3(-0.15 - 0.6 * i, HOLD, 7.95)
+			Kit.add(made, Kit.lathe([Vector2(0.24, 0), Vector2(0.24, 0.1), Vector2(0.17, 0.14), Vector2(0.17, 0.85), Vector2(0.21, 0.92), Vector2(0.01, 0.98)], 16), brass, foot)
+			Kit.add(made, Kit.tube(0.03, 0.03, 0.9), iron, foot + Vector3(0, 1.12, -0.15)).rotation.x = 1.1
+			Kit.add(made, Kit.ball(0.07), red, foot + Vector3(0, 1.32, -0.54))
+		var spill: Vector3 = _skin(1.0, 2.15, 7.4)
+		Kit.add(made, Kit.hose([Vector3(-0.15, HOLD + 0.6, 7.95), Vector3(0.9, HOLD + 0.8, 8.0), Vector3(spill.x - 0.3, 2.15, 7.5), spill + Vector3(0.22, 0, 0)], 0.09, 0.09, 8), iron, Vector3.ZERO)
+		Kit.add(made, Kit.ring(0.09, 0.16), brass, spill + Vector3(0.1, 0, 0)).rotation.z = PI * 0.5
+	# Sail: a topsail, then a jib, then the big one behind the mast.
+	if int(have.sails) > 0:
+		for i in 6:
+			var k: float = i / 5.0 * 2.0 - 1.0
+			Kit.add(made, Kit.box(Vector3(2.5 + 0.5 * (1.0 - i / 5.0), 0.36, 0.05)), red if i % 3 == 1 else canvas, Vector3(0, DECK + 5.2 - i * 0.33, -2.05 - (1.0 - k * k) * 0.45)).rotation.x = -k * 0.6
+	if int(have.sails) > 1:
+		Kit.fin(made, [Vector3(0, DECK + 6.2, -2.0), Vector3(0.35, DECK + 3.4, -5.4), Vector3(0, DECK + 1.7, -9.3), Vector3(0.25, DECK + 2.75, -5.4), Vector3(0, DECK + 3.9, -2.2)], canvas)
+	if int(have.sails) > 2:
+		Kit.fin(made, [Vector3(0, DECK + 6.3, -1.7), Vector3(0, DECK + 2.9, -1.7), Vector3(-0.3, DECK + 3.5, 1.0), Vector3(0, DECK + 4.05, 3.2), Vector3(-0.2, DECK + 5.3, 0.6)], red)
+	if int(have.ice) > 0:
+		var chest: Vector3 = Vector3(1.4, DECK, 9.4)
+		Kit.add(made, Kit.box(Vector3(0.95, 0.55, 0.55)), Color(0.55, 0.8, 0.92), chest + Vector3(0, 0.3, 0))
+		Kit.add(made, Kit.box(Vector3(1.02, 0.1, 0.62)), canvas, chest + Vector3(0, 0.62, 0))
+		Kit.add(made, Kit.box(Vector3(0.14, 0.14, 0.05)), brass, chest + Vector3(0, 0.52, -0.32))
+		for i in 4:
+			Kit.add(made, Kit.box(Vector3(0.16, 0.16, 0.16)), Color(0.85, 0.97, 1.0), chest + Vector3(-0.3 + i * 0.2, 0.72, 0.03 * float(i % 2)), 0.3).rotation.y = i * 0.5
+	if int(have.nest) > 0:
+		var nest: Vector3 = Vector3(0, DECK + 5.75, -1.82)
+		Kit.add(made, Kit.lathe([Vector2(0.02, 0.0), Vector2(0.4, 0.02), Vector2(0.56, 0.72), Vector2(0.5, 0.72), Vector2(0.36, 0.1)], 14), wood, nest)
+		for y: float in [0.14, 0.58]:
+			Kit.add(made, Kit.ring(0.42 + y * 0.2, 0.47 + y * 0.2), brass, nest + Vector3(0, y, 0))
+		if int(have.nest) > 1:
+			var glass: MeshInstance3D = Kit.add(made, Kit.tube(0.06, 0.1, 0.9), brass, nest + Vector3(0.3, 1.0, -0.35))
+			glass.rotation.x = -1.35
+			Kit.add(made, Kit.tube(0.03, 0.03, 0.5), iron, nest + Vector3(0.3, 0.78, -0.3))
+	if int(have.lamp) > 0:
+		Kit.add(made, Kit.tube(0.06, 0.09, 1.3), iron, Vector3(0, DECK + 0.65, -8.9))
+		Kit.add(made, Kit.tube(0.3, 0.2, 0.5), brass, Vector3(0, DECK + 1.45, -9.0)).rotation.x = -PI * 0.5
+		Kit.add(made, Kit.tube(0.26, 0.26, 0.04), Color(1.0, 0.95, 0.75), Vector3(0, DECK + 1.45, -9.27), 5.0).rotation.x = PI * 0.5
+		var beam: SpotLight3D = SpotLight3D.new()
+		beam.light_color = Color(1.0, 0.94, 0.78)
+		beam.light_energy = 14.0
+		beam.spot_range = 75.0
+		beam.spot_angle = 24.0
+		beam.spot_attenuation = 0.7
+		root.add_child(beam)
+		beam.position = Vector3(0, DECK + 1.45, -9.4)
+		beam.rotation.x = -0.1
+	Kit.add_mat(root, Kit.bake(made), null, Vector3.ZERO)
+	made.free()
+	return root

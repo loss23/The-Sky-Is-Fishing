@@ -122,6 +122,18 @@ const UPGRADES: Dictionary = {
 	"suit": ["Diving Suit", "Dive much deeper without getting crushed", 80, 3],
 	"fins": ["Flippers", "Swim 15% faster underwater", 50, 2],
 	"spear": ["Harpoon Gun", "Reaches 4 metres farther", 60, 2],
+	# For ships, from the shipwrights on the far islands.
+	"plate": ["Iron Plating", "20% of hits and gales bounce off", 130, 3],
+	"guns": ["Heavy Cannons", "Each shot does one more damage to pirates", 170, 2],
+	"loader": ["Powder Racks", "Cannons reload 25% faster", 110, 2],
+	"ram": ["Brass Ram", "Hit pirates bow first at speed for three damage", 240, 1],
+	"pump": ["Bilge Pump", "Clears the hold even while she's leaking", 100, 2],
+	"sails": ["More Sail", "Your ship goes 12% faster", 120, 3],
+	"trawl": ["Wide Net", "The trawl net holds 5 more fish", 110, 2],
+	"ice": ["Ice Chest", "Trawled fish that don't fit your bag sell at full price", 180, 1],
+	"nest": ["Crow's Nest", "See 40% farther on the round map", 90, 2],
+	"lamp": ["Searchlight", "Lights up the sea ahead of the ship", 90, 1],
+	"beds": ["Feather Beds", "Bunks and benches heal faster", 70, 2],
 }
 
 ## key: [text, amount needed, pay, first day, grows with crew size]
@@ -229,6 +241,10 @@ const STORES: Array = [
 ]
 ## Only in the deep sea, out on its own pier past the campfire. The last number is how far out.
 const DIVE_SHOP: Array = ["DIVE SHOP", "up_tank", 3.93, Color(0.2, 0.5, 0.72), [["up", "tank"], ["up", "suit"], ["up", "fins"], ["up", "spear"]], 17.5]
+## In every village out on the deep sea. It has no place of its own, so it isn't one of the STORES.
+const YARD: int = 8
+const SHIPYARD: Array = ["SHIPWRIGHT", "up_plate", 0.0, Color(0.3, 0.55, 0.66), [["up", "plate"], ["up", "guns"], ["up", "loader"], ["up", "ram"], ["up", "pump"], ["up", "sails"], ["up", "trawl"], ["up", "ice"], ["up", "nest"], ["up", "lamp"], ["up", "beds"], ["mend", ""]]]
+const YARD_FAR: float = 1000.0  # the last level of anything is only fitted this far from home
 ## name, about, price, what Q does. The first is empty hands.
 const TOOLS: Array = [
 	["Empty hands", "", 0, ""],
@@ -288,6 +304,7 @@ const TROPHIES: Dictionary = {
 	"raider": ["Broadside", "Sink a pirate ship", false],
 	"post": ["Rain or Shine", "Deliver five loads of cargo in one run", false],
 	"treasure": ["X Marks the Spot", "Dig up treasure from a map in a bottle", false],
+	"fitted": ["Shipshape", "Fit every upgrade a shipwright sells", false],
 	"white": ["Call Me", "Photograph the white whale", true],
 	"horizon": ["Past the Horizon", "Get 3,000 metres from home", false],
 	"handy": ["Handy", "Own all eight tools", false],
@@ -403,6 +420,8 @@ const NELL_DEEP: Array[String] = ["Calm out. Good day for a long swim.", "Fog on
 
 ## Every store in order, with the Dive Shop after the ones on the island.
 static func store_row(index: int) -> Array:
+	if index == YARD:
+		return SHIPYARD
 	return STORES[index] if index < STORES.size() else DIVE_SHOP
 
 

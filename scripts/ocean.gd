@@ -19,11 +19,12 @@ const SPRING: int = 4
 const SHRINE: int = 5
 const TREASURE: int = 6
 const VOLCANO: int = 7
+const LAVA: float = 11.82  # how high it stands in a crater
 const ARCH: int = 8
 const ISLE_KINDS: Array[int] = [WRECK, WRECK, GROVE, GROVE, GROVE, SPRING, SPRING, SHRINE, TREASURE, TREASURE, VOLCANO, ARCH]
 const HINTS: Dictionary = {
 	WRECK: "Salvage crates on the beach", GROVE: "Berries, and a warm brazier", SPRING: "Soak to get warm and heal",
-	SHRINE: "Offer a fish for a blessing", TREASURE: "Dig where X marks the spot", VOLCANO: "Warm sand, and it's still awake", ARCH: "Older than the sea around it",
+	SHRINE: "Offer a fish for a blessing", TREASURE: "Dig where X marks the spot", VOLCANO: "The lava at the top is as hot as it looks", ARCH: "Older than the sea around it",
 }
 
 ## sand, grass, grass root, grass tip, rock, the trees that grow there
@@ -698,6 +699,7 @@ func _build_village(isle: Dictionary) -> void:
 			Kit.add(world.into, Kit.box(Vector3(0.26, 0.34, 0.02)), [Color(0.97, 0.93, 0.8), Color(0.9, 0.82, 0.62), Color(0.75, 0.88, 0.9)][i % 3], board + Vector3(-0.62 + i * 0.31, 1.42 + 0.14 * float(i % 2), z)).rotation.z = 0.12 * float(i % 3 - 1)
 	for i in 3:
 		Kit.add(world.into, Kit.box(Vector3(0.6, 0.55, 0.6)), plank.lightened(0.1 * float(i)), board + Vector3([1.35, 1.95, 1.6][i], [0.25, 0.25, 0.8][i], [0.1, -0.1, 0.0][i])).rotation.y = i * 0.4
+	_build_yard(isle)
 	# Racks of fish drying in the wind.
 	for i in 2:
 		var a: float = 1.3 + i * 2.9
@@ -714,9 +716,63 @@ func _build_village(isle: Dictionary) -> void:
 			hung.rotation.x = PI * 0.5
 
 
+## The shipwright: a counter under a canopy, with half a boat behind it.
+func _build_yard(isle: Dictionary) -> void:
+	var stall: Node3D = Node3D.new()
+	world.into.add_child(stall)
+	stall.position = world.get_parent().wilds.yard_spot(isle, 5.2)
+	stall.rotation.y = 6.0 + PI
+	var tint: Color = Kit.SHIPYARD[3]
+	var wood: Color = Color(0.5, 0.35, 0.24)
+	var made: Node3D = Node3D.new()
+	Kit.add(made, Kit.box(Vector3(3.6, 0.14, 2.6)), wood.lightened(0.1), Vector3(0, 0.02, -0.4))
+	Kit.add(made, Kit.box(Vector3(3.0, 0.95, 0.5)), wood, Vector3(0, 0.5, 0.6))
+	Kit.add(made, Kit.box(Vector3(3.2, 0.09, 0.7)), wood.lightened(0.3), Vector3(0, 1.02, 0.6))
+	for x: float in [-1.7, 1.7]:
+		for z: float in [-1.6, 0.8]:
+			Kit.add(made, Kit.tube(0.07, 0.09, 2.7), wood.darkened(0.2), Vector3(x, 1.35, z))
+	for k in 8:
+		Kit.add(made, Kit.box(Vector3(0.49, 0.06, 3.1)), tint if k % 2 == 0 else Color(0.98, 0.95, 0.88), Vector3(-1.72 + k * 0.49, 2.72, -0.35)).rotation.x = 0.14
+	# Ribs of a dinghy that has been nearly finished for years.
+	Kit.add(made, Kit.box(Vector3(0.12, 0.14, 2.6)), wood.darkened(0.25), Vector3(2.9, 0.3, -0.4))
+	for i in 6:
+		var wide: float = 0.62 - absf(i - 2.5) * 0.09
+		var z: float = -1.5 + i * 0.44
+		Kit.add(made, Kit.hose([Vector3(2.9 - wide, 1.0, z), Vector3(2.9 - wide * 0.75, 0.5, z), Vector3(2.9, 0.34, z), Vector3(2.9 + wide * 0.75, 0.5, z), Vector3(2.9 + wide, 1.0, z)], 0.045, 0.045, 6), wood.lightened(0.18), Vector3.ZERO)
+	# An anchor against the counter, a mallet on top and a coil of rope.
+	Kit.add(made, Kit.tube(0.05, 0.05, 0.9), Color(0.3, 0.33, 0.38), Vector3(-1.2, 0.55, 0.95))
+	Kit.add(made, Kit.hose([Vector3(-1.55, 0.42, 0.95), Vector3(-1.42, 0.2, 0.95), Vector3(-1.2, 0.12, 0.95), Vector3(-0.98, 0.2, 0.95), Vector3(-0.85, 0.42, 0.95)], 0.05, 0.05, 6), Color(0.3, 0.33, 0.38), Vector3.ZERO)
+	Kit.add(made, Kit.box(Vector3(0.34, 0.16, 0.16)), wood.darkened(0.3), Vector3(1.0, 1.15, 0.6))
+	Kit.add(made, Kit.tube(0.03, 0.03, 0.45), wood.lightened(0.2), Vector3(1.0, 1.1, 0.82)).rotation.x = PI * 0.5
+	Kit.add(made, Kit.ring(0.14, 0.26), Color(0.8, 0.68, 0.48), Vector3(-0.8, 1.12, 0.6))
+	Kit.add(made, Kit.box(Vector3(2.7, 0.52, 0.1)), wood.darkened(0.15), Vector3(0, 3.05, 1.1))
+	Kit.add_mat(stall, Kit.bake(made), null, Vector3.ZERO)
+	made.free()
+	var keeper: Node3D = world.make_keeper(Kit.YARD, tint)
+	stall.add_child(keeper)
+	keeper.position = Vector3(0, 0.08, -0.25)
+	var words: Label3D = Label3D.new()
+	words.text = Kit.SHIPYARD[0]
+	words.font_size = 72
+	words.outline_size = 14
+	words.pixel_size = 0.0048
+	words.modulate = Color(1.0, 0.95, 0.82)
+	stall.add_child(words)
+	words.position = Vector3(0, 3.05, 1.17)
+	world._solid(world._crate(Vector3(3.4, 1.5, 0.7)), stall.to_global(Vector3(0, 0.75, 0.55)), stall.rotation.y)
+
+
+## Up to the ankles is plenty.
+func in_lava(at: Vector3) -> bool:
+	if at.y > LAVA + 0.3 or at.y < 5.0:
+		return false
+	var isle: Dictionary = isle_at(at)
+	return not isle.is_empty() and int(isle.kind) == VOLCANO and Vector2(at.x - isle.pos.x, at.z - isle.pos.z).length() < 6.0
+
+
 func _build_crater(node: Node3D) -> void:
 	var y: float = 0.72 + 16.0 - 6.5
-	Kit.no_shadow(Kit.add(node, Kit.tube(6.0, 6.0, 0.1), Color(1.0, 0.36, 0.1), Vector3(0, y + 1.6, 0), 3.5))
+	Kit.no_shadow(Kit.add(node, Kit.tube(6.0, 6.0, 0.1), Color(1.0, 0.36, 0.1), Vector3(0, LAVA, 0), 3.5))
 	var lamp: OmniLight3D = OmniLight3D.new()
 	lamp.light_color = Color(1.0, 0.45, 0.2)
 	lamp.light_energy = 5.0

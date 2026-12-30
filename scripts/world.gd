@@ -2289,7 +2289,7 @@ func _make_keeper(store: Node3D, index: int, apron: Color) -> void:
 
 ## Builds one without giving them a job. The shop screen has its own copy.
 func make_keeper(index: int, apron: Color) -> Node3D:
-	var furs: Array = [Color(0.95, 0.95, 0.97), Color(0.45, 0.68, 0.35), Color(0.5, 0.35, 0.24), Color(0.92, 0.55, 0.25), Color(0.55, 0.58, 0.66), Color(0.86, 0.8, 0.76), Color(0.55, 0.58, 0.66)]
+	var furs: Array = [Color(0.95, 0.95, 0.97), Color(0.45, 0.68, 0.35), Color(0.5, 0.35, 0.24), Color(0.92, 0.55, 0.25), Color(0.55, 0.58, 0.66), Color(0.86, 0.8, 0.76), Color(0.55, 0.58, 0.66), Color(0.95, 0.95, 0.97), Color(0.45, 0.29, 0.19)]
 	var fur: Color = furs[index % furs.size()]
 	var k: Node3D = Node3D.new()
 	Kit.add(k, Kit.lathe([Vector2(0.4, 0), Vector2(0.48, 0.35), Vector2(0.4, 0.9), Vector2(0.24, 1.2), Vector2(0.02, 1.25)]), fur, Vector3.ZERO)
@@ -2321,6 +2321,10 @@ func make_keeper(index: int, apron: Color) -> Node3D:
 			6:  # raccoon
 				Kit.add(k, Kit.ball(0.11), fur, Vector3(0.24 * side, 1.79, 0))
 				Kit.add(k, Kit.ball(0.1), Color(0.16, 0.16, 0.2), Vector3(0.14 * side, 1.55, 0.25)).scale = Vector3(1.3, 0.8, 0.8)
+			8:  # beaver
+				Kit.add(k, Kit.ball(0.1), fur, Vector3(0.24 * side, 1.77, 0.02))
+				Kit.add(k, Kit.box(Vector3(0.075, 0.15, 0.03)), Color(1.0, 0.97, 0.85), Vector3(0.042 * side, 1.23, 0.42))
+				Kit.add(k, Kit.ball(0.3), fur.darkened(0.35), Vector3(0.1 * side, 0.3, -0.62)).scale = Vector3(0.9, 0.2, 1.4)
 			5:  # rabbit
 				var ear: MeshInstance3D = Kit.add(k, Kit.ball(0.1), fur, Vector3(0.16 * side, 2.0, 0.02))
 				ear.scale = Vector3(0.8, 3.0, 0.6)

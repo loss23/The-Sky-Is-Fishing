@@ -16,6 +16,7 @@ const Dream := preload("res://scripts/dream.gd")
 const Ship := preload("res://scripts/ship.gd")
 const Weather := preload("res://scripts/weather.gd")
 const Wilds := preload("res://scripts/wilds.gd")
+const Wear := preload("res://scripts/wear.gd")
 const Voice := preload("res://scripts/voice.gd")
 const Voyage := preload("res://scripts/voyage.gd")
 const Cutscene := preload("res://scripts/cutscene.gd")
@@ -132,6 +133,8 @@ var _cheer_t: float = 0.0
 var voice: Node  # spoken lines
 var voyage: Node  # diving and quests on the deep sea map
 var wilds: Node3D  # pirates, whales, cargo and whatever else is out there
+var wear: Node  # how battered the boats are
+var burnt_at: int = -99999  # when the lava last got this player
 var sky_home: bool = false  # beaten, but back above the clouds
 var deep_show: bool = false  # a scene wants the Undertow above water
 var _cut_age: float = 0.0
@@ -206,6 +209,10 @@ func _ready() -> void:
 	wilds.name = "Wilds"
 	wilds.main = self
 	add_child(wilds)
+	wear = Wear.new()
+	wear.name = "Wear"
+	wear.main = self
+	add_child(wear)
 	_load_prefs()
 	hud.main = self
 	add_child(hud)
@@ -581,6 +588,8 @@ func lure_of(pid: int) -> Array:
 func near_store(pos: Vector3, reach: float = 2.5) -> int:
 	if not (playing() or phase == "shop") or pos.y < -0.35 or pos.y > 4.0:
 		return -1
+	if not wilds.near_yard(pos, reach).is_empty():
+		return Kit.YARD
 	var best: int = -1
 	var least: float = reach
 	for i in world.stores.size():
@@ -625,8 +634,10 @@ func at_market(pos: Vector3) -> bool:
 
 
 ## What the crew pays for a ware, and whether it's still for sale.
-func ware_price(kind: String, id: Variant) -> int:
+func ware_price(kind: String, id: Variant, pid: int = 0) -> int:
 	match kind:
+		"mend":
+			return wear.bill(pid)
 		"rod":
 			return int(Kit.RODS[id][2])
 		"lure":
@@ -675,7 +686,7 @@ func owns(kind: String, id: Variant) -> bool:
 
 ## Everything the shop screen says about one thing: its name, price tag, button, and whether you can press it.
 func ware_info(kind: String, id: Variant, pid: int) -> Dictionary:
-	var cost: int = ware_price(kind, id)
+	var cost: int = ware_price(kind, id, pid)
 	var rich: bool = int(crew.wallet) >= cost
 	var out: Dictionary = {"name": "", "about": "", "tag": Kit.commas(cost), "can": rich, "mark": "", "pips": []}
 	out.verb = "Buy for %s" % Kit.commas(cost) if rich else "You need %s more" % Kit.commas(cost - int(crew.wallet))
@@ -711,6 +722,11 @@ func ware_info(kind: String, id: Variant, pid: int) -> Dictionary:
 				out.mark = "MAX"
 				out.tag = "done"
 				out.verb = "Fully upgraded"
+			elif players.has(pid) and wilds.too_near(str(id), players[pid].global_position):
+				out.can = false
+				out.mark = "FAR YARDS"
+				out.about = "%s.\nLevel %d of %d. The last level takes a yard over %s m from home." % [up[1], level(id), int(up[3]), Kit.commas(int(Kit.YARD_FAR))]
+				out.verb = "Not fitted at this yard"
 		"call":
 			var lure: Array = Kit.CALLS[int(id) - 1]
 			out.name = lure[0]
@@ -726,6 +742,13 @@ func ware_info(kind: String, id: Variant, pid: int) -> Dictionary:
 				out.can = false
 				out.mark = "OWNED" if int(crew.call) == int(id) else ""
 				out.verb = "You have it. B throws it" if int(crew.call) == int(id) else "One boss lure at a time"
+		"mend":
+			out.name = "Repairs"
+			out.about = "Mends every boat within %d m of the yard.\nBoats lying still near home get mended for free." % int(wear.YARD_REACH)
+			if cost <= 0:
+				out.can = false
+				out.tag = "none due"
+				out.verb = "Nothing to mend"
 		"meal", "kit":
 			var have: int = pack.held("chowder" if kind == "meal" else "kit")
 			out.name = "Hot Chowder" if kind == "meal" else "First Aid Kit"
@@ -764,12 +787,12 @@ func near_boat(pos: Vector3) -> int:
 func drive(index: int, delta: float, gas: float, turn: float) -> void:
 	var b: Dictionary = boats[index]
 	var kind: Array = Kit.BOATS[int(b.type)]
-	var top: float = float(kind[3]) * (1.0 + 0.2 * level("motor"))
+	var top: float = float(kind[3]) * (1.0 + 0.2 * level("motor")) * wear.pace(index)
 	if not Ship.is_ship(int(b.type)):
 		# Big seas are hard work in something small.
 		top *= 1.0 - 0.35 * clampf(world.rough - 0.4, 0.0, 1.0)
 	else:
-		top *= wilds.drag(index)
+		top *= wilds.drag(index) * (1.0 + 0.12 * level("sails"))
 	var big: float = kind[6]
 	var climb: float = kind[8]
 	var ship: bool = Ship.is_ship(int(b.type))
@@ -790,6 +813,7 @@ func drive(index: int, delta: float, gas: float, turn: float) -> void:
 		if absf(b.speed) > 2.5:
 			sfx.play("snap", 0.6)
 			my_player().shake = 0.35
+			wear.crashed(index, b.speed)
 		b.speed *= -0.3
 	else:
 		b.pos = next
@@ -1538,6 +1562,7 @@ func _physics_process(delta: float) -> void:
 		voyage.srv_tick(delta)
 		weather.srv_tick(delta)
 		wilds.srv_tick(delta)
+		wear.srv_tick(delta)
 		_srv_rest(delta)
 		_srv_crabs(delta)
 		_srv_pots(delta)
@@ -1670,7 +1695,7 @@ func _reset_crew() -> void:
 	elif sea == 0:
 		sea = randi_range(1, 999999)
 	crew = {
-		"sea": sea, "charted": [], "farthest": 0, "cargo": {}, "chart": {}, "loads": 0,
+		"sea": sea, "charted": [], "farthest": 0, "cargo": {}, "chart": {}, "loads": 0, "wear": {},
 		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0, "foe": -1, "call": 0, "quests": {}, "finished": [], "kinds": [], "stones": [false, false, false], "slept": false,
 		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "tools": [], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
 	}
@@ -1745,6 +1770,7 @@ func _srv_begin_day() -> void:
 	_flush()
 	_set_phase.rpc("boss" if day == LAST_DAY else "day", BOSS_TIME if day == LAST_DAY else DAY_TIME)
 	voyage.srv_begin()
+	crew.wear = {}
 	weather.srv_new_day()
 	wilds.srv_begin()
 
@@ -2061,6 +2087,8 @@ func _srv_shark(delta: float) -> void:
 		_dirty = true
 		_srv_hurt(prey, 30.0)
 		_yank.rpc_id(prey, -Vector3(goal.x - _shark_mid.x, 0, goal.z - _shark_mid.z).normalized() * 11.0 + Vector3(0, 10, 0))
+	else:
+		wear.srv_harm_under(prey, 16.0)
 	srv_cancel(prey)
 	_chomped.rpc(prey, swimmer, lost)
 
@@ -2139,6 +2167,9 @@ func _srv_shop(pid: int, value: int) -> void:
 	if owns(kind, id):
 		_note.rpc_id(pid, "Already yours", "tick")
 		return
+	if kind == "up" and wilds.too_near(str(id), players[pid].global_position):
+		_note.rpc_id(pid, "Only the far yards fit the last level", "tick")
+		return
 	if kind == "call":
 		if not free_play():
 			_note.rpc_id(pid, "Boss lures are for after week 3", "tick")
@@ -2146,7 +2177,10 @@ func _srv_shop(pid: int, value: int) -> void:
 		if int(crew.call) > 0:
 			_note.rpc_id(pid, "One boss lure at a time. B throws it", "tick")
 			return
-	var cost: int = ware_price(kind, id)
+	var cost: int = ware_price(kind, id, pid)
+	if kind == "mend" and cost <= 0:
+		_note.rpc_id(pid, "There's nothing to mend", "tick")
+		return
 	if int(crew.wallet) < cost:
 		_note.rpc_id(pid, "Not enough coins. Sell some fish at the Fish Market", "tick")
 		return
@@ -2195,6 +2229,8 @@ func _srv_shop(pid: int, value: int) -> void:
 				_note.rpc_id(pid, "Four pots is plenty for one angler", "tick")
 				return
 			p.pots += 1
+		"mend":
+			wear.srv_mend_all(pid)
 		"logs":
 			if int(p.wood) >= MAX_WOOD:
 				_note.rpc_id(pid, "Your arms are full", "tick")
@@ -2615,9 +2651,9 @@ func _srv_rest(delta: float) -> void:
 		var p: Dictionary = _srv[pid]
 		if Ship.SPOTS[int(rests[pid])][0] == "sleep":
 			asleep += 1
-			p.hp = minf(p.hp + 5.0 * delta, 100.0)
+			p.hp = minf(p.hp + 5.0 * (1 + level("beds")) * delta, 100.0)
 		elif Ship.SPOTS[int(rests[pid])][0] == "sit":
-			p.hp = minf(p.hp + (2.5 if sitting > 1 else 1.0) * delta, 100.0)
+			p.hp = minf(p.hp + (2.5 if sitting > 1 else 1.0) * (1 + level("beds")) * delta, 100.0)
 	if asleep == 0 or up > 0 or not free_play() or phase != "day" or asleep < _srv.size():
 		_sleep_t = 0.0
 		return
@@ -2822,6 +2858,9 @@ func _srv_survive(delta: float) -> bool:
 				place = wild.key
 		if place is Vector2i or int(place) > 0:
 			_srv_visit(place)
+		if world.deep and world.ocean.in_lava(at) and _held_bait(pid) == 0:
+			_srv_burn(pid, at)
+			continue
 		if world.in_spring(at):
 			p.hp = minf(p.hp + 4.0 * delta, 100.0)
 		if cozy(at) or _aboard(pid) == 3 or _aboard(pid) == 5:
@@ -2849,6 +2888,21 @@ func _srv_survive(delta: float) -> bool:
 func _srv_hurt(pid: int, amount: float) -> void:
 	if (playing() or phase == "vault" or phase == "dream") and _srv[pid].down <= 0.0:
 		_srv[pid].hp -= amount * float(level_row()[5])
+
+
+## Lava. There's no saving anybody from that, so it's straight back to camp without the bag.
+func _srv_burn(pid: int, at: Vector3) -> void:
+	srv_cancel(pid)
+	_srv[pid].hp = 0.0
+	_srv[pid].help = 0
+	_srv[pid].gull = false
+	# Long enough to watch, whoever's left: time runs faster once the whole crew is down.
+	_srv[pid].down = 12.0
+	for other: int in _srv:
+		if _srv[other].down <= 0.0:
+			_srv[pid].down = 2.0
+	_send_vitals()
+	_burnt.rpc(pid, at)
 
 
 func _srv_fall(pid: int) -> void:
@@ -3068,6 +3122,7 @@ func _srv_fishing() -> void:
 			var lost: int = pack.srv_lose(pid, 0.5)
 			_dirty = true
 			_srv_hurt(pid, 15.0)
+			wear.srv_harm_under(pid, 25.0)
 			_srv_unseat(pid)
 			_boom.rpc(pid, lost)
 
@@ -3408,6 +3463,7 @@ func _srv_undertow(delta: float) -> void:
 		if away.length() < 10.0:
 			_touch_t = 1.5
 			srv_cancel(pid)
+			wear.srv_harm_under(pid, 20.0)
 			_srv_unseat(pid)
 			_srv_hurt(pid, 18.0)
 			_yank.rpc_id(pid, away.normalized() * 15.0 + Vector3(0, 9.0, 0))
@@ -3456,6 +3512,8 @@ func _srv_aim_mark(type: int) -> void:
 func _srv_land_mark(m: Dictionary) -> void:
 	var at: Vector3 = m.pos
 	var radius: float = world.strike_radius(int(m.type))
+	if int(m.type) != 1 and playing():
+		wear.srv_harm_near(at, radius, 24.0)
 	for pid: int in _srv.keys():
 		if not players.has(pid) or _held_bait(pid) != 0 or _srv[pid].down > 0.0:
 			continue
@@ -4096,6 +4154,22 @@ func _note(text: String, sound: String) -> void:
 	sfx.play(sound)
 	if text != "":
 		hud.toast(text, 0)
+
+
+@rpc("authority", "call_local", "reliable")
+func _burnt(pid: int, at: Vector3) -> void:
+	sfx.play("splash", 0.5)
+	hud.toast("%s fell in the lava" % ("You" if is_me(pid) else who(pid)), 1)
+	var fire_up: GPUParticles3D = Kit.particles(70, 1.4, Color(1.0, 0.5, 0.15, 0.95), 0.7, Vector3(0.6, 0.1, 0.6), Vector2(4.0, 9.0), Vector3(0, -6.0, 0), 4.0)
+	fire_up.one_shot = true
+	fire_up.explosiveness = 0.8
+	world.add_child(fire_up)
+	fire_up.global_position = Vector3(at.x, world.ocean.LAVA + 0.2, at.z)
+	fire_up.emitting = true
+	get_tree().create_timer(3.0).timeout.connect(fire_up.queue_free)
+	if is_me(pid):
+		my_player().shake = 0.9
+		burnt_at = Time.get_ticks_msec()
 
 
 @rpc("authority", "call_local", "reliable")

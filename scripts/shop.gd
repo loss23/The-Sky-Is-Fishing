@@ -22,6 +22,7 @@ const HELLOS: Array = [
 	["It suits you. Everything does.", "The otter picked you."],
 	["You'd be amazed what a shovel solves.", "Two hands, eight tools."],
 	["Down is easy. Up costs extra.", "Mind the pressure, love."],
+	["That hull's seen better days. Let's give her some.", "I built my first boat with my teeth. Never again."],
 ]
 const THANKS: Array[String] = ["Good choice!", "Pleasure doing business.", "Look after it.", "You won't regret it. Probably."]
 
