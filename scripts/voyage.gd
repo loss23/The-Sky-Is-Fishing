@@ -15,6 +15,7 @@ var deepest: float = 0.0  # how far down this player has been today
 
 var _prey: Dictionary = {}  # host: id -> [fish, home, radius, seed, speed, hits left]
 var _next: int = 1
+var _due: int = 0  # fish still to come this time
 var _more_t: float = 5.0
 var _ready_at: Dictionary = {}  # player -> when their harpoon is loaded again
 var _sting_t: Dictionary = {}
@@ -199,10 +200,13 @@ func srv_tick(delta: float) -> void:
 	if _more_t <= 0.0:
 		_more_t = 3.0
 		_srv_thin()
-		for i in mini(PREY - _prey.size(), 10):
-			var id: int = _srv_hatch()
-			if id != 0:
-				_new_prey.rpc(id, _prey[id])
+		_due = clampi(PREY - _prey.size(), 0, 10)
+	# One at a time. Ten new fish in the same instant is a stutter.
+	if _due > 0:
+		_due -= 1
+		var id: int = _srv_hatch()
+		if id != 0:
+			_new_prey.rpc(id, _prey[id])
 	_srv_stings(delta)
 	_look_t -= delta
 	if _look_t <= 0.0:

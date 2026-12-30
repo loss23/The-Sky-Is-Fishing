@@ -58,6 +58,10 @@ var _ground: StandardMaterial3D
 var _bottom: StandardMaterial3D
 var _turf: Array[ShaderMaterial] = []
 var _turners: Array[Node3D] = []
+var _steps: Array = []  # [the node it belongs to, what's left to build on it], one each frame
+var _houses: Dictionary = {}  # welded once for each pair of colours
+var _hung: Dictionary = {}  # and one dried fish of each kind
+var _stall: ArrayMesh
 
 
 func _ready() -> void:
@@ -108,6 +112,7 @@ func start(number: int) -> void:
 			book[key].queue_free()
 		book.clear()
 	_turners.clear()
+	_steps.clear()
 	_check_t = 0.0
 
 
@@ -306,7 +311,15 @@ func rise(isle: Dictionary, x: float, z: float) -> float:
 func tick(delta: float, eye: Vector3) -> void:
 	for node in _turners:
 		node.rotation.y += delta * 0.25
-	_finish_one()
+	# A slow computer has fewer frames to do it in, so it does more in each.
+	var until: int = Time.get_ticks_usec() + int(clampf(delta * 0.15, 0.002, 0.04) * 1e6)
+	while true:
+		if _steps.is_empty():
+			_finish_one()
+			break
+		_next_step()
+		if Time.get_ticks_usec() > until:
+			break
 	_check_t -= delta
 	if _check_t > 0.0 or seed_now == 0 or eye.y < -150.0:
 		return
@@ -318,7 +331,7 @@ func tick(delta: float, eye: Vector3) -> void:
 		if _flat(eye, middle) > TILE_FAR + 130.0:
 			_tiles[key].queue_free()
 			_tiles.erase(key)
-	if _jobs.size() > 3:
+	if _jobs.size() > 3 or _steps.size() > 40:
 		return
 	# The floor under you comes first, then whatever is closest.
 	if Vector2(eye.x, eye.z).length() > 40.0:
@@ -375,6 +388,31 @@ func _begin(sort: int, key: Vector2i, work: Callable) -> void:
 	var out: Dictionary = {}
 	_waiting[[sort, key]] = true
 	_jobs.append({"sort": sort, "key": key, "out": out, "task": WorkerThreadPool.add_task(work.bind(out))})
+
+
+## An island goes up in stages, a frame apart, so sailing past one never makes the picture stick.
+func _next_step() -> void:
+	var step: Array = _steps.pop_front()
+	if not is_instance_valid(step[0]) or step[0].is_queued_for_deletion():
+		return
+	var before: Node3D = world.into
+	world.into = step[0]
+	world.tree_sort = step[2]
+	step[1].call()
+	world.into = before
+	world.tree_sort = ""
+
+
+func _later(node: Node3D, what: Callable, sort: String = "") -> void:
+	_steps.append([node, what, sort])
+
+
+## Tufts are too small to see from the next island.
+func thin_grass() -> void:
+	for key: Vector2i in _isles:
+		if is_instance_valid(_isles[key]) and _isles[key].has_meta("turf"):
+			var turf: MultiMeshInstance3D = _isles[key].get_meta("turf")
+			turf.multimesh.visible_instance_count = int(turf.multimesh.instance_count * [0.3, 0.65, 1.0][world.detail])
 
 
 func _finish_one() -> void:
@@ -565,10 +603,16 @@ func _land_node(out: Dictionary, at: Vector3, mat: Material) -> Node3D:
 	var mesh: ArrayMesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out.arrays)
 	Kit.add_mat(node, mesh, mat, Vector3.ZERO)
-	var shape: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
-	shape.set_faces(out.faces)
-	shape.backface_collision = true
-	_wall(node, shape, Vector3.ZERO)
+	# Something to stand on, a strip at a time, because sorting out this many corners takes a while.
+	var faces: PackedVector3Array = out.faces
+	var strip: int = 6000
+	for i in ceili(float(faces.size()) / strip):
+		_later(node, func() -> void:
+			var shape: ConcavePolygonShape3D = ConcavePolygonShape3D.new()
+			shape.set_faces(faces.slice(i * strip, (i + 1) * strip))
+			shape.backface_collision = true
+			_wall(node, shape, Vector3.ZERO)
+		)
 	return node
 
 
@@ -580,10 +624,10 @@ func _wall(node: Node3D, shape: Shape3D, at: Vector3, turn: float = 0.0) -> void
 
 
 ## Many copies of one model, straight from a list of numbers.
-func _crowd(node: Node3D, mesh: Mesh, mat: Material, data: PackedFloat32Array, colored: bool) -> void:
+func _crowd(node: Node3D, mesh: Mesh, mat: Material, data: PackedFloat32Array, colored: bool) -> MultiMeshInstance3D:
 	var each: int = 16 if colored else 12
 	if data.is_empty():
-		return
+		return null
 	var many: MultiMesh = MultiMesh.new()
 	many.transform_format = MultiMesh.TRANSFORM_3D
 	many.use_colors = colored
@@ -596,28 +640,28 @@ func _crowd(node: Node3D, mesh: Mesh, mat: Material, data: PackedFloat32Array, c
 		crowd.material_override = mat
 		Kit.no_shadow(crowd)
 	node.add_child(crowd)
+	return crowd
 
 
 func _build_isle(isle: Dictionary, out: Dictionary) -> void:
 	var node: Node3D = _land_node(out, isle.pos, _ground)
 	_isles[isle.key] = node
 	var row: Array = BIOMES[int(isle.biome)]
-	_crowd(node, world.tuft, _turf[int(isle.biome)], out.grass, false)
-	var kinds: Dictionary = {}
-	for tree: Array in out.trees:
-		var sort: String = row[5][int(tree[3]) % row[5].size()] if int(isle.kind) != VOLCANO else "dead"
-		if not kinds.has(sort):
-			kinds[sort] = PackedFloat32Array()
-		var data: PackedFloat32Array = kinds[sort]
-		_pack(data, Basis(Vector3.UP, tree[2]).scaled(Vector3.ONE * float(tree[1])), tree[0])
-		kinds[sort] = data
-		_wall(node, world._drum(0.32, 4.0), tree[0] + Vector3(0, 1.8, 0))
-	for sort: String in kinds:
-		_crowd(node, world.tree_mesh(sort), null, kinds[sort], false)
-	var stones: PackedFloat32Array = PackedFloat32Array()
-	for stone: Array in out.stones:
-		_pack(stones, Basis(Vector3.UP, stone[2]).scaled(stone[1]), stone[0])
-	_crowd(node, world.rock_mesh(), Kit.material(row[4], 0.0, 0.95), stones, false)
+	_later(node, func() -> void:
+		var turf: MultiMeshInstance3D = _crowd(node, world.tuft, _turf[int(isle.biome)], out.grass, false)
+		if turf != null:
+			turf.visibility_range_end = float(isle.size) + 75.0
+			node.set_meta("turf", turf)
+			thin_grass()
+	)
+	for sort: String in row[5]:
+		_later(node, world.tree_mesh.bind(sort))
+	_later(node, _plant_isle.bind(node, isle, out))
+	for i in ceili(out.trees.size() / 20.0):
+		_later(node, func() -> void:
+			for tree: Array in out.trees.slice(i * 20, (i + 1) * 20):
+				_wall(node, world._drum(0.32, 4.0), tree[0] + Vector3(0, 1.8, 0))
+		)
 	var label: Label3D = Label3D.new()
 	label.text = isle.name
 	label.font_size = 96
@@ -631,44 +675,73 @@ func _build_isle(isle: Dictionary, out: Dictionary) -> void:
 	var marks: Node3D = Node3D.new()
 	node.add_child(marks)
 	marks.global_position = Vector3.ZERO
-	var before: Node3D = world.into
-	world.into = marks
-	world.tree_sort = row[5][0]
 	var mid: Vector3 = isle.pos
+	var sort: String = row[5][0]
 	match int(isle.kind):
 		WRECK:
-			world._build_wreck(mid)
+			_later(marks, func() -> void: world._build_wreck(mid), sort)
 		GROVE:
-			world._build_brazier(mid)
+			_later(marks, func() -> void: world._build_brazier(mid), sort)
 		SPRING:
-			world._build_spring(mid)
+			_later(marks, func() -> void: world._build_spring(mid), sort)
 		SHRINE:
-			world._build_shrine(mid)
+			_later(marks, func() -> void: world._build_shrine(mid), sort)
 		TREASURE:
-			world._build_treasure(mid)
+			_later(marks, func() -> void: world._build_treasure(mid), sort)
 		VOLCANO:
-			_build_crater(node)
+			_later(marks, func() -> void: _build_crater(node), sort)
 		ARCH:
-			_build_arch(node, row[4], int(isle.seed))
+			_later(marks, func() -> void: _build_arch(node, row[4], int(isle.seed)), sort)
 	if isle.lived_in:
-		_build_village(isle)
-	world.into = before
-	world.tree_sort = ""
+		_build_village(isle, marks)
+	_later(marks, func() -> void: Kit.tidy(marks, {}))
+
+
+func _plant_isle(node: Node3D, isle: Dictionary, out: Dictionary) -> void:
+	var row: Array = BIOMES[int(isle.biome)]
+	var kinds: Dictionary = {}
+	for tree: Array in out.trees:
+		# Planted in patches, so the ones behind you cost nothing.
+		var sort: Array = [row[5][int(tree[3]) % row[5].size()] if int(isle.kind) != VOLCANO else "dead", floori(tree[0].x / 32.0), floori(tree[0].z / 32.0)]
+		if not kinds.has(sort):
+			kinds[sort] = PackedFloat32Array()
+		var data: PackedFloat32Array = kinds[sort]
+		_pack(data, Basis(Vector3.UP, tree[2]).scaled(Vector3.ONE * float(tree[1])), tree[0])
+		kinds[sort] = data
+	for sort: Array in kinds:
+		_crowd(node, world.tree_mesh(sort[0]), null, kinds[sort], false)
+	var stones: PackedFloat32Array = PackedFloat32Array()
+	for stone: Array in out.stones:
+		_pack(stones, Basis(Vector3.UP, stone[2]).scaled(stone[1]), stone[0])
+	_crowd(node, world.rock_mesh(), Kit.material(row[4], 0.0, 0.95), stones, false)
 
 
 ## Four houses round a fire. Whoever lives here is out fishing.
-func _build_village(isle: Dictionary) -> void:
+func _build_village(isle: Dictionary, marks: Node3D) -> void:
 	var mid: Vector3 = isle.camp
 	mid.y = rise(isle, mid.x, mid.z)
-	world._build_brazier(mid)
+	_later(marks, func() -> void: world._build_brazier(mid))
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = int(isle.seed) + 5
 	for i in 4:
 		var a: float = TAU * i / 4.0 + 0.5 + rng.randf_range(-0.2, 0.2)
 		var at: Vector3 = mid + Vector3(sin(a), 0, cos(a)) * 6.6
 		at.y = rise(isle, at.x, at.z)
-		var wall: Color = [Color(0.93, 0.86, 0.74), Color(0.62, 0.78, 0.8), Color(0.9, 0.66, 0.56), Color(0.8, 0.84, 0.66)][(i + int(isle.seed)) % 4]
-		var roof: Color = [Color(0.72, 0.3, 0.24), Color(0.28, 0.42, 0.52), Color(0.46, 0.34, 0.26)][rng.randi() % 3]
+		var paint: Vector2i = Vector2i((i + int(isle.seed)) % 4, rng.randi() % 3)
+		_later(marks, func() -> void:
+			var house: MeshInstance3D = Kit.add_mat(world.into, _house(paint), null, at)
+			house.rotation.y = a
+			world._solid(world._crate(Vector3(3.3, 4.0, 2.9)), at + Vector3(0, 1.8, 0), a)
+		)
+	_later(marks, _build_board.bind(isle))
+	_later(marks, _build_yard.bind(isle))
+	_later(marks, _build_racks.bind(isle, mid))
+
+
+func _house(paint: Vector2i) -> ArrayMesh:
+	if not _houses.has(paint):
+		var wall: Color = [Color(0.93, 0.86, 0.74), Color(0.62, 0.78, 0.8), Color(0.9, 0.66, 0.56), Color(0.8, 0.84, 0.66)][paint.x]
+		var roof: Color = [Color(0.72, 0.3, 0.24), Color(0.28, 0.42, 0.52), Color(0.46, 0.34, 0.26)][paint.y]
 		var made: Node3D = Node3D.new()
 		Kit.add(made, Kit.box(Vector3(3.5, 0.5, 3.1)), Color(0.45, 0.45, 0.48), Vector3(0, 0.0, 0))
 		Kit.add(made, Kit.box(Vector3(3.2, 2.2, 2.8)), wall, Vector3(0, 1.3, 0))
@@ -683,11 +756,15 @@ func _build_village(isle: Dictionary) -> void:
 			for z: float in [-1.4, 1.4]:
 				Kit.add(made, Kit.box(Vector3(0.14, 2.2, 0.14)), Color(0.4, 0.28, 0.2), Vector3(1.6 * side, 1.3, z))
 		Kit.add(made, Kit.box(Vector3(0.5, 1.3, 0.5)), Color(0.5, 0.45, 0.44), Vector3(1.0, 3.5, 0.6))
-		var house: MeshInstance3D = Kit.add_mat(world.into, Kit.bake(made), null, at)
+		var whole: ArrayMesh = Kit.bake(made)
+		whole.set_meta("shared", true)
+		_houses[paint] = whole
 		made.free()
-		house.rotation.y = a
-		world._solid(world._crate(Vector3(3.3, 4.0, 2.9)), at + Vector3(0, 1.8, 0), a)
-	# The notice board by the water, for anybody with a boat.
+	return _houses[paint]
+
+
+## The notice board by the water, for anybody with a boat.
+func _build_board(isle: Dictionary) -> void:
 	var board: Vector3 = world.get_parent().wilds.board_spot(isle)
 	var plank: Color = Color(0.5, 0.36, 0.24)
 	for side: float in [-1.0, 1.0]:
@@ -699,8 +776,10 @@ func _build_village(isle: Dictionary) -> void:
 			Kit.add(world.into, Kit.box(Vector3(0.26, 0.34, 0.02)), [Color(0.97, 0.93, 0.8), Color(0.9, 0.82, 0.62), Color(0.75, 0.88, 0.9)][i % 3], board + Vector3(-0.62 + i * 0.31, 1.42 + 0.14 * float(i % 2), z)).rotation.z = 0.12 * float(i % 3 - 1)
 	for i in 3:
 		Kit.add(world.into, Kit.box(Vector3(0.6, 0.55, 0.6)), plank.lightened(0.1 * float(i)), board + Vector3([1.35, 1.95, 1.6][i], [0.25, 0.25, 0.8][i], [0.1, -0.1, 0.0][i])).rotation.y = i * 0.4
-	_build_yard(isle)
-	# Racks of fish drying in the wind.
+
+
+## Racks of fish drying in the wind.
+func _build_racks(isle: Dictionary, mid: Vector3) -> void:
 	for i in 2:
 		var a: float = 1.3 + i * 2.9
 		var rack: Vector3 = mid + Vector3(sin(a), 0, cos(a)) * 3.6
@@ -709,20 +788,18 @@ func _build_village(isle: Dictionary) -> void:
 			Kit.add(world.into, Kit.tube(0.05, 0.06, 1.8), Color(0.42, 0.3, 0.2), rack + Vector3(1.0 * side, 0.85, 0))
 		Kit.add(world.into, Kit.tube(0.03, 0.03, 2.1), Color(0.42, 0.3, 0.2), rack + Vector3(0, 1.65, 0)).rotation.z = PI * 0.5
 		for k in 4:
-			var hung: Node3D = Kit.make_fish(2 + (k + i) % 4)
-			world.into.add_child(hung)
-			hung.scale *= 0.45
-			hung.position = rack + Vector3(-0.7 + k * 0.46, 1.32, 0)
+			var kind: int = 2 + (k + i) % 4
+			if not _hung.has(kind):
+				var fish: Node3D = Kit.make_fish(kind)
+				_hung[kind] = Kit.bake(fish)
+				_hung[kind].set_meta("size", fish.scale.x)
+				fish.free()
+			var hung: MeshInstance3D = Kit.add_mat(world.into, _hung[kind], null, rack + Vector3(-0.7 + k * 0.46, 1.32, 0))
+			hung.scale = Vector3.ONE * float(_hung[kind].get_meta("size")) * 0.45
 			hung.rotation.x = PI * 0.5
 
 
-## The shipwright: a counter under a canopy, with half a boat behind it.
-func _build_yard(isle: Dictionary) -> void:
-	var stall: Node3D = Node3D.new()
-	world.into.add_child(stall)
-	stall.position = world.get_parent().wilds.yard_spot(isle, 5.2)
-	stall.rotation.y = 6.0 + PI
-	var tint: Color = Kit.SHIPYARD[3]
+func _make_stall(tint: Color) -> ArrayMesh:
 	var wood: Color = Color(0.5, 0.35, 0.24)
 	var made: Node3D = Node3D.new()
 	Kit.add(made, Kit.box(Vector3(3.6, 0.14, 2.6)), wood.lightened(0.1), Vector3(0, 0.02, -0.4))
@@ -746,8 +823,22 @@ func _build_yard(isle: Dictionary) -> void:
 	Kit.add(made, Kit.tube(0.03, 0.03, 0.45), wood.lightened(0.2), Vector3(1.0, 1.1, 0.82)).rotation.x = PI * 0.5
 	Kit.add(made, Kit.ring(0.14, 0.26), Color(0.8, 0.68, 0.48), Vector3(-0.8, 1.12, 0.6))
 	Kit.add(made, Kit.box(Vector3(2.7, 0.52, 0.1)), wood.darkened(0.15), Vector3(0, 3.05, 1.1))
-	Kit.add_mat(stall, Kit.bake(made), null, Vector3.ZERO)
+	var whole: ArrayMesh = Kit.bake(made)
+	whole.set_meta("shared", true)
 	made.free()
+	return whole
+
+
+## The shipwright: a counter under a canopy, with half a boat behind it.
+func _build_yard(isle: Dictionary) -> void:
+	var stall: Node3D = Node3D.new()
+	world.into.add_child(stall)
+	stall.position = world.get_parent().wilds.yard_spot(isle, 5.2)
+	stall.rotation.y = 6.0 + PI
+	var tint: Color = Kit.SHIPYARD[3]
+	if _stall == null:
+		_stall = _make_stall(tint)
+	Kit.add_mat(stall, _stall, null, Vector3.ZERO)
 	var keeper: Node3D = world.make_keeper(Kit.YARD, tint)
 	stall.add_child(keeper)
 	keeper.position = Vector3(0, 0.08, -0.25)
@@ -864,6 +955,7 @@ func _build_site(c: Dictionary) -> void:
 		reef.put_vent(hole)
 	reef.into = reef
 	world.into = before
+	_later(node, func() -> void: Kit.tidy(node, {}))
 
 
 func _build_crystals(node: Node3D, at: Vector3, number: int) -> void:

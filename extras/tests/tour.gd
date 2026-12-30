@@ -61,6 +61,7 @@ func _tour() -> void:
 	main.choose_deep(false)
 	main.start_solo("Robot")
 	await _live(2.0)
+	await _lean("the harbour", 700)
 	_check(main.phase == "day", "a solo run starts")
 	await _play()
 	await _shops()
@@ -936,6 +937,25 @@ func _sail_far() -> void:
 	me.teleport(Vector3(4, 1.0, 4))
 	await _live(7.0)
 	_check(Vector2(main.boats[0].pos.x, main.boats[0].pos.z).length() < 40.0, "an empty boat drifts home")
+
+
+## Nothing that stands still should be drawn in crumbs, and nothing that moves should have been welded down.
+func _lean(title: String, most: int) -> void:
+	var parts: int = 0
+	for n: Node in main.world.find_children("*", "MeshInstance3D", true, false):
+		parts += int(n.is_visible_in_tree() and n.mesh != null)
+	_check(parts < most, "%s is made of few pieces (%d)" % [title, parts])
+	for k: Node3D in main.world._keepers:
+		_check(k.get_meta("paws").size() == 2 and is_instance_valid(k.get_meta("paws")[0]) and k.get_meta("paws")[0].get_child_count() > 0, "a keeper still has paws")
+	for bird: Node3D in main.world._birds:
+		_check(bird.get_child(0).get_child_count() == 1 and bird.get_child(1).get_child_count() == 1, "a bird still has wings")
+	for level: int in [0, 1, 2]:
+		main.set_pref("detail", level)
+		await _wait(0.1)
+		_check(main.world.detail == level, "graphics level %d" % level)
+	main.set_pref("sharp", 0.7)
+	_check(is_equal_approx(root.scaling_3d_scale, 0.7), "sharpness changes the 3D size")
+	main.set_pref("sharp", 1.0)
 
 
 ## Every line anybody says when you talk to them.

@@ -468,16 +468,25 @@ static func add_mat(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3) -> 
 	return mi
 
 
-## Welds everything under a node into one model with one surface for each material. Far quicker to draw.
+## A pile of triangles waiting to become one surface.
+class Batch:
+	var mat: Material
+	var spots: PackedVector3Array = PackedVector3Array()
+	var normals: PackedVector3Array = PackedVector3Array()
+	var tints: PackedColorArray = PackedColorArray()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	var pieces: Array = []  # [index, where its corners start, whether it's inside out]
+	var painted: bool = false  # colours live in the corners, so every plain paint shares one material
+
+
+static var _paints: Dictionary = {}
+
+
+## Welds everything under a node into one model with one surface for each kind of material. Far quicker to draw.
 static func bake(root: Node3D) -> ArrayMesh:
 	var groups: Dictionary = {}
 	_gather(root, Transform3D.IDENTITY, groups)
-	var mesh: ArrayMesh = ArrayMesh.new()
-	for key: Variant in groups:
-		var st: SurfaceTool = groups[key][0]
-		st.commit(mesh)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, groups[key][1])
-	return mesh
+	return _pour(groups)
 
 
 static func _gather(node: Node3D, at: Transform3D, groups: Dictionary) -> void:
@@ -486,22 +495,136 @@ static func _gather(node: Node3D, at: Transform3D, groups: Dictionary) -> void:
 			continue
 		var here: Transform3D = at * child.transform
 		if child is MeshInstance3D and child.mesh != null:
-			for i in child.mesh.get_surface_count():
-				_weld(child.mesh, i, child.material_override if child.material_override != null else child.mesh.surface_get_material(i), here, groups)
+			_weld_all(child, here, groups)
 		_gather(child, here, groups)
 
 
+static func _weld_all(part: MeshInstance3D, at: Transform3D, groups: Dictionary) -> void:
+	for i in part.mesh.get_surface_count():
+		_weld(part.mesh, i, part.material_override if part.material_override != null else part.mesh.surface_get_material(i), at, groups)
+
+
+## The numbers behind a model. Asking the graphics card for them would make it stop and wait.
+static func _arrays(mesh: Mesh, surface: int) -> Array:
+	if mesh is PrimitiveMesh:
+		return mesh.get_mesh_arrays()
+	if mesh.has_meta("arrays"):
+		return mesh.get_meta("arrays")[surface]
+	return mesh.surface_get_arrays(surface)
+
+
+## Finishes a hand-made model and keeps its numbers for welding later.
+static func finish(st: SurfaceTool) -> ArrayMesh:
+	var arrays: Array = st.commit_to_arrays()
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.set_meta("arrays", [arrays])
+	return mesh
+
+
+## Ordinary opaque paint, with nothing special about it but its colour.
+static func _is_paint(mat: Material) -> bool:
+	if not mat is StandardMaterial3D or mat.next_pass != null:
+		return false
+	if mat.albedo_texture != null or mat.normal_enabled or mat.emission_enabled or mat.metallic > 0.0 or mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		return false
+	if mat.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL or mat.billboard_mode != BaseMaterial3D.BILLBOARD_DISABLED or mat.no_depth_test or mat.grow:
+		return false
+	return not mat.vertex_color_use_as_albedo or (mat.vertex_color_is_srgb and mat.albedo_color.is_equal_approx(Color.WHITE))
+
+
 static func _weld(mesh: Mesh, surface: int, mat: Material, at: Transform3D, groups: Dictionary) -> void:
+	var arrays: Array = _arrays(mesh, surface)
+	var spots: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	if spots.is_empty():
+		return
 	var key: Variant = mat
-	if mat is StandardMaterial3D and mat.normal_texture == null and mat.albedo_texture == null:
+	var painted: bool = _is_paint(mat)
+	if painted:
+		key = "paint %.2f %.2f %d %s" % [mat.roughness, mat.metallic_specular, mat.cull_mode, mat.rim_enabled]
+	elif mat is StandardMaterial3D and mat.normal_texture == null and mat.albedo_texture == null:
 		# Two paints that look the same are the same paint.
-		key = "%s %.2f %.2f %d %s" % [mat.albedo_color.to_html(), mat.roughness, mat.emission_energy_multiplier if mat.emission_enabled else 0.0, mat.cull_mode, mat.vertex_color_use_as_albedo]
-	if not groups.has(key):
-		var fresh: SurfaceTool = SurfaceTool.new()
-		fresh.begin(Mesh.PRIMITIVE_TRIANGLES)
-		groups[key] = [fresh, mat]
-	var st: SurfaceTool = groups[key][0]
-	st.append_from(mesh, surface, at)
+		key = "%s %.2f %.2f %s %.2f %d %s %d" % [mat.albedo_color.to_html(), mat.roughness, mat.metallic_specular, mat.emission.to_html() if mat.emission_enabled else "", mat.emission_energy_multiplier if mat.emission_enabled else 0.0, mat.cull_mode, mat.vertex_color_use_as_albedo, mat.transparency]
+	var batch: Batch
+	if groups.has(key):
+		batch = groups[key]
+	else:
+		batch = Batch.new()
+		batch.painted = painted
+		batch.mat = mat
+		if painted:
+			if not _paints.has(key):
+				var paint: StandardMaterial3D = mat.duplicate()
+				paint.albedo_color = Color.WHITE
+				paint.vertex_color_use_as_albedo = true
+				paint.vertex_color_is_srgb = true
+				_paints[key] = paint
+			batch.mat = _paints[key]
+		groups[key] = batch
+	var start: int = batch.spots.size()
+	batch.spots.append_array(at * spots)
+	var normals: PackedVector3Array = PackedVector3Array()
+	if arrays[Mesh.ARRAY_NORMAL] != null:
+		normals = arrays[Mesh.ARRAY_NORMAL]
+	if normals.size() != spots.size():
+		normals.resize(spots.size())
+		normals.fill(Vector3.UP)
+	batch.normals.append_array(Transform3D(at.basis.inverse().transposed(), Vector3.ZERO) * normals)
+	var tints: PackedColorArray = PackedColorArray()
+	if arrays[Mesh.ARRAY_COLOR] != null and (not painted or mat.vertex_color_use_as_albedo):
+		tints = arrays[Mesh.ARRAY_COLOR]
+	if tints.size() != spots.size():
+		tints.resize(spots.size())
+		tints.fill(mat.albedo_color if painted else Color.WHITE)
+	batch.tints.append_array(tints)
+	if not painted:
+		var uvs: PackedVector2Array = PackedVector2Array()
+		if arrays[Mesh.ARRAY_TEX_UV] != null:
+			uvs = arrays[Mesh.ARRAY_TEX_UV]
+		uvs.resize(spots.size())
+		batch.uvs.append_array(uvs)
+	var index: PackedInt32Array = PackedInt32Array()
+	if arrays[Mesh.ARRAY_INDEX] != null:
+		index = arrays[Mesh.ARRAY_INDEX]
+	if index.is_empty():
+		index = PackedInt32Array(range(spots.size()))
+	batch.pieces.append([index, start, at.basis.determinant() < 0.0])
+
+
+static func _pour(groups: Dictionary) -> ArrayMesh:
+	var mesh: ArrayMesh = ArrayMesh.new()
+	var kept: Array = []
+	for key: Variant in groups:
+		var batch: Batch = groups[key]
+		var many: int = 0
+		for piece: Array in batch.pieces:
+			many += piece[0].size()
+		var index: PackedInt32Array = PackedInt32Array()
+		index.resize(many)
+		var k: int = 0
+		for piece: Array in batch.pieces:
+			var from: PackedInt32Array = piece[0]
+			var start: int = piece[1]
+			if piece[2]:
+				# Mirrored pieces have to be wound the other way to keep their outsides outside.
+				from = from.duplicate()
+				from.reverse()
+			for corner: int in from:
+				index[k] = corner + start
+				k += 1
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = batch.spots
+		arrays[Mesh.ARRAY_NORMAL] = batch.normals
+		arrays[Mesh.ARRAY_COLOR] = batch.tints
+		arrays[Mesh.ARRAY_INDEX] = index
+		if not batch.painted:
+			arrays[Mesh.ARRAY_TEX_UV] = batch.uvs
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, batch.mat)
+		kept.append(arrays)
+	mesh.set_meta("arrays", kept)
+	return mesh
 
 
 ## Welds the plain parts sitting directly on a node, and leaves anything with parts of its own alone.
@@ -516,6 +639,103 @@ static func settle(node: Node3D) -> void:
 	loose.free()
 
 
+## Writes down everything a script still has hold of, because it may want to move it.
+static func hold_all(book: Dictionary, who: Object) -> void:
+	for row: Dictionary in who.get_property_list():
+		if int(row.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE and int(row.type) in [TYPE_NIL, TYPE_OBJECT, TYPE_ARRAY, TYPE_DICTIONARY]:
+			hold(book, who.get(row.name))
+
+
+static func hold(book: Dictionary, what: Variant) -> void:
+	match typeof(what):
+		TYPE_OBJECT:
+			if not is_instance_valid(what) or book.has(what):
+				return
+			book[what] = true
+			for key: StringName in what.get_meta_list():
+				hold(book, what.get_meta(key))
+			if what.get_script() != null and not what is Node and not what is Script:
+				hold_all(book, what)
+		TYPE_ARRAY:
+			if what.is_typed() and what.get_typed_builtin() != TYPE_OBJECT and what.get_typed_builtin() != TYPE_DICTIONARY and what.get_typed_builtin() != TYPE_ARRAY:
+				return
+			for each: Variant in what:
+				hold(book, each)
+		TYPE_DICTIONARY:
+			for key: Variant in what:
+				hold(book, what[key])
+
+
+## Welds everything standing still, one model for each patch of ground. What's in the book is left as it is.
+## strict is for things that move: each joint then only welds the parts fixed straight to it.
+static func tidy(root: Node3D, book: Dictionary, strict: bool = false, patch: float = 14.0) -> void:
+	var bins: Dictionary = {}
+	_sort_parts(root, root, Transform3D.IDENTITY, book, bins, strict, patch)
+	for key: String in bins:
+		var row: Array = bins[key]
+		var parts: Array = row[2]
+		if parts.size() < 2:
+			continue
+		# Measured from the first piece, so it stays sharp a long way out.
+		var mid: Vector3 = parts[0][1].origin
+		var groups: Dictionary = {}
+		for part: Array in parts:
+			var at: Transform3D = part[1]
+			at.origin -= mid
+			_weld_all(part[0], at, groups)
+		var whole: MeshInstance3D = add_mat(row[0], _pour(groups), null, mid)
+		whole.mesh.remove_meta("arrays")
+		if row[1] != 0:
+			no_shadow(whole)
+		if row[1] == 1 and row[0] == root and not strict:
+			whole.visibility_range_end = 95.0
+		for part: Array in parts:
+			if part[0].get_child_count() > 0:
+				part[0].mesh = null
+			else:
+				part[0].free()
+
+
+static func _sort_parts(node: Node3D, anchor: Node3D, at: Transform3D, book: Dictionary, bins: Dictionary, strict: bool, patch: float) -> void:
+	for child in node.get_children():
+		if not child is Node3D or not child.visible or child is CollisionObject3D:
+			continue
+		# Anything with a name, a script or a note on it belongs to somebody.
+		var loose: bool = child.get_script() == null and not book.has(child) and child.get_meta_list().is_empty() and str(child.name).begins_with("@") and not child.top_level
+		var here: Transform3D = at * child.transform
+		if loose and child is MeshInstance3D and _can_weld(child, book):
+			var size: float = (here.basis.get_scale() * child.mesh.get_aabb().size).length()
+			if size < 24.0:
+				var sort: int = 0
+				if child.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					sort = 2
+				elif size < 0.34:
+					sort = 1
+				var key: String = "%d %d" % [anchor.get_instance_id(), sort]
+				if not strict:
+					key += " %d %d" % [floori(here.origin.x / patch), floori(here.origin.z / patch)]
+				if not bins.has(key):
+					bins[key] = [anchor, sort, []]
+				bins[key][2].append([child, here])
+			_sort_parts(child, anchor, here, book, bins, strict, patch)
+		elif loose and not strict and child.get_class() == "Node3D":
+			_sort_parts(child, anchor, here, book, bins, false, patch)
+		else:
+			_sort_parts(child, child, Transform3D.IDENTITY, book, bins, true, patch)
+
+
+static func _can_weld(part: MeshInstance3D, book: Dictionary) -> bool:
+	if part.get_class() != "MeshInstance3D" or part.mesh == null or part.mesh.has_meta("shared") or book.has(part.mesh):
+		return false
+	if part.layers != 1 or part.material_overlay != null or part.transparency > 0.0 or part.visibility_range_end > 0.0 or part.skin != null:
+		return false
+	for i in part.mesh.get_surface_count():
+		var mat: Material = part.material_override if part.material_override != null else part.mesh.surface_get_material(i)
+		if not mat is StandardMaterial3D or book.has(mat) or mat.normal_enabled or mat.albedo_texture != null or mat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			return false
+	return part.mesh.get_surface_count() > 0
+
+
 static func no_shadow(mi: GeometryInstance3D) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -524,8 +744,10 @@ static func ball(r: float) -> SphereMesh:
 	var s: SphereMesh = SphereMesh.new()
 	s.radius = r
 	s.height = r * 2.0
-	s.radial_segments = 28
-	s.rings = 14
+	# Small things get fewer sides. Nobody can count them.
+	var sides: int = 8 if r < 0.05 else (12 if r < 0.1 else (16 if r < 0.2 else (22 if r < 0.34 else 28)))
+	s.radial_segments = sides
+	s.rings = sides / 2
 	return s
 
 
@@ -534,8 +756,9 @@ static func tube(top: float, bottom: float, h: float) -> CylinderMesh:
 	c.top_radius = top
 	c.bottom_radius = bottom
 	c.height = h
-	c.radial_segments = 20
-	c.rings = 1
+	var wide: float = maxf(top, bottom)
+	c.radial_segments = 6 if wide < 0.025 else (8 if wide < 0.07 else (12 if wide < 0.15 else (16 if wide < 0.35 else (20 if wide < 2.0 else 36))))
+	c.rings = 0
 	return c
 
 
@@ -549,6 +772,9 @@ static func ring(inner: float, outer: float) -> TorusMesh:
 	var t: TorusMesh = TorusMesh.new()
 	t.inner_radius = inner
 	t.outer_radius = outer
+	var thick: float = outer - inner
+	t.rings = clampi(int(14.0 + outer * 18.0), 14, 64)
+	t.ring_segments = 6 if thick < 0.05 else (8 if thick < 0.15 else (12 if thick < 0.5 else 18))
 	return t
 
 
@@ -571,7 +797,7 @@ static func lathe(profile: Array, columns: int = 24, jag: float = 0.0) -> ArrayM
 			for index: int in [a0, c0, d0, a0, d0, b0]:
 				st.add_index(index)
 	st.generate_normals()
-	return st.commit()
+	return finish(st)
 
 
 ## A round tube that follows a line of points, thinning from one end to the other. notch adds rings, like a palm.
@@ -603,7 +829,7 @@ static func hose(spine: Array, thick: float, thin: float, columns: int = 10, not
 		for index: int in [last * columns + j, spine.size() * columns, last * columns + (j + 1) % columns]:
 			st.add_index(index)
 	st.generate_normals()
-	return st.commit()
+	return finish(st)
 
 
 ## One slice of a boat, k going from 0 at the bow (-Z) to 1 at the stern: [z, half its width, lowest point, top edge].
@@ -653,7 +879,7 @@ static func hull(beam: float, length: float, deep: float, rim: float, color: Col
 	mat.vertex_color_is_srgb = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var made: MeshInstance3D = MeshInstance3D.new()
-	made.mesh = st.commit()
+	made.mesh = finish(st)
 	made.material_override = mat
 	return made
 
@@ -699,7 +925,7 @@ static func deck(beam: float, length: float, deep: float, rim: float, y: float, 
 	mat.vertex_color_is_srgb = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var made: MeshInstance3D = MeshInstance3D.new()
-	made.mesh = st.commit()
+	made.mesh = finish(st)
 	made.material_override = mat
 	return made
 
@@ -742,7 +968,7 @@ static func crag(size: float, foot: float, top: float, number: int, color: Color
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
 	var made: MeshInstance3D = MeshInstance3D.new()
-	made.mesh = st.commit()
+	made.mesh = finish(st)
 	made.material_override = mat
 	return made
 
@@ -765,7 +991,7 @@ static func frond(length: float, wide: float) -> ArrayMesh:
 			for index: int in [a, a + 3, a + 4, a, a + 4, a + 1]:
 				st.add_index(index)
 	st.generate_normals()
-	return st.commit()
+	return finish(st)
 
 
 ## A flat, two-sided fin through the given points.
@@ -779,7 +1005,7 @@ static func fin(parent: Node3D, points: Array, color: Color) -> MeshInstance3D:
 	st.generate_normals()
 	var mat: StandardMaterial3D = material(color)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return add_mat(parent, st.commit(), mat, Vector3.ZERO)
+	return add_mat(parent, finish(st), mat, Vector3.ZERO)
 
 
 ## A tapered body along Z (nose at -Z) with a pale belly and stripes.
@@ -807,7 +1033,7 @@ static func fish_body(radii: Array, length: float, width: float, color: Color, s
 			for index: int in [a0, d0, c0, a0, b0, d0]:
 				st.add_index(index)
 	st.generate_normals()
-	return st.commit()
+	return finish(st)
 
 
 static func make_fish(index: int) -> Node3D:

@@ -87,7 +87,7 @@ var _pod_way: Vector3 = Vector3.FORWARD
 var _wanted_pic: Sprite3D
 var _wanted_text: Label3D
 var _snow: GPUParticles3D
-var high_quality: bool = true
+var detail: int = 2  # 0 is quick, 1 is in between, 2 is everything
 var under: bool = false  # the camera is below the surface
 
 var _look: Dictionary = {}
@@ -176,7 +176,29 @@ func _ready() -> void:
 		add_child(reef)
 		sleeper = Sleeper.new()
 		add_child(sleeper)
+	_tidy_up()
 	_apply_look()
+
+
+## Thousands of planks and pebbles that never move become a few dozen models.
+func _tidy_up() -> void:
+	var book: Dictionary = _in_use()
+	for part: Node3D in [reef, sleeper]:
+		if part != null:
+			Kit.tidy(part, book)
+	Kit.tidy(self, book)
+
+
+## Everything that some script means to move, hide or repaint.
+func _in_use() -> Dictionary:
+	var book: Dictionary = {}
+	Kit.hold_all(book, self)
+	if get_parent() != null:
+		Kit.hold_all(book, get_parent())
+	for node: Node in find_children("*", "", true, false):
+		if node.get_script() != null:
+			Kit.hold_all(book, node)
+	return book
 
 
 # ------------------------------------------------------------------ rules the game asks about
@@ -534,12 +556,25 @@ func set_lamp(lit: bool) -> void:
 	glass.albedo_color = Color(1.0, 0.85, 0.5) if lit else Color(0.2, 0.24, 0.3)
 
 
-func set_quality(high: bool) -> void:
-	high_quality = high
-	_env.ssao_enabled = high
-	_env.volumetric_fog_enabled = high
-	_grass.multimesh.visible_instance_count = -1 if high else 2500
-	get_viewport().msaa_3d = Viewport.MSAA_4X if high else Viewport.MSAA_DISABLED
+func set_quality(level: int) -> void:
+	detail = level
+	_env.ssao_enabled = level > 0
+	_env.volumetric_fog_enabled = level > 1
+	_env.glow_enabled = level > 0
+	_grass.multimesh.visible_instance_count = [2500, 5500, -1][level]
+	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][level]
+	_sun.directional_shadow_mode = [DirectionalLight3D.SHADOW_ORTHOGONAL, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS][level]
+	_sun.directional_shadow_max_distance = [40.0, 55.0, 70.0][level]
+	# Coarser shadows need more room, or walls end up speckled with their own.
+	_sun.shadow_bias = [0.2, 0.15, 0.12][level]
+	_sun.shadow_normal_bias = [4.0, 3.2, 2.8][level]
+	_sun.light_angular_distance = [0.0, 0.0, 0.3][level]
+	_sun.shadow_blur = [0.8, 1.0, 1.5][level]
+	_fire.shadow_enabled = level > 0
+	RenderingServer.directional_shadow_atlas_set_size([2048, 3072, 4096][level], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][level])
+	if ocean != null:
+		ocean.thin_grass()
 
 
 func _apply_look() -> void:
@@ -575,7 +610,7 @@ func _apply_depth(cam_pos: Vector3) -> void:
 		under = wet
 		_water_mat.set_shader_parameter("under", 1.0 if wet else 0.0)
 		_env.fog_sky_affect = 1.0 if wet else 0.15
-		_env.volumetric_fog_enabled = high_quality and not wet
+		_env.volumetric_fog_enabled = detail > 1 and not wet
 		_rain.visible = not wet
 		_flies.visible = not wet
 	if not wet:
@@ -1087,8 +1122,9 @@ func _build_sky() -> void:
 	_sky_mat.shader = preload("res://shaders/sky.gdshader")
 	var sky: Sky = Sky.new()
 	sky.sky_material = _sky_mat
-	sky.radiance_size = Sky.RADIANCE_SIZE_256
-	sky.process_mode = Sky.PROCESS_MODE_REALTIME
+	# What the sky lights and reflects is worked out a little each frame. It changes far too slowly to tell.
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
 	_env.sky = sky
@@ -1344,6 +1380,7 @@ func _build_landmarks() -> void:
 	_fire.light_color = Color(1.0, 0.5, 0.2)
 	_fire.omni_range = 9.0
 	_fire.shadow_enabled = true
+	_fire.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
 	add_child(_fire)
 	_fire.position = cf + Vector3(0, 0.9, 0)
 
@@ -1428,6 +1465,7 @@ func tree_mesh(sort: String) -> ArrayMesh:
 			_:
 				_grow_pine(made, _leaf_mats[0], _leaf_mats[1])
 		_tree_kinds[sort] = Kit.bake(made)
+		_tree_kinds[sort].set_meta("shared", true)
 		made.free()
 	return _tree_kinds[sort]
 
@@ -1450,11 +1488,18 @@ func _grow_pine(made: Node3D, low: Material, high: Material) -> void:
 
 func _grow_round(made: Node3D, low: Material, high: Material) -> void:
 	Kit.add(made, Kit.lathe([Vector2(0.32, -0.5), Vector2(0.18, 0.5), Vector2(0.13, 2.7)], 12), Color(0.42, 0.3, 0.22), Vector3.ZERO)
-	Kit.add_mat(made, Kit.ball(1.2), low, Vector3(0, 3.05, 0))
+	Kit.add_mat(made, _bough(1.2), low, Vector3(0, 3.05, 0))
 	for k in 6:
 		var a: float = k * 2.4
-		Kit.add_mat(made, Kit.ball(0.72 + 0.1 * float(k % 3)), high if k % 2 == 0 else low, Vector3(cos(a) * 0.85, 2.65 + (k % 3) * 0.5, sin(a) * 0.85))
-	Kit.add_mat(made, Kit.ball(0.75), high, Vector3(0.1, 3.95, 0.05))
+		Kit.add_mat(made, _bough(0.72 + 0.1 * float(k % 3)), high if k % 2 == 0 else low, Vector3(cos(a) * 0.85, 2.65 + (k % 3) * 0.5, sin(a) * 0.85))
+	Kit.add_mat(made, _bough(0.75), high, Vector3(0.1, 3.95, 0.05))
+
+
+func _bough(r: float) -> SphereMesh:
+	var mesh: SphereMesh = Kit.ball(r)
+	mesh.radial_segments = 20
+	mesh.rings = 10
+	return mesh
 
 
 func _grow_palm(made: Node3D) -> void:
@@ -1502,6 +1547,7 @@ func _grow_dead(made: Node3D) -> void:
 func rock_mesh() -> ArrayMesh:
 	if _rock == null:
 		_rock = Kit.crag(1.0, -0.5, 0.75, 4, Color.WHITE).mesh
+		_rock.set_meta("shared", true)
 	return _rock
 
 
@@ -1554,14 +1600,25 @@ func _build_clouds() -> void:
 	_cloud_mat = ShaderMaterial.new()
 	_cloud_mat.shader = preload("res://shaders/cloud.gdshader")
 	var mesh: SphereMesh = Kit.ball(1.0)
+	mesh.radial_segments = 22
+	mesh.rings = 11
+	mesh.material = _cloud_mat
+	var puffs: MultiMesh = MultiMesh.new()
+	puffs.transform_format = MultiMesh.TRANSFORM_3D
+	puffs.mesh = mesh
+	puffs.instance_count = 75
+	var sky: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	sky.multimesh = puffs
+	Kit.no_shadow(sky)
+	_clouds.add_child(sky)
 	for i in 15:
 		var a: float = _rng.randf() * TAU
 		var r: float = sqrt(_rng.randf()) * 75.0 + 8.0
 		var mid: Vector3 = Vector3(sin(a) * r, _rng.randf_range(30.0, 36.0), cos(a) * r)
 		for k in 5:
-			var puff: MeshInstance3D = Kit.add_mat(_clouds, mesh, _cloud_mat, mid + Vector3(_rng.randf_range(-7, 7), _rng.randf_range(-0.8, 1.4), _rng.randf_range(-4, 4)))
-			Kit.no_shadow(puff)
-			puff.scale = Vector3(_rng.randf_range(3.5, 7), _rng.randf_range(1.5, 3), _rng.randf_range(3, 6))
+			var at: Vector3 = mid + Vector3(_rng.randf_range(-7, 7), _rng.randf_range(-0.8, 1.4), _rng.randf_range(-4, 4))
+			var size: Vector3 = Vector3(_rng.randf_range(3.5, 7), _rng.randf_range(1.5, 3), _rng.randf_range(3, 6))
+			puffs.set_instance_transform(i * 5 + k, Transform3D(Basis.IDENTITY.scaled(size), at))
 	# Hills all round, so the horizon has a shape.
 	for i in 0 if deep else 30:
 		var a2: float = i * TAU / 30.0 + _rng.randf() * 0.15
@@ -1858,6 +1915,7 @@ func set_loot(pieces: Dictionary) -> void:
 					bar.rotation.y = turn
 		var halo: MeshInstance3D = Kit.add(node, Kit.ring(0.75, 0.82), Color(1.0, 0.85, 0.4), Vector3(0, 0.08, 0), 1.6)
 		Kit.no_shadow(halo)
+		Kit.tidy(node, {}, true)
 		_loot[lid] = node
 
 
@@ -1960,6 +2018,7 @@ func set_boats(types: Array) -> void:
 	for type: int in types:
 		var boat: Node3D = make_boat(type, true)
 		add_child(boat)
+		Kit.tidy(boat, {}, true)
 		_boats.append(boat)
 		_boat_yaw.append(0.0)
 		_boat_tilt.append(0.0)
