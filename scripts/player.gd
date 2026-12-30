@@ -528,6 +528,12 @@ func _build_camera() -> void:
 # ------------------------------------------------------------------ frame
 
 func _physics_process(delta: float) -> void:
+	var t9: int = Time.get_ticks_usec()
+	_physics_process_x(delta)
+	if Time.get_ticks_usec() - t9 > 6000:
+		print('TICKS player.gd _physics_process ', Time.get_ticks_usec() - t9, ' at ', Engine.get_process_frames())
+
+func _physics_process_x(delta: float) -> void:
 	if main.frozen():
 		return
 	var bait: Dictionary = main.bait_held_by(id)

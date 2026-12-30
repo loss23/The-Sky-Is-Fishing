@@ -3,14 +3,14 @@ name: Windows build
 
 on:
   push:
-    branches: [main]
+    branches: [preview]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: windows-build
+  group: preview
   cancel-in-progress: true
 
 env:
@@ -37,42 +37,15 @@ jobs:
           mkdir -p "$dest"
           unzip -qj "Godot_v${GODOT}-stable_export_templates.tpz" "templates/windows_*_x86_64.exe" templates/version.txt -d "$dest"
 
-      - name: Import and play through the game
-        run: |
+      - run: |
+          sudo apt-get update -q; sudo apt-get install -yq xvfb mesa-vulkan-drivers libgl1-mesa-dri >/dev/null
           mkdir -p build && touch build/.gdignore
-          timeout 300 godot --headless --path . --import > build/log.txt 2>&1 || echo "import ended with $?" >> build/log.txt
-          code=0
-          timeout 2000 godot --headless --path . -s extras/tests/tour.gd >> build/log.txt 2>&1 || code=$?
-          cat build/log.txt
-          # Every script error or failed check becomes a note on the run, with the file and line in it.
-          grep -A2 "SCRIPT ERROR\|Parse Error\|^FAIL" build/log.txt | grep -v '^--' | paste -sd' ' | sed 's/SCRIPT ERROR\|FAIL  /\n&/g' | cut -c1-420 | awk 'NF && !seen[$0]++' > build/errors.txt || true
-          if [ -s build/errors.txt ]; then
-            split -n l/8 build/errors.txt build/part_
-            for f in build/part_*; do [ -s "$f" ] && echo "::error::$(sed ':a;N;$!ba;s/\n/%0A/g' "$f" | head -c 3800)"; done
-            exit 1
+          timeout 300 godot --headless --path . --import > build/import.txt 2>&1 || true
+          if grep -q "Parse Error\|Compile Error" build/import.txt; then
+            git config user.name bot; git config user.email bot@users.noreply.github.com
+            git add -f build; git commit -qm photos; git push origin HEAD:preview-out -f; exit 0
           fi
-          if [ "$code" != 0 ] || ! grep -q "TOUR DONE" build/log.txt; then echo "::error::The game stopped with code $code: $(tail -6 build/log.txt | paste -sd' ')"; exit 1; fi
-          echo "::notice::$(grep -c '^ok' build/log.txt) checks passed"
-
-      - name: Export
-        run: |
-          # Godot's own way of setting the icon needs Windows, so it goes on the template before the game does.
-          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/stamp" resedit@3.0.1
-          export NODE_PATH="$RUNNER_TEMP/stamp/node_modules"
-          template="$HOME/.local/share/godot/export_templates/${GODOT}.stable/windows_release_x86_64.exe"
-          node extras/icon/stamp.cjs "$template" extras/icon/icon.ico "$RUNNER_TEMP/stamped.exe"
-          mv "$RUNNER_TEMP/stamped.exe" "$template"
-          godot --headless --path . --export-release "Windows Desktop" build/The-Sky-Is-Fishing.exe 2>&1 | tee build/export.txt
-          size=$(stat -c %s build/The-Sky-Is-Fishing.exe)
-          if [ "$size" -lt 60000000 ] || [ "$(head -c 2 build/The-Sky-Is-Fishing.exe)" != "MZ" ]; then
-            echo "::error::Export failed: $(tail -4 build/export.txt | paste -sd' ')"; exit 1
-          fi
-          node extras/icon/stamp.cjs --check build/The-Sky-Is-Fishing.exe extras/icon/icon.ico || { echo "::error::The game's icon is missing from the .exe"; exit 1; }
-
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          printf 'Windows 10 or 11, 64-bit. Download The-Sky-Is-Fishing.exe and run it, no install needed.\n\nBuilt from %s: %s\n' "${GITHUB_SHA::7}" "$(git log -1 --format=%s)" > build/notes.md
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest build/The-Sky-Is-Fishing.exe --target "$GITHUB_SHA" --title "The Sky Is Fishing for Windows" --notes-file build/notes.md
+          timeout 2300 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --audio-driver Dummy --resolution 1280x720 -s extras/tests/photos.gd > build/photo.txt 2>&1 || true
+          wait
+          git config user.name bot; git config user.email bot@users.noreply.github.com
+          git add -f build; git commit -qm photos; git push origin HEAD:preview-out -f

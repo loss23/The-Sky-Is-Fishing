@@ -15,7 +15,13 @@ The program's icon is `extras/icon/icon.ico`. Replace that file to change it.
 Same house: use the address on the host's screen and allow Godot through the firewall.
 Over the internet: forward **UDP 7777** to the host, or put everyone on a VPN such as Tailscale.
 Testing alone: Debug > Customize Run Instances, 2 instances, join 127.0.0.1.
-Sound, music, voices, mouse speed, fullscreen, screen shake and graphics quality are under Settings. On a slow computer, switch Graphics to low.
+Sound, music, voices, mouse speed, fullscreen, screen shake and graphics quality are under Settings. 
+
+**If it runs slowly:** try these under Settings, in this order.
+
+1. **Graphics:** medium keeps the look and drops the light fog. Low is the fastest.
+2. **Sharpness:** below 100% the 3D picture is drawn smaller and scaled up, which helps weak graphics chips the most. Text stays sharp.
+3. **Frame rate: shown** puts the number in the corner, so you can see what helped.
 
 ## The run
 | Day | Weather | What changes |

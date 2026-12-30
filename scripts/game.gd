@@ -79,7 +79,7 @@ var boats: Array[Dictionary] = []  # seats, pos, yaw, speed, view, view_yaw
 var loot: Dictionary = {}  # id -> [0 crate / 1 berries, position]
 var map_choice: int = 0
 var difficulty: int = 1  # chosen on the menu; the host's choice counts
-var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "voice": 1.0, "mouse": 1.0, "shake": true, "full": false, "high": true, "scenes": true, "intro": true, "first": false, "look": []}
+var prefs: Dictionary = {"sound": 1.0, "music": 1.0, "voice": 1.0, "mouse": 1.0, "shake": true, "full": false, "detail": 2, "sharp": 1.0, "fps": false, "scenes": true, "intro": true, "first": false, "look": []}
 var journal: Dictionary = {}  # fish name -> [times caught, heaviest kg]
 
 var _my_name: String = "Angler"
@@ -246,16 +246,14 @@ func _after_intro() -> void:
 
 
 func build_world(index: int, sea: int = 0) -> void:
-	var high: bool = true
 	if world != null:
-		high = world.high_quality
 		remove_child(world)
 		world.queue_free()
 	world = World.new()
 	world.map_index = index
 	world.sea = sea
 	add_child(world)
-	world.set_quality(high)
+	world.set_quality(clampi(int(prefs.detail), 0, 2))
 	if weather != null:
 		weather.again()
 	_show_boats()
@@ -1423,6 +1421,12 @@ func _finish_cut() -> void:
 # ------------------------------------------------------------------ every frame
 
 func _process(delta: float) -> void:
+	var t9: int = Time.get_ticks_usec()
+	_process_x(delta)
+	if Time.get_ticks_usec() - t9 > 6000:
+		print('TICKS game.gd _process ', Time.get_ticks_usec() - t9, ' at ', Engine.get_process_frames())
+
+func _process_x(delta: float) -> void:
 	var focus: Vector3 = Vector3.ZERO
 	for bid: int in views:
 		var v: Dictionary = views[bid]
@@ -1530,6 +1534,12 @@ func _steer_heron() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t9: int = Time.get_ticks_usec()
+	_physics_process_x(delta)
+	if Time.get_ticks_usec() - t9 > 6000:
+		print('TICKS game.gd _physics_process ', Time.get_ticks_usec() - t9, ' at ', Engine.get_process_frames())
+
+func _physics_process_x(delta: float) -> void:
 	if frozen():
 		return
 	if cut != "":
@@ -4618,6 +4628,9 @@ func _load_prefs() -> void:
 		var value: Variant = file.get_value("prefs", key, prefs[key])
 		if typeof(value) == typeof(prefs[key]):
 			prefs[key] = value
+	# Older settings only knew high and low.
+	if not file.has_section_key("prefs", "detail") and not bool(file.get_value("prefs", "high", true)):
+		prefs.detail = 0
 
 
 func set_pref(key: String, value: Variant) -> void:
@@ -4633,8 +4646,11 @@ func apply_prefs() -> void:
 	sfx.set_volume("Sounds", prefs.sound)
 	sfx.set_volume("Music", prefs.music)
 	sfx.set_volume("Voice", prefs.voice)
-	if world.high_quality != bool(prefs.high):
-		world.set_quality(prefs.high)
+	if world.detail != int(prefs.detail):
+		world.set_quality(clampi(int(prefs.detail), 0, 2))
+	# Below full sharpness the 3D part is drawn smaller and scaled up. Words and buttons stay crisp.
+	get_viewport().scaling_3d_scale = clampf(prefs.sharp, 0.5, 1.0)
+	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if prefs.sharp < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
 	var full_now: bool = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 	if full_now != bool(prefs.full):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if prefs.full else DisplayServer.WINDOW_MODE_WINDOWED)

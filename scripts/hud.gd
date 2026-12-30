@@ -56,6 +56,7 @@ var _shown_bank: float = 0.0
 var _box: StyleBoxFlat
 var _help: Control
 var _settings: Control
+var _rate: Label  # frames a second, for anybody who asks
 var _cabinet: Control
 var _cabinet_grid: GridContainer
 var _won_trophies: Array = []  # [key, seconds left]
@@ -89,6 +90,7 @@ func _ready() -> void:
 	_build_pause()
 	_build_help()
 	_build_settings()
+	_build_rate()
 	_build_cabinet()
 	_backpack = Backpack.new()
 	_backpack.hud = self
@@ -109,6 +111,9 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_rate.visible = main.prefs.fps
+	if _rate.visible:
+		_rate.text = "%d FPS" % Engine.get_frames_per_second()
 	_bars = move_toward(_bars, 1.0 if main.cut != "" else 0.0, delta * 2.2)
 	if main.cut != "":
 		# Messages wait until the scene is over.
@@ -350,6 +355,14 @@ func _edit(parent: Node, text: String, hint: String, limit: int) -> LineEdit:
 	return e
 
 
+func _build_rate() -> void:
+	_rate = _label(self, "", 16, SOFT)
+	_rate.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 8)
+	_rate.position.y -= 18
+	_rate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rate.z_index = 50
+
+
 func _row(parent: Node) -> HBoxContainer:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -448,16 +461,25 @@ func _build_settings() -> void:
 	_slider(col, "Music", "music", 0.0, 1.5)
 	_slider(col, "Voices", "voice", 0.0, 1.5)
 	_slider(col, "Mouse speed", "mouse", 0.3, 2.5)
-	_button(col, "Open your radio folder (MP3 or OGG)", Color(0.55, 0.66, 0.78), func() -> void: main.radio.open_folder()).custom_minimum_size.y = 40
-	_switch(col, "high", "Graphics: high", "Graphics: low (faster)")
-	_switch(col, "full", "Fullscreen: on", "Fullscreen: off")
+	_slider(col, "Sharpness", "sharp", 0.5, 1.0)
+	var folder: HBoxContainer = _row(col)
+	_button(folder, "Open your radio folder", Color(0.55, 0.66, 0.78), func() -> void: main.radio.open_folder())
+	_switch(folder, "fps", "Frame rate: shown", "Frame rate: hidden")
+	var look: HBoxContainer = _row(col)
+	var names: Array[String] = ["Graphics: low (fastest)", "Graphics: medium", "Graphics: high"]
+	var level: Button = _button(look, names[int(main.prefs.detail)], Color(0.55, 0.66, 0.78), func() -> void: pass)
+	level.pressed.connect(func() -> void:
+		main.set_pref("detail", (int(main.prefs.detail) + 2) % 3)
+		level.text = names[int(main.prefs.detail)]
+	)
+	_switch(look, "full", "Fullscreen: on", "Fullscreen: off")
 	var pair: HBoxContainer = _row(col)
 	_switch(pair, "first", "View: first person", "View: third person")
 	_switch(pair, "shake", "Screen shake: on", "Screen shake: off")
 	var other: HBoxContainer = _row(col)
 	_switch(other, "scenes", "Cutscenes: on", "Cutscenes: off")
 	_switch(other, "intro", "Octagon intro: on", "Octagon intro: off")
-	for part: Control in pair.get_children() + other.get_children():
+	for part: Control in folder.get_children() + look.get_children() + pair.get_children() + other.get_children():
 		part.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(col, "Done", GOLD, func() -> void: _settings.visible = false)
 	_settings.visible = false

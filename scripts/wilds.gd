@@ -1038,6 +1038,12 @@ func _whale_shot(pid: int, pay: int, white: bool) -> void:
 # ------------------------------------------------------------------ drawing it all
 
 func _process(delta: float) -> void:
+	var t9: int = Time.get_ticks_usec()
+	_process_x(delta)
+	if Time.get_ticks_usec() - t9 > 6000:
+		print('TICKS wilds.gd _process ', Time.get_ticks_usec() - t9, ' at ', Engine.get_process_frames())
+
+func _process_x(delta: float) -> void:
 	if main.phase == "menu" or main.phase == "lobby":
 		if not raider.is_empty() or not whale.is_empty() or not hulls.is_empty() or _cross != null or _net_node != null or _bottle_node != null:
 			clear()
