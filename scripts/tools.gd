@@ -12,9 +12,10 @@ const NET: int = 5
 const FINDER: int = 6
 const FLARE: int = 7
 const GRAPPLE: int = 8
+const RADIO: int = 9
 
 ## Seconds before each can be used again, in the same order. 0 means any time.
-const REST: Array[float] = [0.0, 0.0, 9.0, 0.0, 12.0, 45.0, 0.0, 40.0, 5.0]
+const REST: Array[float] = [0.0, 0.0, 9.0, 0.0, 12.0, 45.0, 0.0, 40.0, 5.0, 0.0]
 const NET_REACH: float = 14.0
 const ROPE_REACH: float = 26.0
 const WORM_CASTS: int = 3
@@ -84,6 +85,10 @@ func _physics_process(delta: float) -> void:
 				lit = not lit
 				main.sfx.play("tick", 0.7)
 			want = lit and able
+		RADIO:
+			if on and Input.is_action_just_pressed("tool"):
+				main.radio.turn()
+				me.show_tool(2.5)
 		GRAPPLE:
 			if on and main.playing() and me.act == "idle" and not me.seated:
 				aim = _anchor(me)

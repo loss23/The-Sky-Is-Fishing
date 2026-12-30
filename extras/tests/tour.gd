@@ -162,7 +162,7 @@ func _shops() -> void:
 			for i in shop._slots.size():
 				var b: Button = shop._slots[i].button
 				var box: Rect2 = Rect2(b.position, b.size)
-				_check(Rect2(-20, -20, 716, 492).encloses(box) and box.size.x > 40.0, "%s: item %d can be clicked" % [row[0], i])
+				_check(Rect2(-20, -20, 716, 496).encloses(box) and box.size.x > 40.0, "%s: item %d can be clicked" % [row[0], i])
 			for i in row[4].size():
 				var entry: Dictionary = shop._list[i]
 				var before: int = int(main.crew.wallet)
@@ -184,6 +184,54 @@ func _shops() -> void:
 		await _live(0.3)
 		await _tap("tool", 0.5)
 	await _live(1.0)
+	await _radio()
+
+
+## Round the dial, and that every station has something on.
+func _radio() -> void:
+	var radio: Node = main.radio
+	main._srv[1].tool = 9
+	main._dirty = true
+	radio.clear()
+	main.sfx.set_mood("calm")
+	await _live(0.4)
+	var count: int = radio.STATIONS.size()
+	for station in range(1, count + 1):
+		radio.turn()
+		await _live(0.4)
+		_check(int(radio.dials.get(1, 0)) == station, "RADIO: the dial finds %s" % radio.title(station))
+		if station == radio.YOURS:
+			break
+		var show: Array = radio._show_of(station)
+		_check(show.size() - 1 == radio.STATIONS[station - 1][2].size(), "RADIO: %s has all %d parts of its show" % [radio.title(station), show.size() - 1])
+		_check(float(show[show.size() - 1]) > 60.0, "RADIO: which lasts %d seconds" % int(show[show.size() - 1]))
+		# Wherever the clock has got to, skip to the middle of something.
+		radio._ahead = float(show[0][1]) + 1.0 - station * 71.0 - Time.get_ticks_msec() * 0.001
+		await _live(0.4)
+		var box: Dictionary = radio._sets.get(1, {})
+		_check(not box.is_empty() and box.player.playing and box.stream == show[0][0], "RADIO: and it plays (%s)" % [radio.playing()])
+	_check(main.has_trophy("tuned"), "RADIO: every station heard")
+	_check(radio._hush > 0.9 and main.sfx._music.volume_db < -40.0, "RADIO: the game's own music makes way")
+	DirAccess.make_dir_recursive_absolute(radio.MINE)
+	DirAccess.copy_absolute(ProjectSettings.globalize_path("res://extras/tests/beep.mp3"), ProjectSettings.globalize_path(radio.MINE + "/a beep.mp3"))
+	DirAccess.copy_absolute(ProjectSettings.globalize_path("res://radio/lofi_1.ogg"), ProjectSettings.globalize_path(radio.MINE + "/b song.ogg"))
+	radio.look_for_songs()
+	await _live(0.4)
+	_check(radio.playing()[1] == "a beep" and radio._sets[1].player.playing, "RADIO: plays an MP3 of yours (%s)" % [radio.playing()])
+	await _live(3.0)
+	_check(radio.playing()[1] == "b song" and radio._sets[1].player.playing, "RADIO: then an OGG (%s)" % [radio.playing()])
+	for file: String in ["/a beep.mp3", "/b song.ogg"]:
+		DirAccess.remove_absolute(radio.MINE + file)
+	radio.turn()
+	await _live(1.2)
+	_check(radio.playing().is_empty() and radio._sets.is_empty() and main.sfx._music.volume_db > -14.0, "RADIO: and off")
+	# It has to keep going in your pocket.
+	radio.turn()
+	main._srv[1].tool = 0
+	main._dirty = true
+	await _live(0.5)
+	_check(not radio.playing().is_empty(), "RADIO: plays on when it's put away")
+	radio.clear()
 
 
 ## Three weeks, one day at a time, ending in free play.

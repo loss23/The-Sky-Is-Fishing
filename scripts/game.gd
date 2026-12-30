@@ -12,6 +12,7 @@ const Pack := preload("res://scripts/pack.gd")
 const Cooler := preload("res://scripts/cooler.gd")
 const Looks := preload("res://scripts/looks.gd")
 const Tools := preload("res://scripts/tools.gd")
+const Radio := preload("res://scripts/radio.gd")
 const Dream := preload("res://scripts/dream.gd")
 const Ship := preload("res://scripts/ship.gd")
 const Weather := preload("res://scripts/weather.gd")
@@ -134,6 +135,7 @@ var voice: Node  # spoken lines
 var voyage: Node  # diving and quests on the deep sea map
 var wilds: Node3D  # pirates, whales, cargo and whatever else is out there
 var wear: Node  # how battered the boats are
+var radio: Node  # whose radio is on, and what's playing
 var burnt_at: int = -99999  # when the lava last got this player
 var sky_home: bool = false  # beaten, but back above the clouds
 var deep_show: bool = false  # a scene wants the Undertow above water
@@ -213,6 +215,10 @@ func _ready() -> void:
 	wear.name = "Wear"
 	wear.main = self
 	add_child(wear)
+	radio = Radio.new()
+	radio.name = "Radio"
+	radio.main = self
+	add_child(radio)
 	_load_prefs()
 	hud.main = self
 	add_child(hud)
@@ -3758,6 +3764,7 @@ func _register(player_name: String, look: Array) -> void:
 	wilds.srv_welcome(pid)
 	_set_rests.rpc_id(pid, rests)
 	tools.srv_welcome(pid)
+	radio.srv_welcome(pid)
 	cooler.srv_welcome(pid)
 	_launch.rpc_id(pid, _fleet_now())
 	_toast.rpc("%s joined the crew" % clean, 0)

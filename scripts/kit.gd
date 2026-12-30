@@ -237,7 +237,7 @@ const STORES: Array = [
 	["ROD SHOP", "up_rod", 5.12, Color(0.85, 0.36, 0.32), [["rod", 1], ["rod", 2], ["rod", 3], ["rod", 4], ["up", "line"], ["up", "reel"]]],
 	["BOATYARD", "store_boat", 5.88, Color(0.42, 0.45, 0.8), [["boat", 1], ["boat", 2], ["boat", 3], ["boat", 4], ["boat", 5], ["up", "motor"]]],
 	["HATS & PETS", "hat_1", 3.6, Color(0.68, 0.42, 0.72), [["hat", 1], ["hat", 2], ["hat", 3], ["hat", 4], ["hat", 5], ["pet", 1], ["pet", 2], ["pet", 3]]],
-	["TOOL SHED", "tool_2", 4.35, Color(0.86, 0.52, 0.26), [["tool", 1], ["tool", 2], ["tool", 3], ["tool", 4], ["tool", 5], ["tool", 6], ["tool", 7], ["tool", 8]]],
+	["TOOL SHED", "tool_2", 4.35, Color(0.86, 0.52, 0.26), [["tool", 1], ["tool", 2], ["tool", 3], ["tool", 4], ["tool", 5], ["tool", 6], ["tool", 7], ["tool", 8], ["tool", 9]]],
 ]
 ## Only in the deep sea, out on its own pier past the campfire. The last number is how far out.
 const DIVE_SHOP: Array = ["DIVE SHOP", "up_tank", 3.93, Color(0.2, 0.5, 0.72), [["up", "tank"], ["up", "suit"], ["up", "fins"], ["up", "spear"]], 17.5]
@@ -256,6 +256,7 @@ const TOOLS: Array = [
 	["Fish Finder", "Shows what's likely to bite where you look", 60, "Hold Q to scan"],
 	["Flare Gun", "Scares off sharks, gulls and herons", 75, "Q fires"],
 	["Grappling Hook", "Pulls you to land, docks and boats", 120, "Q fires"],
+	["Pocket Radio", "Six stations, or your own music. Friends nearby hear it too", 65, "Q turns the dial"],
 ]
 ## name, about, price, main colour. The first is the hat that comes with the raincoat.
 const HATS: Array = [
@@ -304,6 +305,7 @@ const TROPHIES: Dictionary = {
 	"raider": ["Broadside", "Sink a pirate ship", false],
 	"post": ["Rain or Shine", "Deliver five loads of cargo in one run", false],
 	"treasure": ["X Marks the Spot", "Dig up treasure from a map in a bottle", false],
+	"tuned": ["Stay Tuned", "Listen to every radio station", false],
 	"fitted": ["Shipshape", "Fit every upgrade a shipwright sells", false],
 	"white": ["Call Me", "Photograph the white whale", true],
 	"horizon": ["Past the Horizon", "Get 3,000 metres from home", false],
@@ -1150,6 +1152,25 @@ static func make_tool(id: int) -> Node3D:
 			glow.omni_range = 17.0
 			t.add_child(glow)
 			glow.position.y = -0.33
+		9:
+			# A little red set with a leather strap, one big speaker and a dial that glows.
+			for x: float in [-0.13, 0.13]:
+				add(t, box(Vector3(0.022, 0.13, 0.03)), wood.darkened(0.25), Vector3(x, -0.05, 0))
+			add(t, box(Vector3(0.28, 0.025, 0.035)), wood.darkened(0.25), Vector3(0, 0.02, 0))
+			add(t, box(Vector3(0.36, 0.25, 0.12)), Color(0.82, 0.24, 0.2), Vector3(0, -0.23, 0))
+			add(t, box(Vector3(0.38, 0.03, 0.135)), Color(0.96, 0.92, 0.82), Vector3(0, -0.345, 0))
+			for z: float in [-1.0, 1.0]:
+				add(t, tube(0.092, 0.092, 0.02), Color(0.96, 0.92, 0.82), Vector3(-0.075, -0.225, 0.06 * z)).rotation.x = PI * 0.5
+				add(t, tube(0.076, 0.076, 0.02), Color(0.16, 0.15, 0.18), Vector3(-0.075, -0.225, 0.066 * z)).rotation.x = PI * 0.5
+				for i in 3:
+					add(t, box(Vector3(0.12, 0.008, 0.01)), brass, Vector3(-0.075, -0.255 + i * 0.03, 0.078 * z))
+				add(t, box(Vector3(0.12, 0.05, 0.01)), Color(1.0, 0.85, 0.5), Vector3(0.095, -0.165, 0.061 * z), 2.0)
+				add(t, box(Vector3(0.008, 0.05, 0.012)), Color(0.85, 0.15, 0.12), Vector3(0.075, -0.165, 0.063 * z))
+				for x: float in [0.065, 0.125]:
+					add(t, tube(0.024, 0.024, 0.025), brass, Vector3(x, -0.265, 0.068 * z)).rotation.x = PI * 0.5
+			var mast: MeshInstance3D = add(t, tube(0.005, 0.008, 0.42), steel, Vector3(0.21, 0.07, 0))
+			mast.rotation.z = -0.3
+			add(t, ball(0.014), steel, Vector3(0.272, 0.27, 0))
 		4:
 			add(t, tube(0.022, 0.022, 1.25), wood, Vector3(0, -0.45, 0))
 			add(t, ball(0.05), brass, Vector3(0, 0.18, 0))

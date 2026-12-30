@@ -42,6 +42,7 @@ func _ready() -> void:
 	_sounds["chomp"] = _tone([[240.0, 60.0, 0.12], [140.0, 40.0, 0.3]], 0.8, 0.5)
 	_sounds["horn"] = _tone([[392.0, 392.0, 0.2], [523.0, 523.0, 0.45]], 0.45, 0.0)
 	_sounds["win"] = _tone([[523.0, 523.0, 0.14], [659.0, 659.0, 0.14], [784.0, 784.0, 0.14], [1047.0, 1047.0, 0.7]], 0.5, 0.0)
+	_sounds["tune"] = _tone([[500.0, 1700.0, 0.1], [1500.0, 700.0, 0.09], [800.0, 1100.0, 0.1]], 0.35, 0.72)
 	_sounds["splash"] = _tone([[300.0, 100.0, 0.35]], 0.35, 0.9)
 	for i in 14:
 		var p: AudioStreamPlayer = AudioStreamPlayer.new()
@@ -135,6 +136,11 @@ func set_mood(mood: String) -> void:
 	if _songs.has(mood):
 		_music.stream = _songs[mood]
 		_music.play()
+
+
+## Makes room for a radio: 0 is the game's own music as usual, 1 is none of it.
+func set_hush(amount: float) -> void:
+	_music.volume_db = -13.0 + linear_to_db(maxf(1.0 - amount, 0.0001))
 
 
 ## The gramophone takes over from whatever was playing.

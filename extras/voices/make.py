@@ -28,6 +28,17 @@ CAST = {
     "Keeper 6": ("am_puck", 1.1, 1.06, "en-us"),  # raccoon
     "Keeper 7": ("bf_alice", 0.98, 0.94, "en-gb"),  # the Dive Shop
     "Keeper 8": ("am_onyx", 0.96, 0.92, "en-us"),  # the shipwright beaver
+    # On the radio
+    "DJ Drift": ("af_nicole", 0.95, 1.0, "en-us"),
+    "Rusty Vance": ("am_fenrir", 1.16, 0.95, "en-us"),
+    "Auntie Reel": ("bf_isabella", 1.02, 0.97, "en-gb"),
+    "Vesper": ("af_kore", 0.9, 0.95, "en-us"),
+    "Professor Ink": ("bm_daniel", 0.92, 0.88, "en-gb"),
+    "Gil": ("am_puck", 1.12, 0.97, "en-us"),
+    "Marjorie": ("bf_lily", 1.0, 1.0, "en-gb"),
+    "Dennis": ("am_echo", 1.02, 1.05, "en-us"),
+    "Pat": ("af_sarah", 1.04, 0.98, "en-us"),
+    "Advert": ("am_michael", 1.22, 1.03, "en-us"),
 }
 
 
@@ -63,6 +74,8 @@ def lines():
     shop = read("shop")
     for i, pair in enumerate(table(shop, "HELLOS")):
         out += [("Keeper %d" % i, said) for said in pair + table(shop, "THANKS")]
+    for station in table(read("radio"), "STATIONS"):
+        out += [(part[0], part[1]) for part in station[2] if part[0] != "song"]
     return list(dict.fromkeys(out))
 
 

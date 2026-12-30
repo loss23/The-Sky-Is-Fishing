@@ -122,7 +122,7 @@ Press **Space**, click, or press any controller button to skip. In co-op a scene
 **Controller:** left stick moves, right stick looks, right trigger casts and reels, left trigger runs, A jumps, X uses, Y throws a line, B cancels, LB cooks, RB drops a pot, clicking the right stick uses your tool, Start pauses, Back opens the journal. D-pad: up is Enter, left points something out, right waves, down dances.
 
 ## Trophies, hats and pets
-- 32 trophies, four of them secret. They belong to your computer and stay between runs.
+- 33 trophies, four of them secret. They belong to your computer and stay between runs.
 - The Hats & Pets store by the campfire sells five hats and three pets. Everyone can wear any hat the crew owns.
 - **Duckling:** longer to hook a bite. **Hermit Crab:** finds coins. **Otter:** sometimes brings a second fish.
 
@@ -201,6 +201,23 @@ Every island village has a shipwright. The round map marks them as "Uncharted vi
 | Feather Beds | 2 | Bunks and benches heal faster |
 
 The last level of anything with more than one is only fitted at yards over 1,000 m from home. Prices go up with each level.
+
+### The radio
+The Tool Shed sells a Pocket Radio for 65 coins, on every map. Carry it and press **Q** to turn the dial. It keeps playing after you swap to another tool. Friends within about 30 m hear it too, and everyone hears the same moment of the same song.
+
+| Station | What's on |
+|---|---|
+| Lagoon 88.1 | Slow, warm beats |
+| Rustbucket Rock 94.5 | Surf rock |
+| The Salty Accordion 97.3 | Reels and waltzes |
+| Neon Tide 101.9 | Synths |
+| Deep Blue Jazz 104.2 | A trio, two of whom are the same octopus |
+| Squawk Talk 107.7 | All talk |
+| Your music | MP3 and OGG files of your own |
+
+For your own music, open Settings, press "Open your radio folder" and put files in it. Only you hear that station.
+
+The songs were written for this game and are made by `extras/music/make.py`, so nobody else owns them.
 
 ### Boat damage
 This works on every map. Boats lose health when you run into something, and the faster you hit it the worse it is. Sharks, tentacles, lightning, cannonballs and a fusefish going off aboard hurt them too. A bar above your own health shows what's left.
@@ -346,6 +363,7 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - Ship: rooms, walls, seats and bunks are lists at the top of `scripts/ship.gd`
 - Weather: what follows what is in `scripts/weather.gd`. How it looks and how high the waves go is `WEATHERS` in `scripts/world.gd`
 - Ship upgrades: `UPGRADES` and `SHIPYARD` in `scripts/kit.gd`. What they look like is `fittings` in `scripts/ship.gd`
+- Radio stations, DJs and shows: `STATIONS` in `scripts/radio.gd`. New talking needs `extras/voices/make.py` to be run again
 - Boat damage and repairs: `scripts/wear.gd`
 - Pirates, leaks, the net, cargo, bottles and whales: `scripts/wilds.gd`. The numbers are at the top
 - Voices: `CAST` in `extras/voices/make.py` picks each character's voice. After changing a spoken line, run that script again to record it. Playback is `scripts/voice.gd`

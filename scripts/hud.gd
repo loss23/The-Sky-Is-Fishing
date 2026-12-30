@@ -448,12 +448,17 @@ func _build_settings() -> void:
 	_slider(col, "Music", "music", 0.0, 1.5)
 	_slider(col, "Voices", "voice", 0.0, 1.5)
 	_slider(col, "Mouse speed", "mouse", 0.3, 2.5)
+	_button(col, "Open your radio folder (MP3 or OGG)", Color(0.55, 0.66, 0.78), func() -> void: main.radio.open_folder()).custom_minimum_size.y = 40
 	_switch(col, "high", "Graphics: high", "Graphics: low (faster)")
 	_switch(col, "full", "Fullscreen: on", "Fullscreen: off")
-	_switch(col, "first", "View: first person", "View: third person")
-	_switch(col, "shake", "Screen shake: on", "Screen shake: off")
-	_switch(col, "scenes", "Cutscenes: on", "Cutscenes: off")
-	_switch(col, "intro", "Octagon intro: on", "Octagon intro: off")
+	var pair: HBoxContainer = _row(col)
+	_switch(pair, "first", "View: first person", "View: third person")
+	_switch(pair, "shake", "Screen shake: on", "Screen shake: off")
+	var other: HBoxContainer = _row(col)
+	_switch(other, "scenes", "Cutscenes: on", "Cutscenes: off")
+	_switch(other, "intro", "Octagon intro: on", "Octagon intro: off")
+	for part: Control in pair.get_children() + other.get_children():
+		part.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(col, "Done", GOLD, func() -> void: _settings.visible = false)
 	_settings.visible = false
 
@@ -991,9 +996,30 @@ func _draw_bag(me: Node3D, view: Vector2) -> void:
 	_text(Vector2(190, view.y - 56), "%d of %d" % [int(row[4]), main.pack.room()], 17, CORAL if int(row[4]) >= main.pack.room() else SOFT)
 	_draw_supplies(view)
 	_draw_tool(me, view)
+	_draw_radio(view)
 	_text(Vector2(34, view.y - 29), "I  opens your backpack" if bag > 0 else "Go catch something", 15, SOFT)
 	if me.fuse > 0.0:
 		_text(Vector2(364, view.y - 40), "FUSE %d" % ceili(me.fuse), 34, CORAL if fmod(me.fuse, 0.5) > 0.25 else GOLD)
+
+
+## The station, and what's on it.
+func _draw_radio(view: Vector2) -> void:
+	var on_air: Array = main.radio.playing()
+	if on_air.is_empty() or main.phase == "dream" or main.phase == "vault" or float(_catch[3] if _catch.size() > 3 else 0.0) > 0.0:
+		return
+	var at: Vector2 = Vector2(16, view.y - 386)
+	var tint: Color = main.radio.TINTS[main.radio._mine()]
+	_plate(Rect2(at, Vector2(330, 48)))
+	# Bars that jump about like they're listening.
+	var time: float = Time.get_ticks_msec() * 0.001
+	for i in 4:
+		var high: float = 6.0 + 20.0 * absf(sin(time * (3.1 + i * 1.3) + i * 1.7))
+		_paint.draw_rect(Rect2(at + Vector2(14 + i * 8, 36 - high), Vector2(5, high)), tint)
+	_text(at + Vector2(56, 20), on_air[0], 16, tint)
+	var words: String = on_air[1]
+	while words.length() > 4 and _font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x > 262.0:
+		words = words.substr(0, words.length() - 4).strip_edges() + "..."
+	_text(at + Vector2(56, 38), words, 13, SOFT)
 
 
 ## What's in your free hand, and how long until it's ready again.
