@@ -110,12 +110,23 @@ func _play() -> void:
 	main.hud.close_journal()
 
 
+## No hooks, lightning, gulls or surprises for a while. Those are fair in the game, but not while testing something else.
+func _calm() -> void:
+	main._srv_clear_lake(true)
+	main._bait_t = 500.0
+	main._mark_t = 500.0
+	main._gull_t = 500.0
+	main._event_t = 500.0
+	main._shark_rest = 500.0
+
+
 func _shops() -> void:
 	var me: Node3D = main.my_player()
 	var shop: Node = main.hud._shop
 	main.crew.wallet = 900000
 	for which in main.world.stores.size():
 		var row: Array = Kit.store_row(which)
+		_calm()
 		me.teleport(main.world.stores[which])
 		await _live(0.4)
 		_check(main.near_store(me.global_position) == which, "%s: standing at the counter" % row[0])
@@ -231,6 +242,7 @@ func _scenes(deep: bool) -> void:
 
 ## Sails a long way out, twice, and checks that the endless part of the sea is really there and the same each time.
 func _sail_far() -> void:
+	_calm()
 	var sea: Node3D = main.world.ocean
 	var me: Node3D = main.my_player()
 	_check(int(main.crew.sea) > 0 and sea.seed_now == int(main.crew.sea), "this run has an ocean of its own")
