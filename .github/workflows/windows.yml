@@ -56,11 +56,18 @@ jobs:
 
       - name: Export
         run: |
+          # Godot's own way of setting the icon needs Windows, so it goes on the template before the game does.
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/stamp" resedit@3.0.1
+          export NODE_PATH="$RUNNER_TEMP/stamp/node_modules"
+          template="$HOME/.local/share/godot/export_templates/${GODOT}.stable/windows_release_x86_64.exe"
+          node extras/icon/stamp.cjs "$template" extras/icon/icon.ico "$RUNNER_TEMP/stamped.exe"
+          mv "$RUNNER_TEMP/stamped.exe" "$template"
           godot --headless --path . --export-release "Windows Desktop" build/The-Sky-Is-Fishing.exe 2>&1 | tee build/export.txt
           size=$(stat -c %s build/The-Sky-Is-Fishing.exe)
           if [ "$size" -lt 60000000 ] || [ "$(head -c 2 build/The-Sky-Is-Fishing.exe)" != "MZ" ]; then
             echo "::error::Export failed: $(tail -4 build/export.txt | paste -sd' ')"; exit 1
           fi
+          node extras/icon/stamp.cjs --check build/The-Sky-Is-Fishing.exe extras/icon/icon.ico || { echo "::error::The game's icon is missing from the .exe"; exit 1; }
 
       - name: Publish
         env:

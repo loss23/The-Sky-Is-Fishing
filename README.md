@@ -5,6 +5,8 @@ A 3D fishing run for one player or a co-op crew of 2 to 4. Needs Godot 4.3 or ne
 ## Play on Windows
 Download `The-Sky-Is-Fishing.exe` from the repo's **Releases** page and run it. A new one is built on every push, by `.github/workflows/windows.yml`. Windows may warn that it doesn't know the publisher: choose **More info**, then **Run anyway**.
 
+The program's icon is `extras/icon/icon.ico`. Replace that file to change it.
+
 ## Start
 1. In Godot's Project Manager choose **Import**, pick `project.godot`, then press **F5**.
 2. **Play solo**, or **Host co-op** and press **Enter** when everyone is in.
