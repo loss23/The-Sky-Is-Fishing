@@ -1,0 +1,105 @@
+Godot Engine v4.3.stable.official.77dcf97d8 - https://godotengine.org
+Vulkan 1.4.354 - Forward+ - Using Device #0: Unknown - llvmpipe (LLVM 22.1.2, 256 bits)
+
+TICKS ocean.gd tick 10254 at 19
+TICKS world.gd tick 10630 at 19
+TICKS game.gd _process 10746 at 19
+SLOW step Node3D(world.gd)::tree_mesh 9194
+TICKS ocean.gd tick 21649 at 20
+TICKS world.gd tick 21982 at 20
+TICKS game.gd _process 22095 at 20
+TICKS game.gd _physics_process 107800 at 29
+SITE 0 7510
+TICKS ocean.gd tick 7887 at 29
+TICKS world.gd tick 8596 at 29
+TICKS game.gd _process 8724 at 29
+SITE 3 5095
+TICKS ocean.gd tick 6866 at 31
+TICKS world.gd tick 7235 at 31
+TICKS game.gd _process 7378 at 31
+TICKS ocean.gd tick 17140 at 32
+TICKS world.gd tick 17527 at 32
+TICKS game.gd _process 17671 at 32
+SITE 5 389
+TICKS ocean.gd tick 8151 at 33
+TICKS world.gd tick 8677 at 33
+TICKS game.gd _process 8804 at 33
+SITE 2 9234
+TICKS ocean.gd tick 29899 at 35
+TICKS world.gd tick 30282 at 35
+TICKS game.gd _process 30416 at 35
+SLOW step <anonymous lambda>(lambda) 4340
+SLOW step Node3D(ocean.gd)::_build_yard 7736
+SLOW step Node3D(ocean.gd)::_build_racks 8204
+SLOW step <anonymous lambda>(lambda) 12107
+TICKS ocean.gd tick 33041 at 36
+TICKS world.gd tick 33382 at 36
+TICKS game.gd _process 33511 at 36
+TICKS ocean.gd tick 9325 at 38
+TICKS world.gd tick 9748 at 38
+TICKS game.gd _process 9884 at 38
+TICKS world.gd tick 6299 at 39
+TICKS game.gd _process 6454 at 39
+TICKS ocean.gd tick 22721 at 40
+TICKS world.gd tick 23080 at 40
+TICKS game.gd _process 23211 at 40
+SLOW step <anonymous lambda>(lambda) 6898
+TICKS ocean.gd tick 20166 at 41
+TICKS world.gd tick 20669 at 41
+TICKS game.gd _process 20796 at 41
+TICKS ocean.gd tick 14922 at 45
+TICKS world.gd tick 15488 at 45
+TICKS game.gd _process 15610 at 45
+TICKS ocean.gd tick 9602 at 48
+TICKS world.gd tick 9972 at 48
+TICKS game.gd _process 10119 at 48
+TICKS ocean.gd tick 14212 at 50
+TICKS world.gd tick 14555 at 50
+TICKS game.gd _process 14696 at 50
+SLOW step <anonymous lambda>(lambda) 8448
+TICKS ocean.gd tick 16001 at 52
+TICKS world.gd tick 16370 at 52
+TICKS game.gd _process 16497 at 52
+TICKS ocean.gd tick 8560 at 53
+TICKS world.gd tick 9054 at 53
+TICKS game.gd _process 9191 at 53
+TICKS ocean.gd tick 8301 at 54
+TICKS world.gd tick 8654 at 54
+TICKS game.gd _process 8794 at 54
+TICKS ocean.gd tick 6438 at 55
+TICKS world.gd tick 6778 at 55
+TICKS game.gd _process 6898 at 55
+built after 76
+saved u_1
+saved u_2
+saved u_3
+TICKS ocean.gd tick 11933 at 96
+TICKS world.gd tick 12327 at 96
+TICKS game.gd _process 12468 at 96
+saved u_4
+saved u_detail2
+saved u_detail1
+saved u_detail0
+PHOTOS DONE
+ERROR: Pages in use exist at exit in PagedAllocator: N33RendererSceneRenderImplementation22RenderForwardClustered32GeometryInstanceSurfaceDataCacheE
+   at: ~PagedAllocator (./core/templates/paged_allocator.h:170)
+ERROR: Pages in use exist at exit in PagedAllocator: N33RendererSceneRenderImplementation22RenderForwardClustered32GeometryInstanceForwardClusteredE
+   at: ~PagedAllocator (./core/templates/paged_allocator.h:170)
+ERROR: 1 shaders of type SceneForwardClusteredShaderRD were never freed
+   at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845)
+ERROR: 1 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+     at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+ERROR: 1 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+WARNING: Leaked instance dependency: Bug - did not call instance_notify_deleted when freeing.
+     at: ~Dependency (servers/rendering/storage/utilities.cpp:56)
+ERROR: 1 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+ERROR: 1 RID allocations of type 'N17RendererSceneCull8InstanceE' were leaked at exit.
+WARNING: 1 RID of type "UniformBuffer" was leaked.
+     at: _free_rids (servers/rendering/rendering_device.cpp:5601)
+WARNING: 1 RID of type "VertexArray" was leaked.
+     at: _free_rids (servers/rendering/rendering_device.cpp:5601)
+WARNING: 2 RIDs of type "VertexBuffer" were leaked.
+     at: _free_rids (servers/rendering/rendering_device.cpp:5603)
+WARNING: ObjectDB instances leaked at exit (run with --verbose for details).
+     at: cleanup (core/object/object.cpp:2284)
