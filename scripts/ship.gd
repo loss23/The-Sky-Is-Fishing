@@ -25,6 +25,8 @@ const SPOTS: Array = [
 	["sleep", Vector3(-1.21, HOLD + 0.62, -3.5), PI], ["sleep", Vector3(1.21, HOLD + 0.62, -3.5), PI],
 	["sleep", Vector3(-1.21, HOLD + 1.52, -3.5), PI], ["sleep", Vector3(1.21, HOLD + 1.52, -3.5), PI],
 	["music", Vector3(0.75, HOLD, 6.75), -PI * 0.5], ["radio", Vector3(1.0, DECK, 5.95), 0.0],
+	["gun", Vector3(-1.52, DECK, -2.75), PI * 0.5], ["gun", Vector3(1.52, DECK, -2.75), -PI * 0.5],
+	["net", Vector3(-1.45, DECK, 8.75), PI],
 ]
 const HEARTH: Vector3 = Vector3(0, DECK, -4.45)  # an iron basket of fire on the foredeck
 
@@ -44,6 +46,8 @@ const SOLID: Array = [
 	[-1.12, -1.0, -0.72, 2.6, DECK, DECK + 0.85], [1.0, 1.12, -0.72, 2.6, DECK, DECK + 0.85], [-1.12, 1.12, -0.72, -0.6, DECK, DECK + 0.85],
 	# Mast, winch and deck cargo.
 	[-0.18, 0.18, -2.0, -1.64, HOLD, DECK + 7.0], [-0.5, 0.5, -7.3, -6.7, DECK, DECK + 0.8], [-0.5, 0.5, 8.75, 9.6, DECK, DECK + 0.9],
+	# A cannon on each side, and the drum the trawl net winds onto.
+	[-2.7, -1.92, -3.05, -2.45, DECK, DECK + 0.9], [1.92, 2.7, -3.05, -2.45, DECK, DECK + 0.9], [-1.95, -0.95, 9.2, 9.7, DECK, DECK + 0.8],
 	# The hearth, its benches, and the one at the back of the wheelhouse.
 	[-0.3, 0.3, -4.75, -4.15, DECK, DECK + 0.8], [-1.72, -1.24, -5.3, -3.7, DECK, DECK + 0.45], [1.24, 1.72, -5.3, -3.7, DECK, DECK + 0.45],
 	[-0.75, 0.75, 7.5, 7.98, DECK, DECK + 0.45], [0.35, 0.78, 4.2, 6.1, HOLD, HOLD + 0.45],
@@ -98,9 +102,8 @@ static func gap(p: Vector3) -> float:
 
 ## Where you end up standing after climbing aboard from somewhere.
 static func entry(from: Vector3) -> Vector3:
-	var z: float = clampf(from.z, -4.5, 8.3)
-	if from.x > 0.0 and z < -2.5:
-		z = -2.4
+	# Clear of the benches and the cannons.
+	var z: float = clampf(from.z, -1.7, 8.3)
 	return Vector3((half_at(z, DECK) - 0.62) * (1.0 if from.x >= 0.0 else -1.0), DECK, z)
 
 
@@ -115,6 +118,8 @@ static func rise_spot(which: int) -> Vector3:
 	var at: Vector3 = spot[1]
 	if spot[0] == "sleep":
 		return Vector3(0.3 * signf(at.x), HOLD, -4.2)
+	if spot[0] == "gun":
+		return Vector3(at.x * 0.6, DECK, at.z)
 	var ahead: Vector3 = Vector3(-sin(float(spot[2])), 0, -cos(float(spot[2])))
 	if at.y < DECK - 1.0:
 		return Vector3(-0.1, HOLD, at.z)
@@ -429,6 +434,29 @@ static func _add_deck(made: Node3D, plank: Color, dark: Color, iron: Color, red:
 		Kit.add(made, Kit.box(Vector3(0.4, 0.07, 1.4)), [red, Color(0.25, 0.5, 0.56)][int(side > 0.0)], Vector3(1.48 * side, DECK + 0.51, -4.5))
 		for z: float in [-5.1, -3.9]:
 			Kit.add(made, Kit.box(Vector3(0.36, 0.42, 0.1)), dark, Vector3(1.48 * side, DECK + 0.21, z))
+	# Cannons, run out over the rail.
+	for side: float in [-1.0, 1.0]:
+		var bed: Vector3 = Vector3(2.2 * side, DECK, -2.75)
+		Kit.add(made, Kit.box(Vector3(0.95, 0.22, 0.5)), red.darkened(0.25), bed + Vector3(0, 0.3, 0))
+		for x: float in [-0.3, 0.3]:
+			for z: float in [-0.3, 0.3]:
+				Kit.add(made, Kit.tube(0.15, 0.15, 0.08), dark, bed + Vector3(x, 0.15, z)).rotation.x = PI * 0.5
+		var barrel: Node3D = Node3D.new()
+		made.add_child(barrel)
+		barrel.position = bed + Vector3(0, 0.82, 0)
+		barrel.rotation.z = -1.36 * side
+		Kit.add(barrel, Kit.lathe([Vector2(0.04, -0.72), Vector2(0.1, -0.66), Vector2(0.07, -0.58), Vector2(0.25, -0.5), Vector2(0.24, 0.0), Vector2(0.18, 0.75), Vector2(0.22, 0.82), Vector2(0.22, 0.92), Vector2(0.12, 0.92), Vector2(0.11, 0.5)], 18), iron, Vector3.ZERO)
+		for y: float in [-0.38, 0.1, 0.55]:
+			Kit.add(barrel, Kit.ring(0.17, 0.25), brass, Vector3(0, y, 0))
+		for i in 6:
+			Kit.add(made, Kit.ball(0.12), iron.darkened(0.4), Vector3((1.95 + 0.24 * (i % 3)) * side, DECK + 0.12 + 0.2 * float(i / 3), -2.1))
+	# The net drum, with the net on it.
+	for x: float in [-1.95, -0.95]:
+		Kit.add(made, Kit.box(Vector3(0.1, 0.85, 0.5)), iron, Vector3(x, DECK + 0.42, 9.45))
+	Kit.add(made, Kit.tube(0.3, 0.3, 0.9), Color(0.3, 0.5, 0.45), Vector3(-1.45, DECK + 0.55, 9.45)).rotation.z = PI * 0.5
+	for i in 5:
+		Kit.add(made, Kit.ring(0.24, 0.35), Color(0.36, 0.58, 0.5), Vector3(-1.8 + i * 0.175, DECK + 0.55, 9.45)).rotation.z = PI * 0.5
+		Kit.add(made, Kit.ball(0.12), Color(0.95, 0.45, 0.2), Vector3(-1.8 + i * 0.175, DECK + 0.88, 9.32))
 	# A string of lamps from the mast to the bow.
 	var string: Array = []
 	for i in 9:

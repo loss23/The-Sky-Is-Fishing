@@ -15,6 +15,7 @@ const Tools := preload("res://scripts/tools.gd")
 const Dream := preload("res://scripts/dream.gd")
 const Ship := preload("res://scripts/ship.gd")
 const Weather := preload("res://scripts/weather.gd")
+const Wilds := preload("res://scripts/wilds.gd")
 const Voice := preload("res://scripts/voice.gd")
 const Voyage := preload("res://scripts/voyage.gd")
 const Cutscene := preload("res://scripts/cutscene.gd")
@@ -130,6 +131,7 @@ var _sleep_t: float = 0.0
 var _cheer_t: float = 0.0
 var voice: Node  # spoken lines
 var voyage: Node  # diving and quests on the deep sea map
+var wilds: Node3D  # pirates, whales, cargo and whatever else is out there
 var sky_home: bool = false  # beaten, but back above the clouds
 var deep_show: bool = false  # a scene wants the Undertow above water
 var _cut_age: float = 0.0
@@ -200,6 +202,10 @@ func _ready() -> void:
 	voyage.name = "Voyage"
 	voyage.main = self
 	add_child(voyage)
+	wilds = Wilds.new()
+	wilds.name = "Wilds"
+	wilds.main = self
+	add_child(wilds)
 	_load_prefs()
 	hud.main = self
 	add_child(hud)
@@ -372,6 +378,7 @@ func _open_lobby(alone: bool) -> void:
 func leave(message: String = "") -> void:
 	gramophone = false
 	rests.clear()
+	wilds.clear()
 	_finish_cut()
 	if hosting() and free_play() and playing() and _srv.has(1):
 		_srv_save()
@@ -761,6 +768,8 @@ func drive(index: int, delta: float, gas: float, turn: float) -> void:
 	if not Ship.is_ship(int(b.type)):
 		# Big seas are hard work in something small.
 		top *= 1.0 - 0.35 * clampf(world.rough - 0.4, 0.0, 1.0)
+	else:
+		top *= wilds.drag(index)
 	var big: float = kind[6]
 	var climb: float = kind[8]
 	var ship: bool = Ship.is_ship(int(b.type))
@@ -1111,6 +1120,7 @@ func _command(what: String, value: int = 0) -> void:
 			set_pref("first", not bool(prefs.first))
 			hud.toast("First person" if prefs.first else "Third person", 0)
 		"photo":
+			wilds.take_picture()
 			take_photo()
 
 
@@ -1527,6 +1537,7 @@ func _physics_process(delta: float) -> void:
 		_srv_heron(delta)
 		voyage.srv_tick(delta)
 		weather.srv_tick(delta)
+		wilds.srv_tick(delta)
 		_srv_rest(delta)
 		_srv_crabs(delta)
 		_srv_pots(delta)
@@ -1659,7 +1670,7 @@ func _reset_crew() -> void:
 	elif sea == 0:
 		sea = randi_range(1, 999999)
 	crew = {
-		"sea": sea, "charted": [], "farthest": 0,
+		"sea": sea, "charted": [], "farthest": 0, "cargo": {}, "chart": {}, "loads": 0,
 		"day": 1, "quota": 0, "banked": 0, "wallet": 0, "lanterns": int(Kit.LEVELS[difficulty][3]), "diff": difficulty, "map": map_choice, "rage": false, "weak": 0, "sunk": -1, "scraps": 3 if _my_name.to_lower() == "oink" else 0, "pig": 0, "pig_max": 0, "pig_done": false, "tries": 0, "jobs": [], "boss": 0, "boss_max": 0, "foe": -1, "call": 0, "quests": {}, "finished": [], "kinds": [], "stones": [false, false, false], "slept": false,
 		"ready": 0, "note": "", "up": {}, "rods": [0], "lures": [0], "hats": [0], "pets": [0], "tools": [], "fleet": [0] if solo else [0, 0], "wanted": 2, "rate": 1.0,
 	}
@@ -1735,6 +1746,7 @@ func _srv_begin_day() -> void:
 	_set_phase.rpc("boss" if day == LAST_DAY else "day", BOSS_TIME if day == LAST_DAY else DAY_TIME)
 	voyage.srv_begin()
 	weather.srv_new_day()
+	wilds.srv_begin()
 
 
 func _srv_clear_lake(keep_bags: bool = false) -> void:
@@ -2545,6 +2557,8 @@ func _srv_ship_use(pid: int) -> bool:
 	if rests.has(pid):
 		_srv_rise(pid)
 		return true
+	if wilds.srv_patch(pid, int(seat[0]), at):
+		return true
 	var what: Array = Ship.action(at, rests.values())
 	if what.is_empty():
 		return true
@@ -2558,8 +2572,10 @@ func _srv_ship_use(pid: int) -> bool:
 		_send_seats()
 		return true
 	match what[0]:
-		"sit", "sleep":
-			if p_busy(pid) and what[0] == "sleep":
+		"net":
+			wilds.srv_net(pid, int(seat[0]))
+		"sit", "sleep", "gun":
+			if p_busy(pid) and what[0] != "sit":
 				srv_cancel(pid)
 			rests[pid] = what[1]
 			_set_rests.rpc(rests)
@@ -2600,7 +2616,7 @@ func _srv_rest(delta: float) -> void:
 		if Ship.SPOTS[int(rests[pid])][0] == "sleep":
 			asleep += 1
 			p.hp = minf(p.hp + 5.0 * delta, 100.0)
-		else:
+		elif Ship.SPOTS[int(rests[pid])][0] == "sit":
 			p.hp = minf(p.hp + (2.5 if sitting > 1 else 1.0) * delta, 100.0)
 	if asleep == 0 or up > 0 or not free_play() or phase != "day" or asleep < _srv.size():
 		_sleep_t = 0.0
@@ -2910,7 +2926,7 @@ func _srv_use(pid: int) -> void:
 			_send_vitals()
 			_woke.rpc(friend, Vector3.ZERO, true)
 		return
-	if voyage.srv_use(pid, at):
+	if voyage.srv_use(pid, at) or wilds.srv_use(pid, at):
 		return
 	if _srv_grab(pid):
 		return
@@ -3681,6 +3697,7 @@ func _register(player_name: String, look: Array) -> void:
 		_event.rpc_id(pid, _event_kind, _event_left, _event_value)
 	voyage.srv_welcome(pid)
 	weather.srv_welcome(pid)
+	wilds.srv_welcome(pid)
 	_set_rests.rpc_id(pid, rests)
 	tools.srv_welcome(pid)
 	cooler.srv_welcome(pid)
@@ -3739,6 +3756,8 @@ func _req(what: String, value: int) -> void:
 				_srv_sell(pid)
 		"cook":
 			_srv_cook(pid)
+		"whale":
+			wilds.srv_photo(pid)
 		"spear":
 			if phase == "dream":
 				if value == -2:

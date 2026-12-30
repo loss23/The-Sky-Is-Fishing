@@ -16,7 +16,7 @@ const CORAL: Color = Color(1.0, 0.46, 0.36)
 const TEAL: Color = Color(0.34, 0.86, 0.76)
 const GOLD: Color = Color(1.0, 0.79, 0.32)
 
-const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler fills the day's quota (R takes a fish\nout, the wheel picks which, hold click and let go to throw),\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE at a counter opens the shop. E also boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   Q uses your tool, Z or the wheel swaps it\nT points something out   1 to 4 emote   P photo   B boss lure   V first person\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot,\nand clicking the right stick uses your tool."
+const HOW_TO: String = "WASD move    Shift run    Space jump    J fish journal\nHold left mouse to cast. Click when it bites, then hold to reel.\nEase off while the fish thrashes or the line snaps.\nThree uses for a fish: the red cooler fills the day's quota (R takes a fish\nout, the wheel picks which, hold click and let go to throw),\nthe Fish Market pays coins, and R at the campfire makes it supper.\nStay fed and warm. E picks things up, feeds the fire, wakes friends.\nE at a counter opens the shop. E also boards boats. Steer with WASD.\nE grabs a prize from the sky, Space lets go. Red line means hooked!\nCo-op: F throws a line to a friend to save them or help them reel.\nG drops a crab pot   Q uses your tool, Z or the wheel swaps it\nT points something out   1 to 4 emote   P photo   B boss lure   V first person\nI or Tab opens your backpack. 5 chowder   6 grilled fish   7 first aid\nDeep sea: C dives, Space swims up, click fires the harpoon.\nOn a ship, E works the wheel, the cannons, the net winch and any leaks.\nController: sticks move and look, RT casts, X uses, LB cooks, RB drops a pot,\nand clicking the right stick uses your tool."
 
 var main: Node3D
 var _paint: Control
@@ -30,6 +30,7 @@ var _purse_pop: float = 0.0
 var _bag_pop: float = 0.0
 var _gauges: Array[float] = [100.0, 100.0, 100.0]
 var _banner_age: float = 0.0
+var _below_plates: float = 0.0  # where the ship's own news stops, so nothing lands on top of it
 var _pause: Control
 var _end: Control
 var _log: Control
@@ -872,6 +873,7 @@ func _on_draw() -> void:
 	_draw_action(me, view, mid)
 	if main.deep_sea():
 		_draw_dive(me, view, mid)
+		_draw_wilds(me, view, mid)
 	_draw_speech(view)
 
 
@@ -955,7 +957,7 @@ func _draw_banner(mid: Vector2) -> void:
 
 
 func _draw_toasts(mid: Vector2) -> void:
-	var y: float = 188.0 if not main.surprise.is_empty() and main.phase == "day" else 144.0
+	var y: float = maxf(188.0 if not main.surprise.is_empty() and main.phase == "day" else 144.0, _below_plates + 34.0)
 	for t: Array in _toasts:
 		var tint: Color = [CREAM, CORAL, TEAL][int(t[1])]
 		tint.a = clampf(float(t[2]) * 2.0, 0.0, 1.0)
@@ -1126,6 +1128,8 @@ func _ship_hint(me: Node3D) -> String:
 		return "WASD steers      E  leave the wheel"
 	var at: Vector3 = me.deck_pos
 	if me.resting >= 0:
+		if Ship.SPOTS[me.resting][0] == "gun":
+			return "Aim and click to fire      E  step away"
 		if Ship.SPOTS[me.resting][0] == "sit":
 			return "R  raise a mug      E  get up"
 		if not main.free_play():
@@ -1134,6 +1138,9 @@ func _ship_hint(me: Node3D) -> String:
 		for pid: int in main.rests:
 			asleep += int(Ship.SPOTS[int(main.rests[pid])][0] == "sleep")
 		return "Good night" if asleep >= main.players.size() else "Asleep: %d of %d. Everyone, and it's tomorrow" % [asleep, main.players.size()]
+	var berth: Array = main.seat_of(me.id)
+	if not berth.is_empty() and main.wilds.near_leak(int(berth[0]), at) >= 0:
+		return "Tap E to patch the leak"
 	var what: Array = Ship.action(at, main.rests.values())
 	var doing: String = what[0] if not what.is_empty() else ""
 	if doing == "wheel":
@@ -1150,6 +1157,10 @@ func _ship_hint(me: Node3D) -> String:
 			return "E  %s the gramophone" % ("stop" if main.gramophone else "play")
 		"radio":
 			return "E  ask Nell about the weather"
+		"gun":
+			return "E  man the cannon"
+		"net":
+			return "E  lower the trawl net" if main.wilds.net.is_empty() else "E  haul in the net"
 	if Ship.by_stove(at):
 		return "R  cook a fish" if cook != "" else "Warming up by the fire"
 	if doing == "rail":
@@ -1175,6 +1186,8 @@ func _camp_hint(me: Node3D) -> String:
 		var who: int = main.voyage.near_folk(me.global_position)
 		if who >= 0:
 			return "E  talk to %s" % main.voyage.folk_name(who)
+		if main.wilds.hint(me.global_position) != "":
+			return main.wilds.hint(me.global_position)
 	if me.on_ship:
 		return _ship_hint(me)
 	if me.seated:
@@ -1242,7 +1255,7 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 		_edge_text(view, 216.0, "%s m from home   %d charted" % [Kit.commas(int(home)), main.crew.charted.size()], SOFT)
 		for isle: Dictionary in main.world.ocean.isles_near(here, 430.0):
 			var known: bool = main.crew.charted.has(isle.key)
-			_blip(mid, size, here, turn, isle.pos, 5.0 if known else 4.0, tints[int(isle.kind) - 1] if known else Color(0.6, 0.68, 0.78), isle.name if known else "Uncharted")
+			_blip(mid, size, here, turn, isle.pos, 5.0 if known else 4.0, tints[int(isle.kind) - 1] if known else Color(0.6, 0.68, 0.78), isle.name if known else ("Uncharted village" if isle.lived_in else "Uncharted"))
 	for isle in main.world.isles:
 		# Past the edge of the chart, only what's close is worth a dot.
 		if main.deep_sea() and here.distance_to(isle.pos) > 430.0:
@@ -1257,6 +1270,17 @@ func _draw_map(me: Node3D, view: Vector2) -> void:
 			var mark: int = main.voyage.mark_of(i)
 			if mark > 0:
 				_blip(mid, size, here, turn, main.world.reef.folk[i], 4.5, TEAL if mark == 2 else GOLD, "%s has %s" % [Kit.FOLK[i][0], "your reward" if mark == 2 else "a quest"])
+		if not main.wilds.cargo().is_empty():
+			_blip(mid, size, here, turn, main.wilds.cargo().pos, 6.0, TEAL, "%s wants its cargo" % main.wilds.cargo().name)
+			_edge_text(view, 252.0, "Aboard: %s for %s" % [main.wilds.cargo().what, main.wilds.cargo().name], TEAL)
+		if not main.wilds.chart().is_empty():
+			_blip(mid, size, here, turn, main.wilds.chart().pos, 6.0, CORAL, "X marks the spot, %s" % main.wilds.chart().name)
+		if main.wilds.bottle != Vector3.INF:
+			_blip(mid, size, here, turn, main.wilds.bottle, 3.5, Color(0.55, 1.0, 0.7), "Something floating")
+		if not main.wilds.whale.is_empty() and not main.wilds.whale.shot:
+			_blip(mid, size, here, turn, main.wilds.whale_spot(main.wilds.whale, main.wilds.whale.age)[0], 6.0, Color(0.6, 0.8, 1.0), "Something huge")
+		if not main.wilds.raider.is_empty():
+			_blip(mid, size, here, turn, main.wilds.raider.view, 7.0, Color(1.0, 0.2, 0.2), main.wilds.raider.name)
 		for lid: int in main.loot:
 			if int(main.loot[lid][0]) == 7:
 				_blip(mid, size, here, turn, main.loot[lid][1], 5.0, CORAL, "%s, %d m down" % [Kit.RELICS[int(main.loot[lid][2])], int(-main.loot[lid][1].y)])
@@ -1434,6 +1458,46 @@ func _draw_hand(me: Node3D, low: Vector2) -> void:
 		_text(top + Vector2(240, -16), "Step back behind the gold ring", 20, CORAL, true)
 	else:
 		_text(top + Vector2(240, -16), "Hold RT to throw      Right stick click changes fish      B puts it away" if main.using_pad else "Hold click to throw      Wheel or Z changes fish      R puts it away", 17, CREAM, true)
+
+
+## Pirates, leaks, the net, and a whale worth a photo.
+func _draw_wilds(me: Node3D, view: Vector2, mid: Vector2) -> void:
+	var wilds: Node3D = main.wilds
+	var y: float = 108.0
+	_below_plates = 0.0
+	if not wilds.raider.is_empty():
+		_plate(Rect2(mid.x - 170, y, 340, 44))
+		_text(Vector2(mid.x, y + 19), wilds.raider.name, 17, CORAL, true)
+		_bar(Vector2(mid.x - 150, y + 27), Vector2(300, 9), float(wilds.raider.hp) / maxf(float(wilds.raider.max), 1.0), CORAL)
+		y += 52.0
+	var seat: Array = main.seat_of(me.id)
+	var ship: int = int(seat[0]) if me.on_ship and not seat.is_empty() else -1
+	if wilds.hulls.has(ship):
+		var holes: int = wilds.hulls[ship].holes.size()
+		_plate(Rect2(mid.x - 170, y, 340, 44))
+		_text(Vector2(mid.x, y + 19), "%d leak%s below deck" % [holes, "" if holes == 1 else "s"] if holes > 0 else "Pumping her dry", 16, CORAL if holes > 0 else TEAL, true)
+		_bar(Vector2(mid.x - 150, y + 27), Vector2(300, 9), float(wilds.hulls[ship].water) / 100.0, Color(0.35, 0.7, 1.0))
+		y += 52.0
+	if not wilds.net.is_empty() and int(wilds.net.ship) == ship:
+		var pace: float = absf(float(main.boats[ship].speed))
+		_plate(Rect2(mid.x - 170, y, 340, 44))
+		_text(Vector2(mid.x, y + 19), "Net full. Haul it in!" if float(wilds.net.fill) >= 100.0 else ("Net's down. Keep moving" if pace < wilds.NET_BEST.x else ("Too fast. Ease off a little" if pace > wilds.NET_BEST.y else "Net's filling nicely")), 16, GOLD, true)
+		_bar(Vector2(mid.x - 150, y + 27), Vector2(300, 9), float(wilds.net.fill) / 100.0, TEAL)
+		y += 52.0
+	if y > 108.0:
+		_below_plates = y
+	if me.resting >= 0 and Ship.SPOTS[me.resting][0] == "gun":
+		var ready_now: bool = wilds.gun_t <= 0.0
+		_paint.draw_arc(mid, 20.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - wilds.gun_t / wilds.GUN_REST), 40, TEAL if ready_now else CREAM, 3.0, true)
+		if not wilds.raider.is_empty():
+			# Where to aim so that she sails into it.
+			var spot: Vector3 = wilds.lead_point(me.global_position)
+			if not me.cam.is_position_behind(spot) and me.global_position.distance_to(spot) < wilds.GUN_FAR:
+				var at: Vector2 = me.cam.unproject_position(spot) * (view / get_viewport().get_visible_rect().size)
+				_paint.draw_arc(at, 13.0, 0.0, TAU, 32, CORAL, 2.5, true)
+				_paint.draw_circle(at, 2.5, CORAL)
+	elif wilds.whale_in_view():
+		_text(Vector2(mid.x, view.y - 168.0), "P  photograph the whale", 20, Color(0.7, 0.88, 1.0), true)
 
 
 ## Says whose counter this is.

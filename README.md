@@ -122,7 +122,7 @@ Press **Space**, click, or press any controller button to skip. In co-op a scene
 **Controller:** left stick moves, right stick looks, right trigger casts and reels, left trigger runs, A jumps, X uses, Y throws a line, B cancels, LB cooks, RB drops a pot, clicking the right stick uses your tool, Start pauses, Back opens the journal. D-pad: up is Enter, left points something out, right waves, down dances.
 
 ## Trophies, hats and pets
-- 27 trophies, three of them secret. They belong to your computer and stay between runs.
+- 31 trophies, four of them secret. They belong to your computer and stay between runs.
 - The Hats & Pets store by the campfire sells five hats and three pets. Everyone can wear any hat the crew owns.
 - **Duckling:** longer to hook a bite. **Hermit Crab:** finds coins. **Otter:** sometimes brings a second fish.
 
@@ -173,6 +173,16 @@ The first stretch, out to about 200 metres, is on the chart: six islands, a tren
 - The round map shows how far you are from home and how many islands you've charted. Grey dots are uncharted.
 - Leave a boat behind, far from everyone, and it drifts back to the dock. If you pass out, you wake up at home.
 
+### What you'll run into
+All of this happens past 230 metres from home.
+
+- **Pirates:** a pirate ship comes over the horizon every few minutes. Press **E** at one of the two deck cannons, then aim and click. The red ring shows where to aim so she sails into it. Sinking her pays 170 coins or more. You can also outrun her: get 165 m clear and she gives up.
+- **Leaks:** a hit opens a hole below deck. Tap **E** on it three times to patch it, and the pumps clear the water. Water slows the ship, and if the hold fills up the pirates come aboard and take up to 150 coins. Gales open leaks too.
+- **Trawl net:** press **E** at the drum on the stern to lower it, sail at a steady pace in deep water, then haul it in. A full net is ten fish. It tears if you cross the shallows.
+- **Cargo:** the notice board in every village has a load for another village. The farther it is, the more it pays. One load at a time.
+- **Bottles:** sail or swim over a floating bottle. Some hold a treasure map. Follow the red dot to the X and tap **E** to dig.
+- **Whales:** when one comes up, press **P** while it's in view. Dr. Fathom pays 60 coins for the picture, and 220 for the white one.
+
 ### Diving
 Get in the water and press **C** (or Ctrl, or LB). You swim wherever you look. **Space** goes up, **C** goes down, **Shift** goes faster, and **click** fires the harpoon.
 
@@ -194,7 +204,7 @@ The **Dive Shop** is on the pier past the campfire.
 ### Quests
 Four people have work for you: Nell at the lighthouse, Barnacle Jo on The Long Regret, Moss on Mossback and Dr. Fathom at her station. Press **E** to talk, and again to claim your reward. The whole crew shares quests. The round map shows who has something for you, and where a lost item lies.
 
-There are 15 quests, and three of them send you past the edge of the chart. What It Was Guarding opens when Jo, Moss and Dr. Fathom have nothing left to ask.
+There are 18 quests, and six of them send you past the edge of the chart. What It Was Guarding opens when Jo, Moss and Dr. Fathom have nothing left to ask.
 
 ### Fish
 13 new kinds: four for the rod and nine for the harpoon, each at its own depth. They have their own page in the journal (**J**).
@@ -305,6 +315,7 @@ Days last five minutes. To speed things up or slow them down, change `DAY_TIME`,
 - Endless ocean: island kinds, landscapes, names and how close together things are sit at the top of `scripts/ocean.gd`. `bed` and `rise` in the same file shape the floor and the islands
 - Ship: rooms, walls, seats and bunks are lists at the top of `scripts/ship.gd`
 - Weather: what follows what is in `scripts/weather.gd`. How it looks and how high the waves go is `WEATHERS` in `scripts/world.gd`
+- Pirates, leaks, the net, cargo, bottles and whales: `scripts/wilds.gd`. The numbers are at the top
 - Voices: `CAST` in `extras/voices/make.py` picks each character's voice. After changing a spoken line, run that script again to record it. Playback is `scripts/voice.gd`
 - Hats, pets, trophies and surprises: `HATS`, `PETS`, `TROPHIES` and `EVENTS` in `scripts/kit.gd`
 - Maps, their colours and where the islands sit: `MAPS` in `scripts/kit.gd`

@@ -1061,12 +1061,14 @@ func _fish_local(delta: float, held: bool) -> void:
 			main.ask("throw", lock_id)
 	match act:
 		"idle":
-			if cast_hit and main.cooler.hand != 0:
+			if cast_hit and main.cooler.hand != 0 and not (resting >= 0 and Ship.SPOTS[resting][0] == "gun"):
 				act = "heave"
 				charge = 0.0
 			elif cast_hit and not swimming() and main.phase != "shop":
 				if resting >= 0 and Ship.SPOTS[resting][0] == "sleep":
 					pass
+				elif resting >= 0 and Ship.SPOTS[resting][0] == "gun":
+					main.wilds.fire_gun()
 				elif afoot and Ship.below(deck_pos):
 					main.hud.toast("Go up on deck to fish", 0)
 				elif aiming_boss:
@@ -1538,7 +1540,7 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 	_body.rotation.x = lerpf(_body.rotation.x, lean, maxf(ease_in, snap if _clip != "" else 0.0))
 	_head.rotation.x = lerpf(_head.rotation.x, nod.x, clampf(delta * 9.0, 0.0, 1.0))
 	_head.rotation.y = lerpf(_head.rotation.y, nod.y, clampf(delta * 9.0, 0.0, 1.0))
-	_rod.visible = place != "sleep" and not (place == "sit" and act == "idle" and line_mode == LINE_NONE) and not held and not fainted and _emote_t <= 0.0 and not deep_down and not (wet and pace > 0.6) and _prize_t <= 0.0 and not (_tool_t > 0.0 and _tool_id == 2)
+	_rod.visible = place != "sleep" and place != "gun" and not (place == "sit" and act == "idle" and line_mode == LINE_NONE) and not held and not fainted and _emote_t <= 0.0 and not deep_down and not (wet and pace > 0.6) and _prize_t <= 0.0 and not (_tool_t > 0.0 and _tool_id == 2)
 	if fishy:
 		_rod.visible = false
 	if _snack != null:
@@ -1617,13 +1619,17 @@ func _animate(delta: float, held: bool, bait: Dictionary) -> void:
 func _look_out(delta: float, pace: float) -> void:
 	# Fainting and dancing are better seen from outside.
 	# Below deck and in the wheelhouse, a camera over your shoulder would only show you planks.
+	# At a cannon you look along the barrel.
+	var gunner: bool = resting >= 0 and Ship.SPOTS[resting][0] == "gun"
 	var walls: bool = afoot and resting < 0 and Ship.indoors(deck_pos)
-	var want: bool = (bool(main.prefs.first) or walls) and resting < 0 and not fainted and _emote_t <= 0.0 and main.phase != "won" and main.phase != "lost"
+	var want: bool = (bool(main.prefs.first) or walls or gunner) and (resting < 0 or gunner) and not fainted and _emote_t <= 0.0 and main.phase != "won" and main.phase != "lost"
 	_near = move_toward(_near, 1.0 if want else 0.0, delta * 3.5)
 	var k: float = smoothstep(0.0, 1.0, _near)
 	var eye: float = 1.5 * _frame.y
 	if seated and not on_ship and Kit.BOATS[int(main.boats[main.seat_of(id)[0]].type)][6] > 1.1:
 		eye += 0.35  # over the wheelhouse roof
+	if gunner:
+		eye += 0.45  # over the rail
 	# At the wheel of a ship you need to see the ship.
 	_far_back = move_toward(_far_back, 1.0 if on_ship and driving else 0.0, delta * 1.4)
 	var away: float = smoothstep(0.0, 1.0, _far_back)

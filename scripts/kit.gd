@@ -83,7 +83,7 @@ const FOLK: Array = [
 ]
 
 ## Quests: [who asks, title, the ask, the thanks, kind, target, how many, coins, upgrade given, quests needed first, short goal]
-## kinds: far (metres from home), chart (new islands), depth (metres), kinds (different deep-sea fish), any (fish), catch (one fish), find (a relic)
+## kinds: far (metres from home), chart (new islands), depth (metres), kinds (different deep-sea fish), any (fish), catch (one fish), find (a relic), sink (pirates), deliver (cargo), whale (photos)
 const QUESTS: Array = [
 	[0, "Getting Your Feet Wet", "Swim off the dock and press C to dive. Go down eight metres, and come back in one piece.", "See? Same water, longer drop. Spend this at the Dive Shop.", "depth", 0, 8, 60, "", [], "Dive to 8 m"],
 	[0, "New Water, New Fish", "Nobody has written these fish down in thirty years. Bring me four kinds I've never seen.", "I'll need a bigger book.", "kinds", 0, 4, 90, "tank", [0], "Catch 4 kinds of deep-sea fish"],
@@ -100,6 +100,9 @@ const QUESTS: Array = [
 	[0, "Off the Edge", "The chart stops here. The sea doesn't. Sail five hundred metres out and see what's there.", "More of it? Good. I was worried it ran out.", "far", 0, 500, 100, "", [], "Get 500 m from home"],
 	[1, "New Names on the Map", "Nobody's drawn those far islands. Set foot on five of them and I'll do the lettering.", "That's not how you spell 'knuckle', but it's too late now.", "chart", 0, 5, 160, "", [12], "Land on 5 uncharted islands"],
 	[3, "How Far Does It Go?", "I have a theory that the sea has no edge. Go two thousand metres out and check for one.", "No edge! Wonderful. Nobody will ever read this paper.", "far", 0, 2000, 320, "", [12], "Get 2,000 m from home"],
+	[1, "Bad Company", "There are pirates out past the chart. Pigs, mostly. Get behind a cannon and sink one for me.", "One less. The sea smells better already.", "sink", 0, 1, 220, "", [12], "Sink a pirate ship"],
+	[0, "Special Delivery", "The far villages only get their post when somebody sails it there. Would you take three loads?", "They wrote back! It just says 'more socks'.", "deliver", 0, 3, 180, "", [12], "Deliver 3 loads of cargo"],
+	[3, "Say Cheese", "Something enormous sings under my station at night. When it comes up to breathe, take its picture.", "Look at that face! It's mostly face.", "whale", 0, 1, 140, "", [12], "Photograph a whale (P)"],
 ]
 
 const RELICS: Array = ["The Captain's Compass", "The Ship's Bell", "The Stone Fish"]
@@ -282,6 +285,10 @@ const TROPHIES: Dictionary = {
 	"wonders": ["Marine Biologist", "Catch every kind of deep-sea fish", false],
 	"beacon": ["Beacon Keeper", "Finish every quest in the deep sea", false],
 	"mapper": ["Mapmaker", "Chart 15 islands in the endless sea", false],
+	"raider": ["Broadside", "Sink a pirate ship", false],
+	"post": ["Rain or Shine", "Deliver five loads of cargo in one run", false],
+	"treasure": ["X Marks the Spot", "Dig up treasure from a map in a bottle", false],
+	"white": ["Call Me", "Photograph the white whale", true],
 	"horizon": ["Past the Horizon", "Get 3,000 metres from home", false],
 	"handy": ["Handy", "Own all eight tools", false],
 	"woken": ["Unspeakable", "Put something back to sleep", true],

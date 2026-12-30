@@ -686,6 +686,18 @@ func _build_village(isle: Dictionary) -> void:
 		made.free()
 		house.rotation.y = a
 		world._solid(world._crate(Vector3(3.3, 4.0, 2.9)), at + Vector3(0, 1.8, 0), a)
+	# The notice board by the water, for anybody with a boat.
+	var board: Vector3 = world.get_parent().wilds.board_spot(isle)
+	var plank: Color = Color(0.5, 0.36, 0.24)
+	for side: float in [-1.0, 1.0]:
+		Kit.add(world.into, Kit.tube(0.06, 0.07, 2.2), plank.darkened(0.3), board + Vector3(0.75 * side, 1.0, 0))
+	Kit.add(world.into, Kit.box(Vector3(1.7, 1.0, 0.09)), plank, board + Vector3(0, 1.5, 0))
+	Kit.add(world.into, Kit.box(Vector3(1.95, 0.1, 0.4)), Color(0.72, 0.3, 0.24), board + Vector3(0, 2.15, 0))
+	for i in 5:
+		for z: float in [-0.06, 0.06]:
+			Kit.add(world.into, Kit.box(Vector3(0.26, 0.34, 0.02)), [Color(0.97, 0.93, 0.8), Color(0.9, 0.82, 0.62), Color(0.75, 0.88, 0.9)][i % 3], board + Vector3(-0.62 + i * 0.31, 1.42 + 0.14 * float(i % 2), z)).rotation.z = 0.12 * float(i % 3 - 1)
+	for i in 3:
+		Kit.add(world.into, Kit.box(Vector3(0.6, 0.55, 0.6)), plank.lightened(0.1 * float(i)), board + Vector3([1.35, 1.95, 1.6][i], [0.25, 0.25, 0.8][i], [0.1, -0.1, 0.0][i])).rotation.y = i * 0.4
 	# Racks of fish drying in the wind.
 	for i in 2:
 		var a: float = 1.3 + i * 2.9

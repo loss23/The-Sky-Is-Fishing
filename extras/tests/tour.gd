@@ -78,6 +78,7 @@ func _tour() -> void:
 			await _scenes(true)
 			await _ship()
 			await _weather()
+			await _wilds()
 			await _sail_far()
 			_voices()
 	_check(main.deep_sea(), "the last map is the deep sea")
@@ -121,6 +122,11 @@ func _calm() -> void:
 	main._gull_t = 500.0
 	main._event_t = 500.0
 	main._shark_rest = 500.0
+	main.wilds.clear()
+	main.wilds._raid_t = 900.0
+	main.wilds._bottle_t = 900.0
+	main.wilds._whale_t = 900.0
+	main.wilds._storm_t = 900.0
 
 
 func _shops() -> void:
@@ -428,7 +434,7 @@ func _weather() -> void:
 	b.view = out
 	var low: float = 9.0
 	var top: float = -9.0
-	for i in 150:
+	for i in 420:
 		await physics_frame
 		var y: float = main.world.boat_frame(0).origin.y
 		low = minf(low, y)
@@ -440,6 +446,169 @@ func _weather() -> void:
 	_check(gap > -1.9 and gap < -0.3, "so do swimmers (%.1f)" % gap)
 	main.weather._change("calm", "breeze", true)
 	main.world.rough = 0.1
+
+
+## Pirates, leaks, the net, cargo, treasure and whales.
+func _wilds() -> void:
+	_calm()
+	var wilds: Node3D = main.wilds
+	var sea: Node3D = main.world.ocean
+	var me: Node3D = main.my_player()
+	var b: Dictionary = main.boats[0]
+	var out: Vector3 = Vector3(700, 0, 0)
+	for i in 900:
+		out = Vector3(randf_range(-1500.0, 1500.0), 0, randf_range(-1500.0, 1500.0))
+		if out.length() > 500.0 and sea.isles_near(out, 90.0).is_empty() and main.world.height(out.x, out.z) < -16.0:
+			break
+	b.pos = out
+	b.view = out
+	me.teleport(out + Vector3(0, 9.0, 0))
+	await _live(0.3)
+	me.teleport(main.from_boat(0, Vector3(2.0, 6.0, -1.0)))
+	await _live(1.8)
+	_check(me.on_ship, "aboard, a long way out")
+	for guess in 8:
+		if wilds.srv_raise(0):
+			break
+	_check(not wilds.raider.is_empty() and wilds._raider_node != null, "pirates turn up")
+	wilds._shoot_t = 900.0
+	var far: float = wilds.raider.pos.distance_to(b.pos)
+	await _live(7.0)
+	_check(wilds.raider.pos.distance_to(b.pos) < far - 20.0, "they come after you (%.0f to %.0f m)" % [far, wilds.raider.pos.distance_to(b.pos)])
+	for i in 150:
+		wilds._srv_raid(0.1)
+	var ring: float = wilds.raider.pos.distance_to(b.pos)
+	_check(ring > 12.0 and ring < 48.0, "and circle (%.0f m)" % ring)
+	me.deck_pos = Ship.SPOTS[16][1]
+	await _live(0.2)
+	main.press_use()
+	await _live(0.4)
+	_check(me.resting == 16, "E mans the cannon (%d)" % me.resting)
+	_check(wilds.aim_point().is_finite(), "the cannon has something to aim at")
+	var hp: int = wilds.raider.hp
+	wilds._req_shot.rpc_id(1, main.from_boat(0, Vector3(-30, 0, -2)))
+	_check(wilds._balls.is_empty(), "it won't fire through your own ship")
+	var purse: int = int(main.crew.wallet)
+	main.crew.quests[15] = 0
+	for shot in 20:
+		if wilds.raider.is_empty():
+			break
+		wilds.raider.pos = main.from_boat(0, Vector3(32, 0, -2))
+		wilds._req_shot.rpc_id(1, wilds.raider.pos)
+		await _live(1.7)
+	_check(wilds.raider.is_empty() and int(main.crew.wallet) > purse + 100, "%d hits sink them, for %d coins" % [hp, int(main.crew.wallet) - purse])
+	_check(main.voyage.is_done(15), "Jo hears about it")
+	main.press_use()
+	await _live(0.4)
+	_check(me.resting < 0 and Ship._free(me.deck_pos), "E steps away from the cannon (%s)" % me.deck_pos)
+	main.crew.quests.clear()
+	main.crew.chart = {}
+	for which in wilds.LEAKS.size():
+		var hole: Vector3 = wilds.leak_at(which)
+		var stand: Vector3 = Vector3(hole.x, Ship.HOLD, hole.z)
+		for i in 60:
+			if Ship._free(stand):
+				break
+			stand.x -= 0.05 * signf(hole.x)
+		_check(Ship._free(stand) and Vector2(stand.x - hole.x, stand.z - hole.z).length() < 1.4, "you can get at leak %d (%s)" % [which, stand])
+	wilds.srv_hole(0)
+	wilds.hulls[0].water = 30.0
+	_check(wilds.drag(0) < 0.9, "water aboard slows her down")
+	var bad: int = wilds.hulls[0].holes.keys()[0]
+	var by: Vector3 = wilds.leak_at(bad)
+	me.deck_pos = Vector3(by.x - 0.55 * signf(by.x), Ship.HOLD, by.z)
+	await _live(0.3)
+	_check(wilds._holds.has(0) and wilds._holds[0].jets.size() == 1, "the leak shows")
+	for i in 3:
+		main.press_use()
+		await _live(0.3)
+	_check(wilds.hulls[0].holes.is_empty(), "three taps patch it")
+	await _live(6.0)
+	_check(not wilds.hulls.has(0), "and the pumps do the rest")
+	wilds._raider_up.rpc("The Test Trotter", 5, 5, b.pos + Vector3(40, 0, 0), 0.0)
+	wilds._srv_their_shot(0, 40.0)
+	_check(wilds._balls.size() == 1, "they shoot back")
+	await _live(2.2)
+	wilds.srv_hole(0)
+	wilds.hulls[0].water = 99.9
+	purse = int(main.crew.wallet)
+	await _live(0.6)
+	_check(wilds.raider.is_empty() and int(main.crew.wallet) < purse and int(main.crew.wallet) >= purse - 150, "a full hold costs you (%d)" % (purse - int(main.crew.wallet)))
+	wilds.hulls.clear()
+	me.deck_pos = Ship.SPOTS[17][1]
+	await _live(0.2)
+	main.press_use()
+	await _live(0.4)
+	_check(not wilds.net.is_empty() and wilds._net_node != null, "E lowers the net")
+	me.deck_pos = Ship.HELM
+	await _live(0.2)
+	main.press_use()
+	await _live(0.4)
+	for i in 120:
+		b.speed = 5.0
+		await physics_frame
+	_check(float(wilds.net.get("fill", 0.0)) > 2.0, "it fills as you sail (%s)" % wilds.net)
+	main.press_use()
+	await _live(0.4)
+	wilds.net.fill = 78.0
+	main.pack.srv_clear(1)
+	me.deck_pos = Ship.SPOTS[17][1]
+	await _live(0.2)
+	main.press_use()
+	await _live(0.4)
+	_check(wilds.net.is_empty() and main._srv[1].items.size() == 7, "and comes up full of fish (%d)" % main._srv[1].items.size())
+	main.crew.chart = {}
+	wilds._set_bottle.rpc(main.from_boat(0, Vector3(5.0, 0, 0)))
+	await _live(0.5)
+	_check(wilds.bottle == Vector3.INF, "sailing over a bottle picks it up")
+	main.crew.chart = {}
+	_check(wilds.srv_call_whale(b.pos, true), "a whale comes by")
+	if not wilds.whale.is_empty():
+		_check(wilds.whale_spot(wilds.whale, 22.0)[0].y > 4.0, "it jumps")
+		wilds.whale.age = 34.0
+		await _live(0.4)
+		purse = int(main.crew.wallet)
+		main.ask("whale", 0)
+		main.ask("whale", 0)
+		_check(int(main.crew.wallet) == purse + 220, "one photo, one payment (%d)" % (int(main.crew.wallet) - purse))
+	main.ask("overboard", 0)
+	await _live(0.5)
+	_check(wilds._srv_new_chart(out), "a bottle holds a map")
+	if not wilds.chart().is_empty():
+		var x: Vector3 = wilds.chart().pos
+		me.teleport(x + Vector3(0.5, 0.6, 0))
+		await _live(3.0)
+		_check(wilds.near_cross(me.global_position), "the X is somewhere you can stand (%s)" % me.global_position)
+		purse = int(main.crew.wallet)
+		for i in 4:
+			main.press_use()
+			await _live(0.2)
+		_check(wilds.chart().is_empty() and int(main.crew.wallet) > purse + 100, "four digs find it (%d coins)" % (int(main.crew.wallet) - purse))
+	for isle: Dictionary in sea.isles_near(Vector3(3000, 0, 0), 900.0):
+		if not isle.lived_in:
+			continue
+		await _to_board(isle)
+		_check(wilds.near_board(me.global_position).get("key") == isle.key, "%s has a notice board (%s)" % [isle.name, wilds.hint(me.global_position)])
+		main.press_use()
+		await _live(0.4)
+		var load_of: Dictionary = wilds.cargo()
+		_check(not load_of.is_empty(), "it has work: %s" % load_of)
+		if load_of.is_empty():
+			break
+		await _to_board(sea.cell_isle(load_of.key))
+		purse = int(main.crew.wallet)
+		main.press_use()
+		await _live(0.4)
+		_check(wilds.cargo().is_empty() and int(main.crew.wallet) == purse + int(load_of.pay), "and pays on delivery")
+		break
+	_calm()
+
+
+func _to_board(isle: Dictionary) -> void:
+	var at: Vector3 = main.wilds.board_spot(isle) + Vector3(0, 0, 1.0)
+	at.y = main.world.height(at.x, at.z) + 0.5
+	main.my_player().teleport(at)
+	await _live(3.0)
 
 
 ## Sails a long way out, twice, and checks that the endless part of the sea is really there and the same each time.
